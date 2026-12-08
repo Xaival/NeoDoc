@@ -6,12 +6,10 @@ const NEODOC_CONTRASENA = 'admin';
 const NEODOC_MAX_BYTES = 64 * 1024 * 1024;
 const NEODOC_HTML_START = '~\A<!doctype html>\s*<html\b[^>]*>\s*<head>~i';
 const NEODOC_META_REVISION = 'neodoc-revision';
-const NEODOC_HASHES_SCRIPTS = [
-    '7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=',
-    'Ykqqo8qXmWJqw1TxpvbCXFHgS7PWGRn1IJ/0JS68yRM=',
-    'HG2eA9OE3HtfxLSeoLDyIj22x0EFl3NrfNjBn4ovdsk=',
-];
+const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','lmd6DZ3vic/5PWECzSLxsYRUJ+EMFqEjqvrdBkAqAvM=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
 const NEODOC_HASHES_EVENTOS = [
+    '+4LW3IHlfFfCw4u0EYp/K5YMIuHUJTsr+yIy8igl2YE=',
+    'PoNgzA/RLWCV57HfHLFQffclt2BEkBvMGnDRpeKlGBU=',
     '+SGMi6W6xtLQj/mSMFz1h2nHNjMh6tCmp9jMfkr0His=',
     '+lVZg6VamADAFhKVD7AfBig9TXmBCsDMXGsDGeFMwW0=',
     '/KLYKldskDs1DBnKI5hQoUZioaUFRDE0m2BapPvO9pY=',
@@ -274,6 +272,16 @@ function horaAcceso(int $timestamp): string
     return gmdate('Y-m-d\TH:i:s\Z', $timestamp);
 }
 
+// La lectura es pública, pero nunca se habilita edición con la clave de fábrica.
+function configuracionAccesoSegura(): bool
+{
+    $hash = getenv('NEODOC_PASSWORD_HASH');
+    if ($hash !== false && $hash !== '') {
+        return password_get_info($hash)['algo'] !== null;
+    }
+    return NEODOC_CONTRASENA !== '' && !hash_equals('admin', NEODOC_CONTRASENA);
+}
+
 function configuracionClaveNeoDoc(): string
 {
     $hash = getenv('NEODOC_PASSWORD_HASH');
@@ -343,6 +351,10 @@ function comprobarBloqueoAcceso(string $ruta, string $ip, ?array $fallo): int
 
 function autenticar(string $accion, bool $sesionValida = false): void
 {
+    if (!configuracionAccesoSegura()) {
+        header('X-NeoDoc-Configuracion: pendiente');
+        responderError(503, 'Configura una contraseña de edición propia antes de utilizar NeoDoc.');
+    }
     // El diálogo funciona también si el alojamiento reserva la cabecera Authorization.
     $cabeceraEditor = $_SERVER['HTTP_X_NEODOC_AUTHORIZATION'] ?? null;
     $usuario = $cabeceraEditor === null ? ($_SERVER['PHP_AUTH_USER'] ?? null) : null;
@@ -458,6 +470,9 @@ function firmaSesion(string $datos, string $clave): string
 
 function leerSesionNeoDoc(): string
 {
+    if (!configuracionAccesoSegura()) {
+        return '';
+    }
     $valor = $_COOKIE[nombreCookieNeoDoc()] ?? '';
     if (!is_string($valor) || preg_match('/\A([ahr]\.([0-9]{1,12}))\.([a-f0-9]{64})\z/', $valor, $partes) !== 1
         || (int) $partes[2] <= time()) {
@@ -629,6 +644,7 @@ function documentoGuardable(string $html): bool
     }
     $scripts = [];
     $plantillas = false;
+    $codigoPersonalizado = false;
     foreach ($documento->getElementsByTagName('*') as $elemento) {
         $etiqueta = strtolower($elemento->tagName);
         if (in_array($etiqueta, ['object', 'embed', 'applet', 'base', 'noscript', 'foreignobject',
@@ -641,6 +657,8 @@ function documentoGuardable(string $html): bool
                 && !$plantillas && $elemento->attributes->length === 2
                 && preg_match('/\A[a-z0-9+\/=]+\z/i', trim($elemento->textContent)) === 1) {
                 $plantillas = true;
+            } elseif ($elemento->getAttribute('id') === 'NeoDocCustomScript' && $elemento->getAttribute('type') === 'application/x-neodoc-script' && !$codigoPersonalizado && $elemento->attributes->length === 2 && strlen($elemento->textContent) <= 1398104 && base64_decode(trim($elemento->textContent), true) !== false) {
+                $codigoPersonalizado = true;
             } elseif ($elemento->attributes->length === 0) {
                 $scripts[] = hashCodigoNeoDoc($elemento->textContent);
             } else {
@@ -676,7 +694,7 @@ function politicaNeoDoc(): string
     $fuentes = static fn (array $hashes): string =>
         implode(' ', array_map(static fn (string $hash): string => "'sha256-" . $hash . "'", $hashes));
     return "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-src https: http:; script-src "
-        . $fuentes(NEODOC_HASHES_SCRIPTS) . "; script-src-attr 'unsafe-hashes' " . $fuentes(NEODOC_HASHES_EVENTOS);
+        . "blob: " . $fuentes(NEODOC_HASHES_SCRIPTS) . "; script-src-attr 'unsafe-hashes' " . $fuentes(NEODOC_HASHES_EVENTOS);
 }
 
 function rutaGuardadoPendiente(): string
@@ -858,6 +876,11 @@ try {
         http_response_code(204);
         exit;
     }
+    if ($accion === 'cerrar') {
+        emitirSesionNeoDoc('', $cookieHttps);
+        http_response_code(204);
+        exit;
+    }
     if ($accion === 'historial') {
         if ($sesion === '') {
             responderError(401, 'Inicia sesión para guardar el historial.');
@@ -906,10 +929,91 @@ try {
 
 __halt_compiler();<!DOCTYPE html>
 <html lang="es"><head>
+<!-- Avisos de componentes de terceros integrados en NeoDoc. Highlight.js 11.8.0: BSD 3-Clause License Copyright (c) 2006, Ivan Sagalaev. All rights reserved. Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met: * Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer. * Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution. * Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. Babel helpers / regenerator-runtime: MIT License Copyright (c) 2014-present Sebastian McKenzie and other contributors Copyright (c) 2014-present, Facebook, Inc. (ONLY ./src/helpers/regenerator* files) Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. -->
+
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>NeoDoc - Pruebas</title>
-    <style>
+    <style>/* Iconos de la interfaz: definiciones reutilizables; el color se aplica en cada uso. */
+:root {
+  --seccion-personalizada: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 384 512'%3E%3Cpolygon points='256 0 256 128 384 128 256 0'/%3E%3Cpath d='M224,128V0H64C28.7,0,0,28.7,0,64v384c0,35.3,28.7,64,64,64h256c35.3,0,64-28.7,64-64V160h-128c-17.7,0-32-14.3-32-32ZM143.41,395.81c5.25,5.25,5.25,13.77,0,19.02h0c-5.25,5.25-13.77,5.25-19.02,0l-68.65-68.65c-2.8-2.8-4.09-6.52-3.91-10.19-.18-3.66,1.11-7.39,3.91-10.19l68.65-68.65c5.25-5.25,13.77-5.25,19.02,0h0c5.25,5.25,5.25,13.77,0,19.02l-59.81,59.81,59.81,59.81ZM234.26,241.3l-58.73,197.09c-2.12,7.12-9.61,11.17-16.73,9.05-7.12-2.12-11.17-9.61-9.05-16.73l58.73-197.09c2.12-7.12,9.61-11.17,16.73-9.05,7.12,2.12,11.17,9.61,9.05,16.73ZM328.26,325.81c2.8,2.8,4.09,6.52,3.91,10.19.18,3.66-1.11,7.39-3.91,10.19l-68.65,68.65c-5.25,5.25-13.77,5.25-19.02,0h0c-5.25-5.25-5.25-13.77,0-19.02l59.81-59.81-59.81-59.81c-5.25-5.25-5.25-13.77,0-19.02h0c5.25-5.25,13.77-5.25,19.02,0l68.65,68.65Z'/%3E%3C/svg%3E");
+  /* Tablas */
+  --axis-menu-icon-axis-clear: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 576 512' fill='black'%3E%3Cpath d='M290.7 57.4 57.4 290.7c-12.5 12.5-12.5 32.8 0 45.3l118.6 118.6c12.5 12.5 32.8 12.5 45.3 0L454.6 221.3c12.5-12.5 12.5-32.8 0-45.3L336 57.4c-12.5-12.5-32.8-12.5-45.3 0zM88 313.4 208 193.4 318.6 304 198.6 424 88 313.4zM272 464h272c17.7 0 32 14.3 32 32s-14.3 16-32 16H272c-17.7 0-32-14.3-32-32s14.3-16 32-16z'/%3E%3C/svg%3E");
+  --numero-menos: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 448 512' fill='black'%3E%3Cpath d='M432 256c0 17.7-14.3 32-32 32L48 288c-17.7 0-32-14.3-32-32s14.3-32 32-32l352 0c17.7 0 32 14.3 32 32z'%3E%3C/path%3E%3C/svg%3E");
+  --numero-mas: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 448 512' fill='black'%3E%3Cpath d='M256 80c0-17.7-14.3-32-32-32s-32 14.3-32 32V224H48c-17.7 0-32 14.3-32 32s14.3 32 32 32H192V432c0 17.7 14.3 32 32 32s32-14.3 32-32V288H400c17.7 0 32-14.3 32-32s-14.3-32-32-32H256V80z'%3E%3C/path%3E%3C/svg%3E");
+  /* Fórmulas */
+  --ecu-marca-acento: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -2 100 52' preserveAspectRatio='none'%3E%3Cpolyline points='5,45 50,5 95,45' fill='none' stroke='currentColor' stroke-width='10' stroke-linecap='round' /%3E%3C/svg%3E");
+  --ecu-fraccion: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 69'%3E%3Crect fill='none' stroke='%2303A9F4' x='10.5' y='10.57' width='20' height='20'/%3E%3Crect fill='none' stroke='%2303A9F4' x='10.5' y='38.75' width='20' height='20'/%3E%3Cline fill='none' stroke='%23595959' stroke-width='2px' x1='5.5' y1='34.5' x2='35.5' y2='34.5'/%3E%3C/svg%3E");
+  --ecu-fraccion-2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 69'%3E%3Crect fill='none' stroke='%2303A9F4' x='10.5' y='10.57' width='20' height='20'/%3E%3Crect fill='none' stroke='%2303A9F4' x='10.5' y='38.75' width='20' height='20'/%3E%3Cline fill='none' stroke='%23fff' stroke-width='2px' x1='5.5' y1='34.5' x2='35.5' y2='34.5'/%3E%3C/svg%3E");
+  --ecu-radical: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 69'%3E%3Crect fill='none' stroke='%2303A9F4' x='20.5' y='26.15' width='20' height='20'/%3E%3Crect fill='none' stroke='%2303A9F4' x='.5' y='26.15' width='10' height='10'/%3E%3Cpolyline fill='none' stroke='%23595959' stroke-width='2px' points='10.5 37.94 14.41 46.15 14.41 46.15 17.76 22.85 40.5 22.85'/%3E%3C/svg%3E");
+  --ecu-radical-2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 69'%3E%3Crect fill='none' stroke='%2303A9F4' x='20.5' y='26.15' width='20' height='20'/%3E%3Crect fill='none' stroke='%2303A9F4' x='.5' y='26.15' width='10' height='10'/%3E%3Cpolyline fill='none' stroke='%23fff' stroke-width='2px' points='10.5 37.94 14.41 46.15 14.41 46.15 17.76 22.85 40.5 22.85'/%3E%3C/svg%3E");
+  --ecu-indices: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 69'%3E%3Crect fill='none' stroke='%2303A9F4'  x='3.5' y='24.5' width='20' height='20'/%3E%3Crect fill='none' stroke='%2303A9F4' x='27.5' y='22.5' width='10' height='10'/%3E%3Crect fill='none' stroke='%2303A9F4' x='27.5' y='36.5' width='10' height='10'/%3E%3C/svg%3E");
+  --ecu-barra: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 69'%3E%3Crect fill='none' stroke='%2303A9F4' x='10.5' y='26.5' width='20' height='20'/%3E%3Cline fill='none' stroke='%23595959' stroke-width='2px' x1='9.94' y1='22.5' x2='31.06' y2='22.5'/%3E%3C/svg%3E");
+  --ecu-barra-2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 69'%3E%3Crect fill='none' stroke='%2303A9F4' x='10.5' y='26.5' width='20' height='20'/%3E%3Cline fill='none' stroke='%23fff' stroke-width='2px' x1='9.94' y1='22.5' x2='31.06' y2='22.5'/%3E%3C/svg%3E");
+  --ecu-acento: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 69'%3E%3Crect fill='none' stroke='%2303A9F4' x='10.5' y='29' width='20' height='20'/%3E%3Cpolyline fill='none' stroke-width='2px' stroke='%23595959' points='10.5 26 20.5 20 30.5 26'/%3E%3C/svg%3E");
+  --ecu-acento-2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 69'%3E%3Crect fill='none' stroke='%2303A9F4' x='10.5' y='29' width='20' height='20'/%3E%3Cpolyline fill='none' stroke-width='2px' stroke='%23fff' points='10.5 26 20.5 20 30.5 26'/%3E%3C/svg%3E");
+  --ecu-pisos2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 69'%3E%3Crect fill='none' stroke='%2303A9F4' x='10.5' y='36.5' width='20' height='20'/%3E%3Crect fill='none' stroke='%2303A9F4' x='10.5' y='12.5' width='20' height='20'/%3E%3C/svg%3E");
+  --ecu-pisos3: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 69'%3E%3Cpath stroke='%2303A9F4' fill='none' d='M30.5,68.5H10.5v-20h20v20Z'/%3E%3Cpath stroke='%2303A9F4' fill='none' d='M30.5,44.5H10.5v-20h20v20Z'/%3E%3Cpath stroke='%2303A9F4' fill='none' d='M30.5,20.5H10.5V.5h20v20Z'/%3E%3C/svg%3E");
+  /* Código y archivos */
+  --codigo-copy: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' fill='none' stroke-width='2'%3E%3Cpath d='M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2'/%3E%3Crect x='8' y='2' width='8' height='4' rx='1' ry='1'/%3E%3C/svg%3E");
+  --codigo-copiado: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' stroke='black' fill='none' stroke-width='2' viewBox='0 0 24 24' stroke-linecap='round'%3E%3Cpolyline points='20 6 9 17 4 12'%3E%3C/polyline%3E%3C/svg%3E");
+  --form-multimedia-upload64: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='6 6 12 12'%3E%3Cpath d='M6,14.25 L7.5,14.25 L7.5,16.5 L16.5,16.5 L16.5,14.25 L18,14.25 L18,16.5 C18,17.325 17.325,18 16.5,18 L7.5,18 C6.675,18 6,17.325 6,16.5 L6,14.25 Z M9.3075,10.8075 L11.25,8.8725 L11.25,15 L12.75,15 L12.75,8.8725 L14.6925,10.815 L15.75,9.75 L12,6 L8.25,9.75 L9.3075,10.8075 Z'%3E%3C/path%3E%3C/svg%3E");
+  /* Otros controles */
+  --cerrar: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M5 5l14 14M19 5L5 19%22/%3E%3C/svg%3E");
+  --mas: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 4v16M4 12h16%22/%3E%3C/svg%3E");
+  --menos: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M4 12h16%22/%3E%3C/svg%3E");
+  --flecha: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M5 12h14M13 6l6 6-6 6%22/%3E%3C/svg%3E");
+  --descargar: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 3v12m0 0 4-4m-4 4-4-4M5 18v2h14v-2%22/%3E%3C/svg%3E");
+  --pantalla: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5%22/%3E%3C/svg%3E");
+  --info: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%229.25%22/%3E%3Cpath d=%22M12 10.7v5.1M12 7.5h.01%22/%3E%3C/svg%3E");
+  --cabecera: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Crect x=%223%22 y=%224%22 width=%2218%22 height=%2216%22 rx=%222%22/%3E%3Cpath d=%22M3 9h18M3 14h18%22/%3E%3C/svg%3E");
+  --color: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%228%22/%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%223%22/%3E%3C/svg%3E");
+  /* Menú lateral */
+  --close: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='black' viewBox='0 0 384 512'%3E%3Cpath d='M342.6 150.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192 210.7 86.6 105.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L146.7 256 41.4 361.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192 301.3 297.4 406.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.3 256 342.6 150.6z'/%3E%3C/svg%3E");
+  --menu: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='black' viewBox='0 0 448 512'%3E%3Cpath d='M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z'/%3E%3C/svg%3E");
+  --story: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100.09 97.75' fill='black'%3E%3Cpath d='m65.62,61.65l-11.28-11.28v-25.62c0-2.71-2.2-4.9-4.9-4.9s-4.9,2.2-4.9,4.9v27.25c0,.07.04.12.04.19-.05,1.32.39,2.66,1.4,3.67l12.72,12.72c1.91,1.91,5.02,1.91,6.93,0,1.91-1.91,1.91-5.02,0-6.93Z' fill='black'/%3E%3Cpath d='m51.22,0C33.66,0,18.41,9.35,9.81,23.25v-8.88c0-2.71-2.2-4.9-4.9-4.9S0,11.66,0,14.37v19.62c0,2.71,2.19,4.9,4.9,4.9h19.62c2.71,0,4.9-2.2,4.9-4.9s-2.2-4.9-4.9-4.9h-7.93c6.89-12.04,19.76-20.21,34.62-20.21,22.09,0,40,17.91,40,40s-17.91,40-40,40c-19.05,0-34.96-13.33-38.99-31.17h0s-.82-4.42-.82-4.42c-.45-2.43-2.77-4.04-5.18-3.59-2.41.45-4.01,2.78-3.56,5.21l.81,4.37h0s0,.03,0,.04h0s0,0,0,0c4.79,21.97,24.32,38.43,47.73,38.43,26.99,0,48.88-21.88,48.88-48.88S78.21,0,51.22,0Z'/%3E%3C/svg%3E");
+  --edit: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cpath d='M410.3 231l11.3-11.3-33.9-33.9-62.1-62.1L291.7 89.8l-11.3 11.3-22.6 22.6L58.6 322.9c-10.4 10.4-18 23.3-22.2 37.4L1 480.7c-2.5 8.4-.2 17.5 6.1 23.7s15.3 8.5 23.7 6.1l120.3-35.4c14.1-4.2 27-11.8 37.4-22.2L387.7 253.7 410.3 231zM160 399.4l-9.1 22.7c-4 3.1-8.5 5.4-13.3 6.9L59.4 452l23-78.1c1.4-4.9 3.8-9.4 6.9-13.3l22.7-9.1v32c0 8.8 7.2 16 16 16h32zM362.7 18.7L348.3 33.2 325.7 55.8 314.3 67.1l33.9 33.9 62.1 62.1 33.9 33.9 11.3-11.3 22.6-22.6 14.5-14.5c25-25 25-65.5 0-90.5L453.3 18.7c-25-25-65.5-25-90.5 0zm-47.4 168l-144 144c-6.2 6.2-16.4 6.2-22.6 0s-6.2-16.4 0-22.6l144-144c6.2-6.2 16.4-6.2 22.6 0s6.2 16.4 0 22.6z'/%3E%3C/svg%3E");
+  --view: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 576 512'%3E%3Cpath d='M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM144 256a144 144 0 1 1 288 0 144 144 0 1 1 -288 0zm144-64c0 35.3-28.7 64-64 64c-7.1 0-13.9-1.2-20.3-3.3c-5.5-1.8-11.9 1.6-11.7 7.4c.3 6.9 1.3 13.8 3.2 20.7c13.7 51.2 66.4 81.6 117.6 67.9s81.6-66.4 67.9-117.6c-11.1-41.5-47.8-69.4-88.6-71.1c-5.8-.2-9.2 6.1-7.4 11.7c2.1 6.4 3.3 13.2 3.3 20.3z'/%3E%3C/svg%3E");
+  --download: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cpath d='M288 32c0-17.7-14.3-32-32-32s-32 14.3-32 32V274.7l-73.4-73.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L288 274.7V32zM64 352c-35.3 0-64 28.7-64 64v32c0 35.3 28.7 64 64 64H448c35.3 0 64-28.7 64-64V416c0-35.3-28.7-64-64-64H346.5l-45.3 45.3c-25 25-65.5 25-90.5 0L165.5 352H64zm368 56a24 24 0 1 1 0 48 24 24 0 1 1 0-48z'/%3E%3C/svg%3E");
+  --import: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 384 512'%3E%3Cpath d='M64 0C28.7 0 0 28.7 0 64V448c0 35.3 28.7 64 64 64H320c35.3 0 64-28.7 64-64V160H256c-17.7 0-32-14.3-32-32V0H64zM256 0V128H384L256 0zM216 408c0 13.3-10.7 24-24 24s-24-10.7-24-24V305.9l-31 31c-9.4 9.4-24.6 9.4-33.9 0s-9.4-24.6 0-33.9l72-72c9.4-9.4 24.6-9.4 33.9 0l72 72c9.4 9.4 9.4 24.6 0 33.9s-24.6 9.4-33.9 0l-31-31V408z'/%3E%3C/svg%3E");
+  --export: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 384 512'%3E%3Cpath d='M64 0C28.7 0 0 28.7 0 64V448c0 35.3 28.7 64 64 64H320c35.3 0 64-28.7 64-64V160H256c-17.7 0-32-14.3-32-32V0H64zM256 0V128H384L256 0zM216 232V334.1l31-31c9.4-9.4 24.6-9.4 33.9 0s9.4 24.6 0 33.9l-72 72c-9.4 9.4-24.6 9.4-33.9 0l-72-72c-9.4-9.4-9.4-24.6 0-33.9s24.6-9.4 33.9 0l31 31V232c0-13.3 10.7-24 24-24s24 10.7 24 24z'/%3E%3C/svg%3E");
+  /* Barra de edición */
+  --menuEdit-color-texto: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M15.2,13.494s-3.6,3.9-3.6,6.3a3.65,3.65,0,0,0,7.3.1v-.1C18.9,17.394,15.2,13.494,15.2,13.494Zm-1.47-1.357.669-.724L12.1,5h-2l-5,14h2l1.43-4h2.943A24.426,24.426,0,0,1,13.726,12.137ZM11.1,7.8l1.86,5.2H9.244Z'%3E%3C/path%3E%3C/svg%3E");
+  --edit-crear-enlace: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 513.76 407.7' fill='%2303A9F4'%3E%3Cpath d='M485.47,25.86l-14.14-14.14c-15.62-15.62-40.95-15.62-56.57,0l-254.56,254.56-77.78-77.78c-15.62-15.62-40.95-15.62-56.57,0l-14.14,14.14c-15.62,15.62-15.62,40.95,0,56.57l106.02,106.02s.03.03.05.05l14.14,14.14c7.81,7.81,18.05,11.72,28.29,11.72,10.24,0,20.47-3.9,28.29-11.72l14.14-14.14s.03-.03.05-.05L485.47,82.43c15.62-15.62,15.62-40.95,0-56.57Z'/%3E%3C/svg%3E");
+  /* Secciones y distribuciones */
+  --conten-add: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='black' viewBox='0 0 512 512'%3E%3Cpath d='M256 80c0-17.7-14.3-32-32-32s-32 14.3-32 32V224H48c-17.7 0-32 14.3-32 32s14.3 32 32 32H192V432c0 17.7 14.3 32 32 32s32-14.3 32-32V288H400c17.7 0 32-14.3 32-32s-14.3-32-32-32H256V80z'/%3E%3C/svg%3E");
+  --conten-drag: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='black' viewBox='0 0 320 512'%3E%3Cpath d='M40 352l48 0c22.1 0 40 17.9 40 40l0 48c0 22.1-17.9 40-40 40l-48 0c-22.1 0-40-17.9-40-40l0-48c0-22.1 17.9-40 40-40zm192 0l48 0c22.1 0 40 17.9 40 40l0 48c0 22.1-17.9 40-40 40l-48 0c-22.1 0-40-17.9-40-40l0-48c0-22.1 17.9-40 40-40zM40 320c-22.1 0-40-17.9-40-40l0-48c0-22.1 17.9-40 40-40l48 0c22.1 0 40 17.9 40 40l0 48c0 22.1-17.9 40-40 40l-48 0zM232 192l48 0c22.1 0 40 17.9 40 40l0 48c0 22.1-17.9 40-40 40l-48 0c-22.1 0-40-17.9-40-40l0-48c0-22.1 17.9-40 40-40zM40 160c-22.1 0-40-17.9-40-40L0 72C0 49.9 17.9 32 40 32l48 0c22.1 0 40 17.9 40 40l0 48c0 22.1-17.9 40-40 40l-48 0zM232 32l48 0c22.1 0 40 17.9 40 40l0 48c0 22.1-17.9 40-40 40l-48 0c-22.1 0-40-17.9-40-40l0-48c0-22.1 17.9-40 40-40z'/%3E%3C/svg%3E");
+  --configuracion: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='black' viewBox='0 0 512 512'%3E%3Cpath d='M495.9 166.6c3.2 8.7 .5 18.4-6.4 24.6l-43.3 39.4c1.1 8.3 1.7 16.8 1.7 25.4s-.6 17.1-1.7 25.4l43.3 39.4c6.9 6.2 9.6 15.9 6.4 24.6c-4.4 11.9-9.7 23.3-15.8 34.3l-4.7 8.1c-6.6 11-14 21.4-22.1 31.2c-5.9 7.2-15.7 9.6-24.5 6.8l-55.7-17.7c-13.4 10.3-28.2 18.9-44 25.4l-12.5 57.1c-2 9.1-9 16.3-18.2 17.8c-13.8 2.3-28 3.5-42.5 3.5s-28.7-1.2-42.5-3.5c-9.2-1.5-16.2-8.7-18.2-17.8l-12.5-57.1c-15.8-6.5-30.6-15.1-44-25.4L83.1 425.9c-8.8 2.8-18.6 .3-24.5-6.8c-8.1-9.8-15.5-20.2-22.1-31.2l-4.7-8.1c-6.1-11-11.4-22.4-15.8-34.3c-3.2-8.7-.5-18.4 6.4-24.6l43.3-39.4C64.6 273.1 64 264.6 64 256s.6-17.1 1.7-25.4L22.4 191.2c-6.9-6.2-9.6-15.9-6.4-24.6c4.4-11.9 9.7-23.3 15.8-34.3l4.7-8.1c6.6-11 14-21.4 22.1-31.2c5.9-7.2 15.7-9.6 24.5-6.8l55.7 17.7c13.4-10.3 28.2-18.9 44-25.4l12.5-57.1c2-9.1 9-16.3 18.2-17.8C227.3 1.2 241.5 0 256 0s28.7 1.2 42.5 3.5c9.2 1.5 16.2 8.7 18.2 17.8l12.5 57.1c15.8 6.5 30.6 15.1 44 25.4l55.7-17.7c8.8-2.8 18.6-.3 24.5 6.8c8.1 9.8 15.5 20.2 22.1 31.2l4.7 8.1c6.1 11 11.4 22.4 15.8 34.3zM256 336a80 80 0 1 0 0-160 80 80 0 1 0 0 160z'/%3E%3C/svg%3E");
+  --conten-edit: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='black' viewBox='0 0 512 512'%3E%3Cpath d='M471.6 21.7c-21.9-21.9-57.3-21.9-79.2 0L362.3 51.7l97.9 97.9 30.1-30.1c21.9-21.9 21.9-57.3 0-79.2L471.6 21.7zm-299.2 220c-6.1 6.1-10.8 13.6-13.5 21.9l-29.6 88.8c-2.9 8.6-.6 18.1 5.8 24.6s15.9 8.7 24.6 5.8l88.8-29.6c8.2-2.7 15.7-7.4 21.9-13.5L437.7 172.3 339.7 74.3 172.4 241.7zM96 64C43 64 0 107 0 160V416c0 53 43 96 96 96H352c53 0 96-43 96-96V320c0-17.7-14.3-32-32-32s-32 14.3-32 32v96c0 17.7-14.3 32-32 32H96c-17.7 0-32-14.3-32-32V160c0-17.7 14.3-32 32-32h96c17.7 0 32-14.3 32-32s-14.3-32-32-32H96z'/%3E%3C/svg%3E");
+  --conten-conte: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='black' viewBox='0 0 512 512'%3E%3Cpath d='M0 64C0 28.7 28.7 0 64 0H352c35.3 0 64 28.7 64 64v64c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64V64zM160 352c0-17.7 14.3-32 32-32V304c0-44.2 35.8-80 80-80H416c17.7 0 32-14.3 32-32V160 69.5c37.3 13.2 64 48.7 64 90.5v32c0 53-43 96-96 96H272c-8.8 0-16 7.2-16 16v16c17.7 0 32 14.3 32 32V480c0 17.7-14.3 32-32 32H192c-17.7 0-32-14.3-32-32V352z'/%3E%3C/svg%3E");
+  --flecha-desplegable: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='black' viewBox='0 0 100 100'%3E%3Cpolygon points='5.9,88.2 50,11.8 94.1,88.2 '%3E%3C/polygon%3E%3C/svg%3E");
+  --preview-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='black' viewBox='0 0 384 512'%3E%3Cpath d='M64 0C28.7 0 0 28.7 0 64V448c0 35.3 28.7 64 64 64H320c35.3 0 64-28.7 64-64V160H256c-17.7 0-32-14.3-32-32V0H64zM256 0V128H384L256 0zm2 226.3c37.1 22.4 62 63.1 62 109.7s-24.9 87.3-62 109.7c-7.6 4.6-17.4 2.1-22-5.4s-2.1-17.4 5.4-22C269.4 401.5 288 370.9 288 336s-18.6-65.5-46.5-82.3c-7.6-4.6-10-14.4-5.4-22s14.4-10 22-5.4zm-91.9 30.9c6 2.5 9.9 8.3 9.9 14.8V400c0 6.5-3.9 12.3-9.9 14.8s-12.9 1.1-17.4-3.5L113.4 376H80c-8.8 0-16-7.2-16-16V312c0-8.8 7.2-16 16-16h33.4l35.3-35.3c4.6-4.6 11.5-5.9 17.4-3.5zm51 34.9c6.6-5.9 16.7-5.3 22.6 1.3C249.8 304.6 256 319.6 256 336s-6.2 31.4-16.3 42.7c-5.9 6.6-16 7.1-22.6 1.3s-7.1-16-1.3-22.6c5.1-5.7 8.1-13.1 8.1-21.3s-3.1-15.7-8.1-21.3c-5.9-6.6-5.3-16.7 1.3-22.6z'/%3E%3C/svg%3E");
+  --seccion-col11: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 125.12 125.5'%3E%3Cpath d='m49.06,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7H10.06c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h39m0-3H10.06C4.54.25.06,4.73.06,10.25v105c0,5.52,4.48,10,10,10h39c5.52,0,10-4.48,10-10V10.25c0-5.52-4.48-10-10-10h0Z' fill='black'/%3E%3Crect x='.06' y='.25' width='59' height='125' rx='10' ry='10' fill='black' opacity='.25'/%3E%3Cpath d='m115.06,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-40c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h40m0-3h-40c-5.52,0-10,4.48-10,10v105c0,5.52,4.48,10,10,10h40c5.52,0,10-4.48,10-10V10.25c0-5.52-4.48-10-10-10h0Z' fill='black'/%3E%3Crect x='65.06' y='.25' width='60' height='125' rx='10' ry='10' fill='black' opacity='.25'/%3E%3C/svg%3E");
+  --seccion-col21: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 125.12 125.5'%3E%3Cpath d='m115.06,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-17.5c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h17.5m0-3h-17.5c-5.52,0-10,4.48-10,10v105c0,5.52,4.48,10,10,10h17.5c5.52,0,10-4.48,10-10V10.25c0-5.52-4.48-10-10-10h0Z' fill='black'/%3E%3Crect x='87.56' y='.25' width='37.5' height='125' rx='10' ry='10' fill='black' opacity='.25'/%3E%3Cpath d='m71.56,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7H10.06c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h61.5m0-3H10.06C4.54.25.06,4.73.06,10.25v105c0,5.52,4.48,10,10,10h61.5c5.52,0,10-4.48,10-10V10.25c0-5.52-4.48-10-10-10h0Z' fill='black'/%3E%3Crect x='.06' y='.25' width='81.5' height='125' rx='10' ry='10' fill='black' opacity='.25'/%3E%3C/svg%3E");
+  --seccion-col12: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 125.12 125.5'%3E%3Cpath d='m27.56,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7H10.06c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h17.5m0-3H10.06C4.54.25.06,4.73.06,10.25v105c0,5.52,4.48,10,10,10h17.5c5.52,0,10-4.48,10-10V10.25c0-5.52-4.48-10-10-10h0Z' fill='black'/%3E%3Crect x='.06' y='.25' width='37.5' height='125' rx='10' ry='10' fill='black' opacity='.25'/%3E%3Cpath d='m115.06,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-61.5c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h61.5m0-3h-61.5c-5.52,0-10,4.48-10,10v105c0,5.52,4.48,10,10,10h61.5c5.52,0,10-4.48,10-10V10.25c0-5.52-4.48-10-10-10h0Z' fill='black'/%3E%3Crect x='43.56' y='.25' width='81.5' height='125' rx='10' ry='10' fill='black' opacity='.25'/%3E%3C/svg%3E");
+  --seccion-col111: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 125.12 125.5'%3E%3Cpath d='m27.69,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7H10.44c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h17.25m0-3H10.44C4.91.25.44,4.73.44,10.25v105c0,5.52,4.48,10,10,10h17.25c5.52,0,10-4.48,10-10V10.25c0-5.52-4.48-10-10-10h0Z' fill='black'/%3E%3Crect x='.44' y='.25' width='37.25' height='125' rx='10' ry='10' fill='black' opacity='.25'/%3E%3Cpath d='m71.19,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-17.25c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h17.25m0-3h-17.25c-5.52,0-10,4.48-10,10v105c0,5.52,4.48,10,10,10h17.25c5.52,0,10-4.48,10-10V10.25c0-5.52-4.48-10-10-10h0Z' fill='black'/%3E%3Crect x='43.94' y='.25' width='37.25' height='125' rx='10' ry='10' fill='black' opacity='.25'/%3E%3Cpath d='m114.69,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-17.25c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h17.25m0-3h-17.25c-5.52,0-10,4.48-10,10v105c0,5.52,4.48,10,10,10h17.25c5.52,0,10-4.48,10-10V10.25c0-5.52-4.48-10-10-10h0Z' fill='black'/%3E%3Crect x='87.44' y='.25' width='37.25' height='125' rx='10' ry='10' fill='black' opacity='.25'/%3E%3C/svg%3E");
+  --seccion-col112: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 125.12 125.5'%3E%3Cpath d='m50,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-7c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h7m0-3h-7c-5.52,0-10,4.48-10,10v105c0,5.52,4.48,10,10,10h7c5.52,0,10-4.48,10-10V10.25c0-5.52-4.48-10-10-10h0Z' fill='black'/%3E%3Crect x='33' y='.25' width='27' height='125' rx='10' ry='10' fill='black' opacity='.25'/%3E%3Cpath d='m17,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-7c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h7m0-3h-7C4.48.25,0,4.73,0,10.25v105c0,5.52,4.48,10,10,10h7c5.52,0,10-4.48,10-10V10.25C27,4.73,22.52.25,17,.25h0Z' fill='black'/%3E%3Crect y='.25' width='27' height='125' rx='10' ry='10' fill='black' opacity='.25'/%3E%3Cpath d='m115.12,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-39.12c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h39.12m0-3h-39.12c-5.52,0-10,4.48-10,10v105c0,5.52,4.48,10,10,10h39.12c5.52,0,10-4.48,10-10V10.25c0-5.52-4.48-10-10-10h0Z' fill='black'/%3E%3Crect x='66' y='.25' width='59.12' height='125' rx='10' ry='10' fill='black' opacity='.25'/%3E%3C/svg%3E");
+  --seccion-col121: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 125.12 125.5'%3E%3Cpath d='m17,3c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-7c-3.86,0-7-3.14-7-7V10c0-3.86,3.14-7,7-7h7m0-3h-7C4.48,0,0,4.48,0,10v105c0,5.52,4.48,10,10,10h7c5.52,0,10-4.48,10-10V10c0-5.52-4.48-10-10-10h0Z' fill='black'/%3E%3Crect width='27' height='125' rx='10' ry='10' fill='black' opacity='.25'/%3E%3Cpath d='m115.12,3c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-7c-3.86,0-7-3.14-7-7V10c0-3.86,3.14-7,7-7h7m0-3h-7c-5.52,0-10,4.48-10,10v105c0,5.52,4.48,10,10,10h7c5.52,0,10-4.48,10-10V10c0-5.52-4.48-10-10-10h0Z' fill='black'/%3E%3Crect x='98.12' width='27' height='125' rx='10' ry='10' fill='black' opacity='.25'/%3E%3Cpath d='m82.12,3.5c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-39.12c-3.86,0-7-3.14-7-7V10.5c0-3.86,3.14-7,7-7h39.12m0-3h-39.12c-5.52,0-10,4.48-10,10v105c0,5.52,4.48,10,10,10h39.12c5.52,0,10-4.48,10-10V10.5c0-5.52-4.48-10-10-10h0Z' fill='black'/%3E%3Crect x='33' y='.5' width='59.12' height='125' rx='10' ry='10' fill='black' opacity='.25'/%3E%3C/svg%3E");
+  --seccion-col211: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 125.12 125'%3E%3Cpath d='m82.12,3c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-7c-3.86,0-7-3.14-7-7V10c0-3.86,3.14-7,7-7h7m0-3h-7c-5.52,0-10,4.48-10,10v105c0,5.52,4.48,10,10,10h7c5.52,0,10-4.48,10-10V10c0-5.52-4.48-10-10-10h0Z' fill='black'/%3E%3Crect x='65.12' y='0' width='27' height='125' rx='10' ry='10' fill='black' opacity='.25'/%3E%3Cpath d='m115.12,3c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-7c-3.86,0-7-3.14-7-7V10c0-3.86,3.14-7,7-7h7m0-3h-7c-5.52,0-10,4.48-10,10v105c0,5.52,4.48,10,10,10h7c5.52,0,10-4.48,10-10V10c0-5.52-4.48-10-10-10h0Z' fill='black'/%3E%3Crect x='98.12' y='0' width='27' height='125' rx='10' ry='10' fill='black' opacity='.25'/%3E%3Cpath d='m49.12,3c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7H10c-3.86,0-7-3.14-7-7V10c0-3.86,3.14-7,7-7h39.12m0-3H10C4.48,0,0,4.48,0,10v105c0,5.52,4.48,10,10,10h39.12c5.52,0,10-4.48,10-10V10c0-5.52-4.48-10-10-10h0Z' fill='black'/%3E%3Crect width='59.12' height='125' rx='10' ry='10' fill='black' opacity='.25'/%3E%3C/svg%3E");
+  --seccion-titulo: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='black' viewBox='0 0 448 512'%3E%3Cpath d='M0 64C0 46.3 14.3 32 32 32H80h48c17.7 0 32 14.3 32 32s-14.3 32-32 32H112V208H336V96H320c-17.7 0-32-14.3-32-32s14.3-32 32-32h48 48c17.7 0 32 14.3 32 32s-14.3 32-32 32H400V240 416h16c17.7 0 32 14.3 32 32s-14.3 32-32 32H368 320c-17.7 0-32-14.3-32-32s14.3-32 32-32h16V272H112V416h16c17.7 0 32 14.3 32 32s-14.3 32-32 32H80 32c-17.7 0-32-14.3-32-32s14.3-32 32-32H48V240 96H32C14.3 96 0 81.7 0 64z'/%3E%3C/svg%3E");
+  --seccion-texto: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='black' viewBox='0 -40 320 520'%3E%3Cpath d='m64,96v-32h64v320h-32c-17.7,0-32,14.3-32,32s14.3,32,32,32h128c17.7,0,32-14.3,32-32s-14.3-32-32-32h-32V64h64v32c0,17.7,14.3,32,32,32s32-14.3,32-32v-48c0-26.5-21.5-48-48-48H48C21.5,0,0,21.5,0,48v48c0,17.7,14.3,32,32,32s32-14.3,32-32Z'/%3E%3C/svg%3E");
+  --seccion-tabla: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='black' viewBox='0 0 512 512'%3E%3Cpath d='M64 256V160H224v96H64zm0 64H224v96H64V320zm224 96V320H448v96H288zM448 256H288V160H448v96zM64 32C28.7 32 0 60.7 0 96V416c0 35.3 28.7 64 64 64H448c35.3 0 64-28.7 64-64V96c0-35.3-28.7-64-64-64H64z'/%3E%3C/svg%3E");
+  --ecuacion: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='black' viewBox='0 0 52 52'%3E%3Cpath d='M30.2,3.2c-0.8-0.6-1.9-0.9-3.2-0.9c-0.3,0-0.6,0-0.9,0.1c-3.5,0.5-5.8,3.8-7.2,6.8c-0.6,1.4-1.2,2.9-1.7,4.4c-0.3,0.7-0.5,1.4-0.8,2.1c0,0.1-0.4,1.5-0.5,1.5c0,0-3.2,0-3.2,0l0,0h-0.4c-0.5,0-0.9,0.4-0.9,0.9c0,0.5,0.4,0.9,0.9,0.9h3.1l-1.8,7.5C12,34.7,9.7,44.2,9.1,45.9c-0.6,1.7-1.4,2.6-2.5,2.6c-0.2,0-0.4,0-0.5-0.1c-0.1-0.1-0.2-0.2-0.2-0.4c0-0.1,0.1-0.4,0.3-0.7c0.2-0.3,0.3-0.7,0.3-1c0-0.7-0.2-1.2-0.7-1.6c-0.4-0.4-0.9-0.6-1.5-0.6c-0.6,0-1.1,0.2-1.6,0.6c-0.5,0.4-0.7,1-0.7,1.7c0,1,0.4,1.8,1.2,2.5c0.8,0.7,1.8,1,3.1,1c2.1,0,4.1-1,5.5-2.6c0.9-1,1.5-2.2,2.1-3.5c1.8-3.9,2.7-8.2,3.7-12.3c1-4.2,2-8.4,2.9-12.7H24c0.5,0,0.9-0.4,0.9-0.9c0-0.5-0.4-0.9-0.9-0.9H24v0h-3.1c1.7-6.6,3.7-11.1,4.1-11.8c0.7-1.1,1.4-1.7,2.1-1.7c0.3,0,0.5,0.1,0.6,0.2c0.1,0.2,0.1,0.3,0.1,0.4c0,0.1-0.1,0.3-0.3,0.7c-0.2,0.4-0.3,0.8-0.3,1.2c0,0.6,0.2,1,0.6,1.4c0.4,0.4,0.9,0.6,1.5,0.6c0.6,0,1.1-0.2,1.5-0.6c0.4-0.4,0.6-1,0.6-1.7C31.5,4.6,31.1,3.8,30.2,3.2z'/%3E%3Cpath d='M46.1,23.2c1.3,0,3.8-1,3.8-4.4c0-3.3-2.4-3.5-3.1-3.5c-1.5,0-2.9,1.1-4.2,3.3c-1.3,2.3-2.7,4.7-2.7,4.7l0,0c-0.3-1.6-0.6-2.9-0.7-3.5c-0.3-1.4-1.9-4.4-5.2-4.4c-3.3,0-6.3,1.9-6.3,1.9l0,0c-0.6,0.4-0.9,1-0.9,1.7c0,1.1,0.9,2,2,2c0.3,0,0.6-0.1,0.9-0.2l0,0c0,0,2.5-1.4,3,0c0.2,0.4,0.3,0.9,0.4,1.4c0.6,2.2,1.2,4.7,1.7,7l-2.2,3.1c0,0-2.4-0.9-3.7-0.9s-3.8,1-3.8,4.4s2.4,3.5,3.1,3.5c1.5,0,2.9-1.1,4.2-3.3c1.3-2.3,2.7-4.7,2.7-4.7c0.4,2,0.8,3.7,1,4.4c0.8,2.3,2.7,3.7,5.3,3.7c0,0,2.6,0,5.7-1.7c0.7-0.3,1.3-1,1.3-1.9c0-1.1-0.9-2-2-2c-0.3,0-0.6,0.1-0.9,0.2l0,0c0,0-2.2,1.2-2.9,0.3c-0.5-1-1-2.4-1.3-4c-0.3-1.5-0.7-3.2-1-4.9l2.2-3.2C42.4,22.3,44.9,23.2,46.1,23.2z'/%3E%3C/svg%3E");
+  --seccion-codigo: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='black' viewBox='0 0 576 512'%3E%3Cpath d='M9.4 86.6C-3.1 74.1-3.1 53.9 9.4 41.4s32.8-12.5 45.3 0l192 192c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L178.7 256 9.4 86.6zM256 416H544c17.7 0 32 14.3 32 32s-14.3 32-32 32H256c-17.7 0-32-14.3-32-32s14.3-32 32-32z'/%3E%3C/svg%3E");
+  --seccion-pestanas: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M3 1.5h6a1.5 1.5 0 0 1 1.5 1.5v4H20a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H4a3 3 0 0 1-3-3v-8a3 3 0 0 1 1-2.24V2.5a1 1 0 0 1 1-1z'/%3E%3Cpath d='M10.5 7V3a1.5 1.5 0 0 1 1.5-1.5h4.5A1.5 1.5 0 0 1 18 3v4' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --seccion-agrupacion: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Cpath d='M12 2l3.1 6.3 7 1-5.05 4.93 1.2 6.97L12 17.9 5.75 21.2l1.2-6.97L1.9 9.3l7-1L12 2z'/%3E%3C/svg%3E");
+  --seccion-custom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='black' viewBox='0 0 640 512'%3E%3Cpath d='M392.8 1.2c-17-4.9-34.7 5-39.6 22l-128 448c-4.9 17 5 34.7 22 39.6s34.7-5 39.6-22l128-448c4.9-17-5-34.7-22-39.6zm80.6 120.1c-12.5 12.5-12.5 32.8 0 45.3L562.7 256l-89.4 89.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l112-112c12.5-12.5 12.5-32.8 0-45.3l-112-112c-12.5-12.5-32.8-12.5-45.3 0zm-306.7 0c-12.5-12.5-32.8-12.5-45.3 0l-112 112c-12.5 12.5-12.5 32.8 0 45.3l112 112c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L77.3 256l89.4-89.4c12.5-12.5 12.5-32.8 0-45.3z'/%3E%3C/svg%3E");
+}
+
+:root {
+  --duplicar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 729.1 729.1'%3E%3Cpath d='M32.5,566.6V97.5c0-35.9,29.1-65,65-65h469.1' fill='none' stroke='black' stroke-width='65' stroke-linecap='round'/%3E%3Crect x='162.5' y='162.5' width='534.1' height='534.1' rx='65' ry='65' fill='none' stroke='black' stroke-width='65'/%3E%3C/svg%3E");
+  --papelera: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='black' viewBox='0 0 512 512'%3E%3Cpath d='M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32s-14.3-32-32-32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 47.9 45H346.9c25.3 0 46.3-19.7 47.9-45L416 128z'/%3E%3C/svg%3E");
+  --flecha-selector: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22m9 5 7 7-7 7%22/%3E%3C/svg%3E");
+  --imagen: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='black' viewBox='0 0 384 512'%3E%3Cpath d='M64 0C28.7 0 0 28.7 0 64V448c0 35.3 28.7 64 64 64H320c35.3 0 64-28.7 64-64V160H256c-17.7 0-32-14.3-32-32V0H64zM256 0V128H384L256 0zM64 256a32 32 0 1 1 64 0 32 32 0 1 1 -64 0zm152 32c5.3 0 10.2 2.6 13.2 6.9l88 128c3.4 4.9 3.7 11.3 1 16.5s-8.2 8.6-14.2 8.6H216 176 128 80c-5.8 0-11.1-3.1-13.9-8.1s-2.8-11.2 .2-16.1l48-80c2.9-4.8 8.1-7.8 13.7-7.8s10.8 2.9 13.7 7.8l12.8 21.4 48.3-70.2c3-4.3 7.9-6.9 13.2-6.9z'/%3E%3C/svg%3E");
+  --video: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='black' viewBox='0 0 384 512'%3E%3Cpath d='M64 0C28.7 0 0 28.7 0 64V448c0 35.3 28.7 64 64 64H320c35.3 0 64-28.7 64-64V160H256c-17.7 0-32-14.3-32-32V0H64zM256 0V128H384L256 0zM64 288c0-17.7 14.3-32 32-32h96c17.7 0 32 14.3 32 32v96c0 17.7-14.3 32-32 32H96c-17.7 0-32-14.3-32-32V288zM300.9 397.9L256 368V304l44.9-29.9c2-1.3 4.4-2.1 6.8-2.1c6.8 0 12.3 5.5 12.3 12.3V387.7c0 6.8-5.5 12.3-12.3 12.3c-2.4 0-4.8-.7-6.8-2.1z'/%3E%3C/svg%3E");
+  --iframe: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='black' viewBox='0 0 512 512'%3E%3Cpath d='M64 32C28.7 32 0 60.7 0 96V416c0 35.3 28.7 64 64 64H448c35.3 0 64-28.7 64-64V96c0-35.3-28.7-64-64-64H64zM96 96H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H96c-17.7 0-32-14.3-32-32s14.3-32 32-32z'/%3E%3C/svg%3E");
+}
+
 /* ============================================================
    NEO DOC - ESTRUCTURA DE ESTILOS
    1. Fundamentos: fuente, tema, normalizacion y pagina
@@ -922,102 +1026,7 @@ __halt_compiler();<!DOCTYPE html>
    ============================================================ */
 
 /* 1.1 Fuente incrustada */
-/* Electrolize — Cyreal, 2011. SIL Open Font License 1.1.
- * Copyright (c) 2011, Cyreal (www.cyreal.org),
- * with Reserved Font Name "Electrolize".
- * 
- * This Font Software is licensed under the SIL Open Font License, Version 1.1.
- * This license is copied below, and is also available with a FAQ at:
- * http://scripts.sil.org/OFL
- * 
- * 
- * -----------------------------------------------------------
- * SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
- * -----------------------------------------------------------
- * 
- * PREAMBLE
- * The goals of the Open Font License (OFL) are to stimulate worldwide
- * development of collaborative font projects, to support the font creation
- * efforts of academic and linguistic communities, and to provide a free and
- * open framework in which fonts may be shared and improved in partnership
- * with others.
- * 
- * The OFL allows the licensed fonts to be used, studied, modified and
- * redistributed freely as long as they are not sold by themselves. The
- * fonts, including any derivative works, can be bundled, embedded, 
- * redistributed and/or sold with any software provided that any reserved
- * names are not used by derivative works. The fonts and derivatives,
- * however, cannot be released under any other type of license. The
- * requirement for fonts to remain under this license does not apply
- * to any document created using the fonts or their derivatives.
- * 
- * DEFINITIONS
- * "Font Software" refers to the set of files released by the Copyright
- * Holder(s) under this license and clearly marked as such. This may
- * include source files, build scripts and documentation.
- * 
- * "Reserved Font Name" refers to any names specified as such after the
- * copyright statement(s).
- * 
- * "Original Version" refers to the collection of Font Software components as
- * distributed by the Copyright Holder(s).
- * 
- * "Modified Version" refers to any derivative made by adding to, deleting,
- * or substituting -- in part or in whole -- any of the components of the
- * Original Version, by changing formats or by porting the Font Software to a
- * new environment.
- * 
- * "Author" refers to any designer, engineer, programmer, technical
- * writer or other person who contributed to the Font Software.
- * 
- * PERMISSION & CONDITIONS
- * Permission is hereby granted, free of charge, to any person obtaining
- * a copy of the Font Software, to use, study, copy, merge, embed, modify,
- * redistribute, and sell modified and unmodified copies of the Font
- * Software, subject to the following conditions:
- * 
- * 1) Neither the Font Software nor any of its individual components,
- * in Original or Modified Versions, may be sold by itself.
- * 
- * 2) Original or Modified Versions of the Font Software may be bundled,
- * redistributed and/or sold with any software, provided that each copy
- * contains the above copyright notice and this license. These can be
- * included either as stand-alone text files, human-readable headers or
- * in the appropriate machine-readable metadata fields within text or
- * binary files as long as those fields can be easily viewed by the user.
- * 
- * 3) No Modified Version of the Font Software may use the Reserved Font
- * Name(s) unless explicit written permission is granted by the corresponding
- * Copyright Holder. This restriction only applies to the primary font name as
- * presented to the users.
- * 
- * 4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
- * Software shall not be used to promote, endorse or advertise any
- * Modified Version, except to acknowledge the contribution(s) of the
- * Copyright Holder(s) and the Author(s) or with their explicit written
- * permission.
- * 
- * 5) The Font Software, modified or unmodified, in part or in whole,
- * must be distributed entirely under this license, and must not be
- * distributed under any other license. The requirement for fonts to
- * remain under this license does not apply to any document created
- * using the Font Software.
- * 
- * TERMINATION
- * This license becomes null and void if any of the above conditions are
- * not met.
- * 
- * DISCLAIMER
- * THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
- * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
- * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
- * OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
- * COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
- * INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
- * DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
- * FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
- * OTHER DEALINGS IN THE FONT SOFTWARE.
- */
+/* Electrolize — Cyreal, 2011. SIL Open Font License 1.1. Copyright (c) 2011, Cyreal (www.cyreal.org), with Reserved Font Name "Electrolize". This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is copied below, and is also available with a FAQ at: http://scripts.sil.org/OFL ----------------------------------------------------------- SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007 ----------------------------------------------------------- PREAMBLE The goals of the Open Font License (OFL) are to stimulate worldwide development of collaborative font projects, to support the font creation efforts of academic and linguistic communities, and to provide a free and open framework in which fonts may be shared and improved in partnership with others. The OFL allows the licensed fonts to be used, studied, modified and redistributed freely as long as they are not sold by themselves. The fonts, including any derivative works, can be bundled, embedded, redistributed and/or sold with any software provided that any reserved names are not used by derivative works. The fonts and derivatives, however, cannot be released under any other type of license. The requirement for fonts to remain under this license does not apply to any document created using the fonts or their derivatives. DEFINITIONS "Font Software" refers to the set of files released by the Copyright Holder(s) under this license and clearly marked as such. This may include source files, build scripts and documentation. "Reserved Font Name" refers to any names specified as such after the copyright statement(s). "Original Version" refers to the collection of Font Software components as distributed by the Copyright Holder(s). "Modified Version" refers to any derivative made by adding to, deleting, or substituting -- in part or in whole -- any of the components of the Original Version, by changing formats or by porting the Font Software to a new environment. "Author" refers to any designer, engineer, programmer, technical writer or other person who contributed to the Font Software. PERMISSION & CONDITIONS Permission is hereby granted, free of charge, to any person obtaining a copy of the Font Software, to use, study, copy, merge, embed, modify, redistribute, and sell modified and unmodified copies of the Font Software, subject to the following conditions: 1) Neither the Font Software nor any of its individual components, in Original or Modified Versions, may be sold by itself. 2) Original or Modified Versions of the Font Software may be bundled, redistributed and/or sold with any software, provided that each copy contains the above copyright notice and this license. These can be included either as stand-alone text files, human-readable headers or in the appropriate machine-readable metadata fields within text or binary files as long as those fields can be easily viewed by the user. 3) No Modified Version of the Font Software may use the Reserved Font Name(s) unless explicit written permission is granted by the corresponding Copyright Holder. This restriction only applies to the primary font name as presented to the users. 4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font Software shall not be used to promote, endorse or advertise any Modified Version, except to acknowledge the contribution(s) of the Copyright Holder(s) and the Author(s) or with their explicit written permission. 5) The Font Software, modified or unmodified, in part or in whole, must be distributed entirely under this license, and must not be distributed under any other license. The requirement for fonts to remain under this license does not apply to any document created using the Font Software. TERMINATION This license becomes null and void if any of the above conditions are not met. DISCLAIMER THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE. */
 @font-face {
 	font-family: "Electrolize";
 	src: url("data:font/ttf;base64,AAEAAAARAQAABAAQTFRTSDep8X0AALzwAAAA5E9TLzI0OtOuAAABmAAAAGBWRE1Y6kLUhQAAzeQAAAu6Y21hcAoTzloAAAV4AAADFmN2dCAJlgyJAAAVGAAAAEBmcGdt8Rus2gAACJAAAAvEZ2FzcP//AAQAALzoAAAACGdseWZS9EfGAAAVWAAAl7hoZG14WLlsDQAAvdQAABAQaGVhZPuVRPsAAAEcAAAANmhoZWEKBgZ0AAABVAAAACRobXR4zOs0UQAAAfgAAAOAbG9jYXxEWgYAAK0QAAABwm1heHADWxYUAAABeAAAACBuYW1loGw8gQAArtQAAAuNcG9zdMHOmPMAALpkAAACgnByZXCq75ipAAAUVAAAAMIAAQAAAAEAgyz+Oy9fDzz1ABAD6AAAAADK/oBEAAAAAMr+gNL/2P7tBpwDjwAAAAkAAgAAAAAAAAABAAADj/7tAAAGzv/Y/9gGnAABAAAAAAAAAAAAAAAAAAAA4AABAAAA4AFkAAcAgwAEAAIAMgBBADoAAAIAE+kAAwABAAMCFQGQAAUAAAK8AooAAACMArwCigAAAd0AMgD6AAACAAUGAAAAAgAEgAAAJwAAAEMAAAAAAAAAACAgICAAQAAgIhIDj/7tAAADjwETAAAAAwAAAAAB9AK8AAAAIAAABLoAOAAAAAAAAAAAAAAAAAD6AAABHABkAWcAQAJtADcCdABLA6kASwKyAFUAywA+ANsAOgDbADcCFwBLAhoAPADMADwB9gA8AMwAPAIN/9gDDABgAX8AMgJcAEsCcABLAo4ANwKMAEsCrgBVAlsAGQK0AFUCrgBVAMwAPADMADwCBAA3AggAPAIEADcCFAAjAr4APAK/ADICjQBkApcAZALJAGQCbwBkAj0AZAKvAGQC3ABkARwAZAH9ACMCawBkAg4AZAOUAGQC2gBkAvYAZAKBAGQC/gBkAqEAZAJ0AEsCBf/6AtwAZAJcAA8DpAAPAmgAIwIiAAECMgAtASMAOAIN/9gBJgA3Aa0AZAIQAAABSgBLAjYARgIoADwCAwA8AkAAPAIiADwBZAAjAkAAPAIbADwA1AA3AM3/+wH0ADwA+ABBA1MAPAIyADwCKgA9AkAAPAJAADwBogA8AhYAPAF6ABkCHgA8AdoADwLoAA8B7gAjAhoAPAHaAC0BFwA8AQ4AZAEXADwBxwBLAPoAAAEcAGQCHAA8AkwALQICAC0CPgAPAQ4AZAKEAEsBhABCAtwASwGzAD0CCgBBAfQAPAFpADwC3ABLAhAAAAGRADwCGgA8AWYAOwFzADoBSgBLAiwAPAIFADwBJQBIAXwAXwEOADUBpgA8AgoAQQMBAEsDCABLAzIASwIUAEECvwAyAr8AMgK/ADICvwAyAr8AMgK/ADIDhwAZApcAZAJvAGQCbwBkAm8AZAJvAGQBHAACARwATgEcAAsBHAAMAuoADwLaAGQDFABkAxQAZAMUAGQDFABkAxQAZAIaAGIC/ABZAtwAZALcAGQC3ABkAtwAZAIiAAECgQBkAi4APAI2AEYCNgBGAjYARgI2AEYCNgBGAjYARgN0AEYCAwA8AiIAPAIiADwCIgA8AiIAPADM/+UAzAA1AMz/6wDM/+cCKAA7AjIAPAIqAD0CKgA9AioAPQIqAD0CKgA9AhoAPAIqACQCHgA8Ah4APAIeADwCHgA8AhoAPAJAAFQCGgA8AMwAPAQBAGQDfwA9AY8ASwGPAEsBUgBLAcUASQJiAC0CiAAAAMwAPADMADwAzAA8AV8APAFfADwBXwA8AV4ASwFdAEEBXQBBAl8AHAFrACYCtAAUAhoAPAbOADsBhAA/AUoAPAD6AAAA+gAAAUcACQFKADwAAAADAAAAAwAAAn4AAQAAAAAAHAADAAEAAAHmAAYBygAAACAA4AAEAAUABgAHAAgACQAKAAsADAANAA4ADwAQABEAEgATABQAFQAWABcAGAAZABoAGwAcAB0AHgAfACAAIQAiACMAJAAlACYAJwAoACkAKgArACwALQAuAC8AMAAxADIAMwA0ADUANgA3ADgAOQA6ADsAPAA9AD4APwBAAEEAQgBDAEQARQBGAEcASABJAEoASwBMAE0ATgBPAFAAUQBSAFMAVABVAFYAVwBYAFkAWgBbAFwAXQBeAF8AYABhAGIAAADXAAAAzgAAANEAAAAAAAAAxgAAAAAA0wDEAAAAAAAAAAAAzADNAM8A0ADSAMoAywDJAAAAAADUAMUAAAAAAAAAYwBkAGUAZgBnAGgAaQBqAGsAbABtAG4AbwBwAHEAcgBzAHQAdQB2AHcAeAB5AHoAewB8AH0AfgB/AIAAgQCCAIMAhACFAIYAhwCIAIkAigCLAIwAjQCOAI8AkACRAJIAkwCUAJUAlgCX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AAAAVABGAFQAVABGAEYCvAAAAtgB9AAA/vwCvAAAAtgB9AAA/vwAFABGAFQAAAAC/vwAAwH0AAICvAACAuQAAgAHADj/zwSFAmsANwBvAIgAjwCUAJoBDRPpQToAnACbAHAAcAABAAAA8QDwANsA2gDYANcA0QDPAMIAwQC+ALsArgCsAKoAqQCfAJ4AmwENAJwBDQBwAIgAcACIAH8AfgBuAGwAaABnAF8AXQBbAFkANQAzADAALgAsACoAJwAmABwAGwAAADcAAQA3ABkABytLsAtQWEG6AM0AzAACABQAEgBVAAEAEwAUAJIAfQBOAEsAQgA6ABYADgAIAAEAEwCZAJUAkACOAIwAiQCDAIEAewB5AHYAcgBgAFwASABGAEAAPgA2ADIALQAjACEAHwAaABIACQAHABwAAAABAGYAZAACAAkACAEMAOgAxAADAAwACQDqAAEADQAMAMAAAQAQAA0AswClAAIAFQAQAPIAtwC1AKcABAAOABUACgAVAQkAAQANAAEAFAEAAP4A/AD6APQAsQCvAKsACAAOABIAAAASABQAEgArAAAAFAATABQAKwAAABMAAQATACsAFwALAAoAAgAEAAEAAAABACsAAAAJAAgADAAQAAkAIQAYAAEADAANAAgADAANACcAEQABAA0AEAAIAA0AEAAnAAAAFQAQAA4AEAAVAA4AKQAHAAYABQAEAAMAFgAGAAAAAAAIAAkAAAAIAAEAAAAdAAAAEAAQAA4AAQACABsADwABAA4ADgAIAA4AFwAOG0uwE1BYQbsAzQDMAAIAFAASAFUAAQATABQAkgB9AE4ASwBCADoAFgAOAAgAAQATAJkAlQCQAI4AjACJAIMAgQB7AHkAdgByAGAAXABIAEYAQAA+ADYAMgAtACMAIQAfABoAEgAJAAcAHAAAAAEAZgBkAAIACQAIAQwA6ADEAAMADAAJAOoAAQANAAwAwAABABAADQCzAKUAAgAVABAA8gC3ALUApwAEAA4AFQAKABUBCQABAA0AAQAUAQAA/gD8APoA9ACxAK8AqwAIAA4AEgAAABIAFAASACsAAAAUABMAFAArAAAAEwABABMAKwAXAAsACgACAAQAAQAAAAEAKwAAAAkACAAMAAgACQAMACkAGAABAAwADQAIAAwADQAnABEAAQANABAACAANABAAJwAAABUAEAAOABAAFQAOACkABwAGAAUABAADABYABgAAAAAACAAJAAAACAABAAAAHQAAABAAEAAOAAEAAgAbAA8AAQAOAA4ACAAOABcADhtLsBVQWEG/AM0AzAACABQAEgBVAAEAEwAUAJIAfQBOAEsAQgA6ABYADgAIAAEAEwCZAJUAkACOAIwAiQCDAIEAewB5AHYAcgBgAFwASABGAEAAPgA2ADIALQAjACEAHwAaABIACQAHABwAAAABAGYAZAACAAkACAEMAOgAxAADAAwACQDqAAEADQAMAMAAAQAQAA0AswClAAIADwAQAPIAtwC1AKcABAAOABUACgAVAQkAAQANAAEAFAEAAP4A/AD6APQAsQCvAKsACAAOABIAAAASABQAEgArAAAAFAATABQAKwAAABMAAQATACsAFwALAAoAAgAEAAEAAAABACsAAAAJAAgADAAIAAkADAApABgAAQAMAA0ACAAMAA0AJwARAAEADQAQAAgADQAQACcAAAAVAA8ADgAPABUADgApAAcABgAFAAQAAwAWAAYAAAAAAAgACQAAAAgAAQAAAB0AAAAQABAADwABAAIAGwAAAA8ADwAIABYAAAAOAA4ACAAOABcADxtLsB1QWEHGAM0AzAACABQAEgBVAAEAEwAUAJIATgBLADoADgAFAAoAEwB9AEIAFgADAAEACgCZAJUAkACOAIwAiQCDAIEAewB5AHYAcgBgAFwASABGAEAAPgA2ADIALQAjACEAHwAaABIACQAHABwAAAABAGYAZAACAAkACAEMAOgAxAADAAwACQDqAAEADQAMAMAAAQAQAA0AswClAAIADwAQAPIAtwC1AKcABAAOABUACwAVAQkAAQANAAEAFAEAAP4A/AD6APQAsQCvAKsACAAOABIAAAASABQAEgArAAAAFAATABQAKwAAABMACgATACsAAAAKAAEACgArABcACwACAAMAAQAAAAEAKwAAAAkACAAMAAgACQAMACkAGAABAAwADQAIAAwADQAnABEAAQANABAACAANABAAJwAAABUADwAOAA8AFQAOACkABwAGAAUABAADABYABgAAAAAACAAJAAAACAABAAAAHQAAABAAEAAPAAEAAgAbAAAADwAPAAgAFgAAAA4ADgAIAA4AFwAQG0uwIVBYQcYAzQDMAAIAFAASAFUAAQATABQAkgBOAEsAOgAOAAUACgATAH0AQgAWAAMAAQAKAJkAlQCQAI4AjACJAIMAgQB7AHkAdgByAGAAXABIAEYAQAA+ADYAMgAtACMAIQAfABoAEgAJAAcAHAAAAAEAZgBkAAIACQAIAQwA6ADEAAMADAAJAOoAAQANAAwAwAABABAADQCzAKUAAgAPABAA8gC3ALUApwAEAA4AFQALABUBCQABAA0AAQAUAQAA/gD8APoA9ACxAK8AqwAIAA4AEgAAABIAFAASACsAAAAUABMAFAArAAAAEwAKABMAKwAXAAsAAgAKAAEACgArAAIAAQABAAAAAQArAAAACQAIAAwACAAJAAwAKQAYAAEADAANAAgADAANACcAEQABAA0AEAAIAA0AEAAnAAAAFQAPAA4ADwAVAA4AKQAHAAYABQAEAAMAFgAGAAAAAAAIAAkAAAAIAAEAAAAdAAAAEAAQAA8AAQACABsAAAAPAA8ACAAWAAAADgAOAAgADgAXABAbS7AlUFhBxgDNAMwAAgAUABIAVQABABMAFACSAE4ASwA6ABYADgAGAAIAEwB9AEIAAgABAAIAmQCVAJAAjgCMAIkAgwCBAHsAeQB2AHIAYABcAEgARgBAAD4ANgAyAC0AIwAhAB8AGgASAAkABwAcAAAAAQBmAGQAAgAJAAgBDADoAMQAAwAMAAkA6gABAA0ADADAAAEAEAANALMApQACAA8AEADyALcAtQCnAAQADgAVAAsAFQEJAAEADQABABQBAAD+APwA+gD0ALEArwCrAAgADgASAAAAEgAUABIAKwAAABQAEwAUACsAAAATAAIAEwArABcACwAKAAMAAgABAAIAKwAAAAEAAAABACsAAAAJAAgADAAIAAkADAApABgAAQAMAA0ACAAMAA0AJwARAAEADQAQAAgADQAQACcAAAAVAA8ADgAPABUADgApAAcABgAFAAQAAwAWAAYAAAAAAAgACQAAAAgAAQAAAB0AAAAQABAADwABAAIAGwAAAA8ADwAIABYAAAAOAA4ACAAOABcAEBtLsC1QWEHEAM0AzAACABQAEgBVAAEAEwAUAJIATgBLADoAFgAOAAYAAgATAH0AQgACAAEAAgCZAJUAkACOAIwAiQCDAIEAewB5AHYAcgBgAFwASABGAEAAPgA2ADIALQAjACEAHwAaABIACQAHABwAAAABAGYAZAACAAkACAEMAOgAxAADAAwACQDqAAEADQAMAMAAAQAQAA0AswClAAIADwAQAPIAtwC1AKcABAAOABUACwAVAQkAAQANAAEAFAEAAP4A/AD6APQAsQCvAKsACAAOABIAAAASABQAEgArAAAAFAATABQAKwAAABMAAgATACsAFwALAAoAAwACAAEAAgArAAAAAQAAAAEAKwAAAAkACAAMAAgACQAMACkAGAABAAwADQAIAAwADQAnABEAAQANABAACAANABAAJwAAABUADwAOAA8AFQAOACkABwAGAAUABAADABYABgAAAAAACAAJAAAACAABAAAAHQAAABAAAAAPABUAEAAPAAEAAgAdAAAADgAOAAgADgAXAA8bS7BHUFhBywDNAMwAAgAUABIAVQABABMAFACSAE4ASwA6AA4ABQAKABMAFgABAAIACgB9AEIAAgABAAIAmQCVAJAAjgCMAIkAgwCBAHsAeQB2AHIAYABcAEgARgBAAD4ANgAyAC0AIwAhAB8AGgASAAkABwAcAAAAAQBmAGQAAgAJAAgBDADoAMQAAwAMAAkA6gABAA0ADADAAAEAEAANALMApQACAA8AEADyALcAtQCnAAQADgAVAAwAFQEJAAEADQABABQBAAD+APwA+gD0ALEArwCrAAgADgASAAAAEgAUABIAKwAAABQAEwAUACsAAAATAAoAEwArAAAACgACAAoAKwAXAAsAAgACAAEAAgArAAAAAQAAAAEAKwAAAAkACAAMAAgACQAMACkAGAABAAwADQAIAAwADQAnABEAAQANABAACAANABAAJwAAABUADwAOAA8AFQAOACkABwAGAAUABAADABYABgAAAAAACAAJAAAACAABAAAAHQAAABAAAAAPABUAEAAPAAEAAgAdAAAADgAOAAgADgAXABAbS7BlUFhB0gDNAMwAAgAUABIAVQABABMAFACSAE4ASwA6AA4ABQAKABMAFgABAAIACgB9AEIAAgABAAIAmQCVAJAAjgCMAIkAgwCBAHsAeQB2AGAAXABIAEYAQAA+ADYAMgAtACMAIQAfABoAEgAJAAcAGwADAAEAcgABAAAAAwBmAGQAAgAJAAgBDADoAMQAAwAMAAkA6gABAA0ADADAAAEAEAANALMApQACAA8AEADyALcAtQCnAAQADgAVAA0AFQEJAAEADQABABQBAAD+APwA+gD0ALEArwCrAAgADgASAAAAEgAUABIAKwAAABQAEwAUACsAAAATAAoAEwArAAAACgACAAoAKwAXAAsAAgACAAEAAgArAAAAAQADAAEAKwAAAAMAAAADACsAAAAJAAgADAAIAAkADAApABgAAQAMAA0ACAAMAA0AJwARAAEADQAQAAgADQAQACcAAAAVAA8ADgAPABUADgApAAcABgAFAAQAFgAFAAAAAAAIAAkAAAAIAAEAAAAdAAAAEAAAAA8AFQAQAA8AAQACAB0AAAAOAA4ACAAOABcAERtLsKdQWEHWAM0AzAACABQAEgBVAAEAEwAUAJIATgBLADoADgAFAAoAEwAWAAEAAgAKAH0AQgACAAEAAgCZAJUAkACOAIwAiQCDAIEAewB5AHYAYABcAEgARgBAAD4ANgAyAC0AIwAhAB8AGgASAAkABwAbAAMAAQByAAEAAAADAGYAZAACAAkACAEMAOgAxAADAAwACQDqAAEADQAMAMAAAQAQAA0AswClAAIADwAQAPIAtwC1AKcABAAOABUADQAVAQkAAQANAAEAFAEAAP4A/AD6APQAsQCvAKsACAAOABIAAAASABQAEgArAAAAFAATABQAKwAAABMACgATACsAAAAKAAIACgArABcACwACAAIAAQACACsAAAABAAMAAQArAAcABAACAAMAAAADACsABQAWAAIAAAAGAAAAKwAAAAkACAAMAAgACQAMACkAGAABAAwADQAIAAwADQAnABEAAQANABAACAANABAAJwAAABUADwAOAA8AFQAOACkAAAAGAAAACAAJAAYACAABAAAAHQAAABAAAAAPABUAEAAPAAEAAgAdAAAADgAOAAgADgAXABIbS7D1UFhB3QDNAMwAAgAUABIAVQABABMAFACSAE4ASwA6AA4ABQAKABMAfQBCAAIAAQACAJkAlQCQAI4AjACJAIMAgQB7AHkAdgBgAFwASABGAEAAPgA2ADIALQAjACEAHwAaABIACQAHABsAAwABAHIAAQAAAAQAZgBkAAIACQAIAQwA6ADEAAMADAAJAOoAAQANAAwAwAABABAADQCzAKUAAgAPABAA8gC3ALUApwAEAA4AFQAMABUAFgABAAsBCQABAA0AAgAUAQAA/gD8APoA9ACxAK8AqwAIAA4AEgAAABIAFAASACsAAAAUABMAFAArAAAAEwAKABMAKwAAAAoACwAKACsAFwABAAsAAgALACsAAAACAAEAAgArAAAAAQADAAEAKwAAAAMABAADACsABwABAAQAAAAEACsABQAWAAIAAAAGAAAAKwAAAAkACAAMAAgACQAMACkAGAABAAwADQAIAAwADQAnABEAAQANABAACAANABAAJwAAABUADwAOAA8AFQAOACkAAAAGAAAACAAJAAYACAABAAAAHQAAABAAAAAPABUAEAAPAAEAAgAdAAAADgAOAAgADgAXABQbQesAzQDMAAIAFAASAFUAAQATABQAkgBOAEsAOgAOAAUACgATAH0AQgACAAEAAgCZAJUAkACOAIwAiQCDAIEAewB5AHYAYABcAEgARgBAAD4ANgAyAC0AIwAhAB8AGgASAAkABwAbAAMAAQByAAEAAAAHAGYAZAACAAkACAEMAOgAxAADAAwACQDqAAEAEQAMAMAAAQAQAA0AswClAAIADwAQAPIAtwC1AKcABAAOABUADAAVABYAAQALAQkAAQARAAIAFAEAAP4A/AD6APQAsQCvAKsACAAOABIAAAASABQAEgArAAAAFAATABQAKwAAABMACgATACsAAAAKAAsACgArABcAAQALAAIACwArAAAAAgABAAIAKwAAAAEAAwABACsAAAADAAQAAwArAAAABAAHAAQAKwAAAAcAAAAHACsAFgABAAAABQAAACsAAAAFAAYABQArAAAACQAIAAwACAAJAAwAKQAYAAEADAARAAgADAARACcAAAARAA0ACAARAA0AJwAAAA0AEAAIAA0AEAAnAAAAFQAPAA4ADwAVAA4AKQAAAAYAAAAIAAkABgAIAAEAAAAdAAAAEAAAAA8AFQAQAA8AAQACAB0AAAAOAA4ACAAOABcAF1lZWVlZWVlZWVlZsC8rJTI2JyYHBgcmNT4BNCYnDgEfAQYnJjcmBwYVJiMGBxUGByYnNjU0BwYHBjM2NxY3MjY3FjMyNxYnJgcWBwYHJjcmJwYVFBcGByY2Nx4BBwYWNzY1NCcGFx4BMzI3FjMyNwYHBgcmNyYjBhUUFjMyNicWFxY3NjU+ATUWNyY3JiMGFQYHJicmJyYXJjY3BhcGNzY3FgYnFhUUBzQHIw4BIxYVFA4BBxYXFAYiByYnJgcmJzY3JgcmNT4DOgEzNjcnIiY1JicuAi8CNzQ2MzIWFx4CFz4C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BU0AAwABBAkABAAWBZ8AAwABBAkABQAaBbUAAwABBAkABgAmBc8AAwABBAkABwBsBfUAAwABBAkACAAuBmEAAwABBAkACQAgBo8AAwABBAkACgD2Bq8AAwABBAkACwAiB6UAAwABBAkADABQB8cAAwABBAkADQHICBcAAwABBAkADgA0Cd9Db3B5cmlnaHQgKGMpIDIwMTEsIEN5cmVhbCAod3d3LmN5cmVhbC5vcmcpDXdpdGggUmVzZXJ2ZWQgRm9udCBOYW1lICJFbGVjdHJvbGl6ZSINDVRoaXMgRm9udCBTb2Z0d2FyZSBpcyBsaWNlbnNlZCB1bmRlciB0aGUgU0lMIE9wZW4gRm9udCBMaWNlbnNlLA1WZXJzaW9uIDEuMS4gVGhpcyBsaWNlbnNlIGlzIGF2YWlsYWJsZSB3aXRoIGEgRkFRIGF0Og1odHRwOi8vc2NyaXB0cy5zaWwub3JnL09GTEVsZWN0cm9saXplUmVndWxhckN5cmVhbCh3d3cuY3lyZWFsLm9yZyk6IEVsZWN0cm9saXplOiAyMDExRWxlY3Ryb2xpemVWZXJzaW9uIDEuMDAyRWxlY3Ryb2xpemUtUmVndWxhckVsZWN0cm9saXplIGlzIGEgdHJhZGVtYXJrIG9mIEN5cmVhbCAod3d3LmN5cmVhbC5vcmcpLkN5cmVhbCAod3d3LmN5cmVhbC5vcmcpVmFsZXJ5IFphdmVyeWFldkVsZWN0cm9saXplIGlzIGRlc2lnbmVkIGJ5IFZhbGVyeSBaYXZlcnlhZXYuDQ1UaGlzIEZvbnQgU29mdHdhcmUgaXMgbGljZW5zZWQgdW5kZXIgdGhlIFNJTCBPcGVuIEZvbnQgTGljZW5zZSwgVmVyc2lvbiAxLjEuIGh0dHA6Ly9jeXJlYWwub3JnaHR0cDovL25ldy5teWZvbnRzLmNvbS9mb3VuZHJ5L0dhc2xpZ2h0L0NvcHlyaWdodCAoYykgMjAxMSwgQ3lyZWFsICh3d3cuY3lyZWFsLm9yZykNd2l0aCBSZXNlcnZlZCBGb250IE5hbWUgIkVsZWN0cm9saXplIi4NDVRoaXMgRm9udCBTb2Z0d2FyZSBpcyBsaWNlbnNlZCB1bmRlciB0aGUgU0lMIE9wZW4gRm9udCBMaWNlbnNlLA1WZXJzaW9uIDEuMS4gVGhpcyBsaWNlbnNlIGlzIGF2YWlsYWJsZSB3aXRoIGEgRkFRIGF0Og1odHRwOi8vc2NyaXB0cy5zaWwub3JnL09GTGh0dHA6Ly9zY3JpcHRzLnNpbC5vcmcvT0ZMRWxlY3Ryb2xpemUAQwBvAHAAeQByAGkAZwBoAHQAIAAoAGMAKQAgADIAMAAxADEALAAgAEMAeQByAGUAYQBsACAAKAB3AHcAdwAuAGMAeQByAGUAYQBsAC4AbwByAGcAKQANAHcAaQB0AGgAIABSAGUAcwBlAHIAdgBlAGQAIABGAG8AbgB0ACAATgBhAG0AZQAgACIARQBsAGUAYwB0AHIAbwBsAGkAegBlACIADQANAFQAaABpAHMAIABGAG8AbgB0ACAAUwBvAGYAdAB3AGEAcgBlACAAaQBzACAAbABpAGMAZQBuAHMAZQBkACAAdQBuAGQAZQByACAAdABoAGUAIABTAEkATAAgAE8AcABlAG4AIABGAG8AbgB0ACAATABpAGMAZQBuAHMAZQAsAA0AVgBlAHIAcwBpAG8AbgAgADEALgAxAC4AIABUAGgAaQBzACAAbABpAGMAZQBuAHMAZQAgAGkAcwAgAGEAdgBhAGkAbABhAGIAbABlACAAdwBpAHQAaAAgAGEAIABGAEEAUQAgAGEAdAA6AA0AaAB0AHQAcAA6AC8ALwBzAGMAcgBpAHAAdABzAC4AcwBpAGwALgBvAHIAZwAvAE8ARgBMAEUAbABlAGMAdAByAG8AbABpAHoAZQBSAGUAZwB1AGwAYQByAEMAeQByAGUAYQBsACgAdwB3AHcALgBjAHkAcgBlAGEAbAAuAG8AcgBnACkAOgAgAEUAbABlAGMAdAByAG8AbABpAHoAZQA6ACAAMgAwADEAMQBFAGwAZQBjAHQAcgBvAGwAaQB6AGUAVgBlAHIAcwBpAG8AbgAgADEALgAwADAAMgBFAGwAZQBjAHQAcgBvAGwAaQB6AGUALQBSAGUAZwB1AGwAYQByAEUAbABlAGMAdAByAG8AbABpAHoAZQAgAGkAcwAgAGEAIAB0AHIAYQBkAGUAbQBhAHIAawAgAG8AZgAgAEMAeQByAGUAYQBsACAAKAB3AHcAdwAuAGMAeQByAGUAYQBsAC4AbwByAGcAKQAuAEMAeQByAGUAYQBsACAAKAB3AHcAdwAuAGMAeQByAGUAYQBsAC4AbwByAGcAKQBWAGEAbABlAHIAeQAgAFoAYQB2AGUAcgB5AGEAZQB2AEUAbABlAGMAdAByAG8AbABpAHoAZQAgAGkAcwAgAGQAZQBzAGkAZwBuAGUAZAAgAGIAeQAgAFYAYQBsAGUAcgB5ACAAWgBhAHYAZQByAHkAYQBlAHYALgANAA0AVABoAGkAcwAgAEYAbwBuAHQAIABTAG8AZgB0AHcAYQByAGUAIABpAHMAIABsAGkAYwBlAG4AcwBlAGQAIAB1AG4AZABlAHIAIAB0AGgAZQAgAFMASQBMACAATwBwAGUAbgAgAEYAbwBuAHQAIABMAGkAYwBlAG4AcwBlACwAIABWAGUAcgBzAGkAbwBuACAAMQAuADEALgAgAGgAdAB0AHAAOgAvAC8AYwB5AHIAZQBhAGwALgBvAHIAZwBoAHQAdABwADoALwAvAG4AZQB3AC4AbQB5AGYAbwBuAHQAcwAuAGMAbwBtAC8AZgBvAHUAbgBkAHIAeQAvAEcAYQBzAGwAaQBnAGgAdAAvAEMAbwBwAHkAcgBpAGcAaAB0ACAAKABjACkAIAAyADAAMQAxACwAIABDAHkAcgBlAGEAbAAgACgAdwB3AHcALgBjAHkAcgBlAGEAbAAuAG8AcgBnACkADQB3AGkAdABoACAAUgBlAHMAZQByAHYAZQBkACAARgBvAG4AdAAgAE4AYQBtAGUAIAAiAEUAbABlAGMAdAByAG8AbABpAHoAZQAiAC4ADQANAFQAaABpAHMAIABGAG8AbgB0ACAAUwBvAGYAdAB3AGEAcgBlACAAaQBzACAAbABpAGMAZQBuAHMAZQBkACAAdQBuAGQAZQByACAAdABoAGUAIABTAEkATAAgAE8AcABlAG4AIABGAG8AbgB0ACAATABpAGMAZQBuAHMAZQAsAA0AVgBlAHIAcwBpAG8AbgAgADEALgAxAC4AIABUAGgAaQBzACAAbABpAGMAZQBuAHMAZQAgAGkAcwAgAGEAdgBhAGkAbABhAGIAbABlACAAdwBpAHQAaAAgAGEAIABGAEEAUQAgAGEAdAA6AA0AaAB0AHQAcAA6AC8ALwBzAGMAcgBpAHAAdABzAC4AcwBpAGwALgBvAHIAZwAvAE8ARgBMAGgAdAB0AHAAOgAvAC8AcwBjAHIAaQBwAHQAcwAuAHMAaQBsAC4AbwByAGcALwBPAEYATAAAAAACAAAAAAAA/7UAMgAAAAAAAAAAAAAAAAAAAAAAAAAAAOAAAAECAQMBBAADAAQABQAGAAcACAAJAAoACwAMAA0ADgAPABAAEQASABMAFAAVABYAFwAYABkAGgAbABwAHQAeAB8AIAAhACIAIwAkACUAJgAnACgAKQAqACsALAAtAC4ALwAwADEAMgAzADQANQA2ADcAOAA5ADoAOwA8AD0APgA/AEAAQQBCAEMARABFAEYARwBIAEkASgBLAEwATQBOAE8AUABRAFIAUwBUAFUAVgBXAFgAWQBaAFsAXABdAF4AXwBgAGEArACjAIQAhQC9AJYA6ACGAI4AiwCdAKkApAEFAIoBBgCDAJMA8gDzAI0AlwCIAQcA3gDxAJ4AqgD1APQA9gCiAK0AyQDHAK4AYgBjAJAAZADLAGUAyADKAM8AzADNAM4A6QBmANMA0ADRAK8AZwDwAJEA1gDUANUAaADrAO0AiQBqAGkAawBtAGwAbgCgAG8AcQBwAHIAcwB1AHQAdgB3AOoAeAB6AHkAewB9AHwAuAChAH8AfgCAAIEA7ADuALoA1wCwALEA2ADhAN0A2QCyALMAtgC3AMQAtAC1AMUAhwC+AL8AvAEIAQkA7wEKAQsBDAENAQ4BDwEQBS5udWxsB25vQnJlYWsQbm9ubWFya2luZ3JldHVybgd1bmkwMEFEBm1hY3Jvbg5wZXJpb2RjZW50ZXJlZAd1bmkyMDc0BEV1cm8LZm91bmRyeWljb24NZGllcmVzaXMuY2FzZQpncmF2ZS5jYXNlD2NpcmN1bWZsZXguY2FzZQpjYXJvbi5jYXNlCnRpbGRlLmNhc2UKYWN1dGUuY2FzZQAAAAAAAf//AAMAAADgAQEBAQEtASIBCQEhAQEBAQEBAQEBARkFAQEsAQEsAQEBAQEBASEBLwEBKgkdLQEBAQcBIAEBGwEBHRkBAQEJAQEBAQEBATEBLwEBLwEBAQEDAQkmLy8BLSoBAQECAQEBAQEBAS0BAQEcAQEBHQEBARMdAQEBAQEBAQEeAQEBAQEBAQEhISEhISEBLwEBAQEtLS0tAQEBAQEBAQEBHR0dHQEBAQEBAQEBAQEBAQEBAQEBAQExCSYmJiYmASYBAQEBAS8BAQEBAQEBIQEcAQEBMDAwAQEBKwEBAQEBAQEBAQEAAAASAAAA5AkQCwAAAAIDAwYGCAYCAgIFBQIFAgUHAwUGBgYGBQYGAgIFBQUFBgYGBgYGBQYHAwUGBQgHBwYHBgYFBwUIBgUFAwUDBAUDBQUFBQUDBQUCAgUCCAUFBQUEBQMFBAcEBQQDAgMEAgMFBQUFAgYDBwQFBQMHBQQFAwMDBQUDAwIEBQcHBwUGBgYGBgYIBgYGBgYDAwMDBwcHBwcHBwUHBwcHBwUGBQUFBQUFBQgFBQUFBQICAgIFBQUFBQUFBQUFBQUFBQUFAgkIBAQDBAUGAgICAwMDAwMDBQMGBRADAwICAwMAAAoRDAAAAAMDBAYGCQcCAgIFBQIFAgUIBAYGBwcHBgcHAgIFBQUFBwcHBwcGBgcHAwUGBQkHCAYIBwYFBwYJBgUGAwUDBAUDBgYFBgUEBgUCAgUCCQYGBgYEBQQFBQcFBQUDAwMFAwMFBgUGAwYEBwQFBQQHBQQFBAQDBgUDBAMEBQgICAUHBwcHBwcJBwYGBgYDAwMDBwcICAgICAUIBwcHBwUGBgYGBgYGBgkFBQUFBQICAgIGBgYGBgYGBQYFBQUFBQYFAgoJBAQDBQYGAgICBAQEBAMDBgQHBREEAwMDAwMAAAsTDQAAAAMDBAcHCggCAgIGBgIGAgYJBAcHBwcIBwgIAgIGBgYGCAgHBwgHBggIAwYHBgoICAcIBwcGCAcKBwYGAwYDBQYEBgYGBgYEBgYCAgYDCQYGBgYFBgQGBQgFBgUDAwMFAwMGBgYGAwcECAUGBgQIBgQGBAQEBgYDBAMFBggJCQYICAgICAgKBwcHBwcDAwMDCAgJCQkJCQYICAgICAYHBgYGBgYGBgoGBgYGBgICAgIGBgYGBgYGBgYGBgYGBgYGAgsKBAQEBQcHAgICBAQEBAQEBwQIBhMEBAMDBAQAAAwVDwAAAAMDBAcICwgCAwMGBgIGAgYJBQcHCAgIBwgIAgIGBgYGCAgICAkHBwgJAwYHBgsJCQgJCAgGCQcLBwcHAwYEBQYEBwcGBwcEBwYDAgYDCgcHBwcFBgUHBgkGBgYDAwMFAwMGBwYHAwgFCQUGBgQJBgUGBAQEBwYEBQMFBgkJCgYICAgICAgLCAcHBwcDAwMDCQkJCQkJCQYJCQkJCQcIBwcHBwcHBwsGBwcHBwICAgIHBwcHBwcHBgcHBwcHBgcGAgwLBQUEBQcIAgICBAQEBAQEBwQIBhUFBAMDBAQAAA0XEAAAAAMEBQgIDAkDAwMHBwMHAwcKBQgICQgJCAkJAwMHBwcHCQkICQkIBwkKBAcIBwwJCggKCQgHCggMCAcHBAcEBgcEBwcHBwcFBwcDAwcDCwcHBwcFBwUHBgoGBwYEBAQGAwQHCAcHBAgFCgYHBwUKBwUHBQUEBwcEBQQFBwoKCwcJCQkJCQkMCQgICAgEBAQECgkKCgoKCgcKCgoKCgcIBwcHBwcHBwsHBwcHBwMDAwMHBwcHBwcHBwcHBwcHBwcHAw0MBQUEBggIAwMDBQUFBQUFCAUJBxcFBAMDBAQAAA8aEgAAAAQEBQkJDgoDAwMICAMIAwgMBgkJCgoKCQoKAwMICAgICwsKCgsJCQoLBAgJCA4LCwoLCgkICwkOCQgIBAgEBggFCAgICQgFCQgDAwgEDQgICQkGCAYIBwsHCAcEBAQHBAQICQgJBAoGCwcICAULCAYIBQYFCAgEBgQGCAwMDAgLCwsLCwsOCgkJCQkEBAQECwsMDAwMDAgLCwsLCwgKCAgICAgICA0ICAgICAMDAwMICAgICAgICAgICAgICAkIAw8NBgYFBwkKAwMDBQUFBQUFCQUKCBoGBQQEBQUAABAcEwAAAAQFBgoKDwsDBAQJCQMIAwgMBgoKCgoLCgsLAwMICAgJCwsKCwsKCQsMBQgKCA8MDAoMCwoIDAoPCgkJBQgFBwgFCQkICQkGCQkDAwgEDgkJCQkHCQYJCAwICQgEBAQHBAUJCQgJBAoGDAcICAYMCAYJBgYFCQgFBgQHCAwMDQkLCwsLCwsOCwoKCgoFBQUFDAwNDQ0NDQkMDAwMDAkKCQkJCQkJCQ4ICQkJCQMDAwMJCQkJCQkJCQkJCQkJCQkJAxAOBgYFBwoKAwMDBgYGBgYGCgYLCRwGBQQEBQUAABEeFQAAAAQFBgsLEAwDBAQJCQMJAwkNBwoLCwsMCgwMAwMJCQkJDAwLCwwLCgwMBQkLCRAMDQsNCwsJDAoQCgkKBQkFBwkGCgkJCgkGCgkEAwkEDgoJCgoHCQYJCA0ICQgFBQUIBAUJCgkKBQsHDAcJCQYMCQcJBgYGCQkFBgUHCQ0NDgkMDAwMDAwPCwsLCwsFBQUFDQwNDQ0NDQkNDAwMDAkLCQoKCgoKCg8JCQkJCQMDAwMJCgkJCQkJCQkJCQkJCQoJAxEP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/+0ARgBA/+0ARwBA/+wASABC/+wASQBD/+wASgBE/+wASwBE/+sATABF/+sATQBF/+sATgBI/+sATwBI/+oAUABJ/+oAUQBK/+oAUgBK/+kAUwBM/+kAVABN/+kAVQBO/+kAVgBO/+gAVwBP/+gAWABQ/+gAWQBR/+gAWgBS/+cAWwBT/+cAXABU/+cAXQBV/+YAXgBW/+YAXwBW/+YAYABX/+YAYQBY/+UAYgBa/+UAYwBa/+UAZABb/+QAZQBc/+QAZgBc/+QAZwBf/+QAaABf/+MAaQBg/+MAagBg/+MAawBh/+MAbABi/+IAbQBk/+IAbgBl/+IAbwBl/+EAcABm/+EAcQBn/+EAcgBo/+EAcwBp/+AAdABq/+AAdQBq/+AAdgBs/+AAdwBs/98AeABt/98AeQBu/98AegBv/94AewBx/94AfABx/94AfQBy/94AfgBy/90AfwBz/90AgAB1/90AgQB2/90AggB3/9wAgwB3/9wAhAB4/9wAhQB5/9sAhgB7/9sAhwB7/9sAiAB8/9sAiQB8/9oAigB+/9oAiwB+/9oAjACA/9kAjQCB/9kAjgCB/9kAjwCD/9kAkACD/9gAkQCE/9gAkgCF/9gAkwCG/9gAlACH/9cAlQCI/9cAlgCJ/9cAlwCJ/9YAmACK/9YAmQCM/9YAmgCN/9YAmwCN/9UAnACO/9UAnQCO/9UAngCQ/9UAnwCR/9QAoACS/9QAoQCT/9QAogCT/9MAowCV/9MApACV/9MApQCX/9MApgCX/9IApwCY/9IAqACZ/9IAqQCa/9IAqgCb/9EAqwCc/9EArACd/9EArQCe/9AArgCf/9AArwCf/9AAsACg/9AAsQCh/88AsgCj/88AswCj/88AtACk/84AtQCl/84AtgCl/84AtwCn/84AuACo/80AuQCp/80AugCp/80AuwCq/80AvACr/8wAvQCs/8wAvgCu/8wAvwCu/8sAwACv/8sAwQCw/8sAwgCx/8sAwwCx/8oAxACz/8oAxQCz/8oAxgC1/8oAxwC1/8kAyAC2/8kAyQC3/8kAygC4/8gAywC6/8gAzAC6/8gAzQC7/8gAzgC7/8cAzwC8/8cA0AC9/8cA0QC//8cA0gDA/8YA0wDA/8YA1ADB/8YA1QDC/8UA1gDD/8UA1wDE/8UA2ADF/8UA2QDF/8QA2gDH/8QA2wDH/8QA3ADI/8MA3QDK/8MA3gDK/8MA3wDM/8MA4ADM/8IA4QDN/8IA4gDN/8IA4wDP/8IA5ADQ/8EA5QDR/8EA5gDS/8EA5wDS/8AA6ADT/8AA6QDV/8AA6gDW/8AA6wDW/78A7ADX/78A7QDX/78A7gDZ/78A7wDZ/74A8ADb/74A8QDc/74A8gDc/70A8wDe/70A9ADe/70A9QDf/70A9gDg/7wA9wDh/7wA+ADi/7wA+QDj/7wA+gDk/7sA+wDk/7sA/ADm/7sA/QDn/7oA/gDo/7oA/wDo/7oA+Aj/AAgACP/+AAkACv/+AAoACv/9AAsAC//9AAwADP/9AA0ADP/8AA4ADf/8AA8ADv/8ABAAD//8ABEAEP/7ABIAEf/7ABMAEf/7ABQAEv/6ABUAE//6ABYAFP/5ABcAFf/6ABgAFv/5ABkAF//5ABoAF//5ABsAGP/5ABwAGv/4AB0AGv/4AB4AG//4AB8AHP/3ACAAHf/3ACEAHv/3ACIAH//3ACMAIP/2ACQAIf/2ACUAIf/2ACYAI//2ACcAI//1ACgAJP/1ACkAJv/1ACoAJv/0ACsAKP/0ACwAKP/0AC0AKf/0AC4AKf/zAC8AK//zADAALP/zADEALf/yADIALv/yADMALv/yADQAL//yADUAMf/xADYAMv/xADcAMv/xADgAM//xADkAM//wADoANf/wADsANv/wADwAN//vAD0AOP/vAD4AOP/vAD8AOv/vAEAAOv/uAEEAO//uAEIAPP/uAEMAPf/uAEQAPv/tAEUAP//tAEYAQP/tAEcAQP/sAEgAQv/sAEkAQ//sAEoARP/sAEsARP/rAEwARf/rAE0ARf/rAE4ASP/rAE8ASP/qAFAASf/qAFEASv/qAFIASv/pAFMATP/pAFQATf/pAFUATv/pAFYATv/oAFcAT//oAFgAUP/oAFkAUf/oAFoAUv/nAFsAU//nAFwAVP/nAF0AVf/mAF4AVv/mAF8AVv/mAGAAV//mAGEAWP/lAGIAWv/lAGMAWv/lAGQAW//kAGUAXP/kAGYAXP/kAGcAX//kAGgAX//jAGkAYP/jAGoAYP/jAGsAYf/jAGwAYv/iAG0AZP/iAG4AZf/iAG8AZf/hAHAAZv/hAHEAZ//hAHIAaP/hAHMAaf/gAHQAav/gAHUAav/gAHYAbP/gAHcAbP/fAHgAbf/fAHkAbv/fAHoAb//eAHsAcf/eAHwAcf/eAH0Acv/eAH4Acv/dAH8Ac//dAIAAdf/dAIEAdv/dAIIAd//cAIMAd//cAIQAeP/cAIUAef/bAIYAe//bAIcAe//bAIgAfP/bAIkAfP/aAIoAfv/aAIsAfv/aAIwAgP/ZAI0Agf/ZAI4Agf/ZAI8Ag//ZAJAAg//YAJEAhP/YAJIAhf/YAJMAhv/YAJQAh//XAJUAiP/XAJYAif/XAJcAif/WAJgAiv/WAJkAjP/WAJoAjf/WAJsAjf/VAJwAjv/VAJ0Ajv/VAJ4AkP/VAJ8Akf/UAKAAkv/UAKEAk//UAKIAk//TAKMAlf/TAKQAlf/TAKUAl//TAKYAl//SAKcAmP/SAKgAmf/SAKkAmv/SAKoAm//RAKsAnP/RAKwAnf/RAK0Anv/QAK4An//QAK8An//QALAAoP/QALEAof/PALIAo//PALMAo//PALQApP/OALUApf/OALYApf/OALcAp//OALgAqP/NALkAqf/NALoAqf/NALsAqv/NALwAq//MAL0ArP/MAL4Arv/MAL8Arv/LAMAAr//LAMEAsP/LAMIAsf/LAMMAsf/KAMQAs//KAMUAs//KAMYAtf/KAMcAtf/JAMgAtv/JAMkAt//JAMoAuP/IAMsAuv/IAMwAuv/IAM0Au//IAM4Au//HAM8AvP/HANAAvf/HANEAv//HANIAwP/GANMAwP/GANQAwf/GANUAwv/FANYAw//FANcAxP/FANgAxf/FANkAxf/EANoAx//EANsAx//EANwAyP/DAN0Ayv/DAN4Ayv/DAN8AzP/DAOAAzP/CAOEAzf/CAOIAzf/CAOMAz//CAOQA0P/BAOUA0f/BAOYA0v/BAOcA0v/AAOgA0//AAOkA1f/AAOoA1v/AAOsA1v+/AOwA1/+/AO0A1/+/AO4A2f+/AO8A2f++APAA2/++APEA3P++APIA3P+9APMA3v+9APQA3v+9APUA3/+9APYA4P+8APcA4f+8APgA4v+8APkA4/+8APoA5P+7APsA5P+7APwA5v+7AP0A5/+6AP4A6P+6AP8A6P+6AAA=") format("truetype");
@@ -1199,10 +1208,23 @@ body.Edit #menu-lateral .indice .nombre:hover i.edit {
 	font-size: 1.25em;
 }
 #menu-lateral .indice #indice {
-	margin-left: 10px;
 	display: flex;
 	flex-direction: column;
 }
+body:has(#conten[data-indice-una-linea]) #menu-lateral .indice #indice a {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+#menu-lateral .indice #indice .indice-fila { display:flex; align-items:flex-start; min-width:0; }
+#menu-lateral .indice #indice .indice-fila[hidden] { display:none; }
+#menu-lateral .indice #indice .indice-fila a { margin-left:0; min-width:0; flex:1; }
+#menu-lateral .indice #indice .indice-hueco { flex:0 0 18px; width:18px; }
+#menu-lateral .indice #indice .indice-alternar { flex:0 0 18px; width:18px; height:22px; padding:0; border:0; background:transparent; color:inherit; cursor:pointer; font:inherit; }
+#menu-lateral .indice #indice .indice-alternar:focus-visible { outline:2px solid #1689e8; outline-offset:1px; }
 #menu-lateral .indice #indice .H2 {margin-left: 10px;}
 #menu-lateral .indice #indice .H3 {margin-left: 20px;}
 #menu-lateral .indice #indice .H4 {margin-left: 30px;}
@@ -1212,6 +1234,7 @@ body.Edit #menu-lateral .indice .nombre:hover i.edit {
   text-decoration: none;
 }
 #menu-lateral .indice a:hover  {color: var(--text-resaltado);}
+#menu-lateral .indice a[style*="background-color"] { border-radius: 6px; padding: 3px 7px; }
 #menu-lateral .configuracion {
   display: flex;
   flex-wrap: wrap;
@@ -1321,6 +1344,9 @@ body.documento-pendiente #menu-lateral .configuracion a[title="Guardar"]::after 
 	z-index: 1;
 	user-select: none;
 }
+/* Solo las barras visibles reciben el ratón; el resto deja interactuar con el documento. */
+.menu-superior {pointer-events: none;}
+body.Edit .menu-superior:not(.oculto) :is(.menuEdicion, .neodoc-formula-barra) {pointer-events: auto;}
 .menu-superior.oculto {pointer-events: none; opacity: 0;}
 body.View .menu-superior {height: 20px;}
 .menuEdicion {
@@ -1330,11 +1356,15 @@ body.View .menu-superior {height: 20px;}
 	margin: 0 auto;
 	padding: 3px;
 	border-radius: 10px;
+	box-shadow: 0 6px 20px rgba(0, 0, 0, .55);
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 }
 body.View .menuEdicion {visibility: hidden;}
+/* Mantiene el fondo del atajo rojo adaptable también en documentos anteriores. */
+#conten [data-neodoc-atajo="rojo"] { background-color: rgba(128, 128, 128, 0.24) !important; padding-inline: 3px; border-radius: 4px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+#conten [data-neodoc-atajo="rojo"][data-neodoc-solo-color] {background-color: transparent !important; padding: 0; border-radius: 0;}
 .menuEdicion .opcion {
 	height: 35px;
 	aspect-ratio: 1/1;
@@ -1398,14 +1428,27 @@ body.View .menuEdicion {visibility: hidden;}
   .menuEdicion hr {display: none;}
   .menuEdicion .opcion {height: clamp(29px, 8vw, 35px);}
 }
-@media (max-height: 460px) and (max-width: 850px) {
-  .menu-superior {position: relative;}
-}
 
 
 /* ============================================================
    3. DOCUMENTO Y EDICION DE SECCIONES
    ============================================================ */
+
+/* Optimización de memoria - Elementos descargados */
+.content.unloaded {
+	opacity: 0.6;
+	pointer-events: none;
+}
+.content.unloaded::after {
+	content: '';
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	background: rgba(128, 128, 128, 0.1);
+	border: 2px dashed rgba(128, 128, 128, 0.3);
+}
 
 /* 3.1 Secciones, columnas y seleccion */
 #conten.moveUP::after,
@@ -1457,7 +1500,7 @@ body.Edit #conten .seccion:hover > .section-drag,
 body.Edit #conten .seccion > .section-drag:hover {
 	opacity: 1;
 }
-body.Edit #conten .seccion.section-drag-hover .content > .contenido {
+body.Edit #conten .seccion.section-drag-hover > .columna > .content > .contenido {
 	background-color: var(--elemento-fondo-hover);
 	box-shadow: 0 0 0 2px rgba(3, 169, 244, .75), 0 0 14px rgba(3, 169, 244, .5);
 	transition: background-color .15s ease, box-shadow .15s ease;
@@ -1558,6 +1601,7 @@ body.Edit #conten .seccion .contenido {
 	position: relative;
 	color: var(--text-base);
 }
+#conten .content.texto > .contenido img { max-width: 100%; height: auto; }
 #conten .seccion .contenido ol,
 #conten .seccion .contenido ul {margin-left: 20px;}
 #conten .seccion .content:is(.imagen, .iframe, .audio, .video, .multimedia) .contenido[data-neodoc-align="left"] {justify-content: flex-start;}
@@ -1665,6 +1709,7 @@ body.dark #conten .contenido a:link {color: #79b8ff;}
 
 
 /* 4.2 Titulo */
+body.View #conten .seccion .content.titulo {padding-top: 20px;}
 #conten .content.titulo .contenido .titulo {position: absolute;}
 body.Edit #conten .content.titulo .contenido .titulo {top: -60px;}
 body.View #conten .content.titulo .contenido .titulo {top: -15px;}
@@ -1681,6 +1726,31 @@ body.View #conten .content.titulo .contenido .titulo {top: -15px;}
 #conten .content.titulo .contenido h5 * {font-size: min(19px, max(2.375vw, 16px));}
 
 
+
+/* Títulos con contenido anidado: misma distribución que el desplegable. */
+#conten .seccion .content.titulo:has(> .desplegado-titulo) { display: grid; grid-template-columns: 50px minmax(0, 1fr); grid-template-rows: auto auto; align-items: start; }
+#conten .content.titulo:has(> .desplegado-titulo) > .conf { grid-column: 1; grid-row: 1; }
+#conten .content.titulo:has(> .desplegado-titulo) > .contenido { grid-column: 2; grid-row: 1; width: auto; min-width: 0; }
+body.Edit #conten .content.titulo:has(> .desplegado-titulo) > .contenido { max-width: 100%; }
+#conten .content.titulo > .desplegado-titulo { grid-column: 2; grid-row: 2; }
+body.View #conten .seccion .content.titulo:has(> .desplegado-titulo) { display: block; }
+body.View #conten .content.titulo:has(> .desplegado-titulo) > .contenido { width: 100%; }
+#conten .content.titulo > .contenido:has(.titulo-desplegable-boton) { position: relative; padding-left: 1.8em; }
+#conten .titulo-desplegable-boton { position: absolute; left: .6rem; top: 50%; transform: translateY(-50%); width: 1rem; height: 1rem; padding: 0; border: 0; background: transparent; color: transparent; cursor: pointer; font-size: 0; }
+#conten .titulo-desplegable-boton::before { filter: var(--color-icon); content: ""; display: block; width: 1rem; height: .8rem; background-position: center; background-repeat: no-repeat; background-size: contain; opacity: .5; transform: rotate(180deg); }
+#conten .titulo-desplegable-boton[aria-expanded="false"]::before { transform: rotate(90deg); }
+#conten .titulo-desplegable-boton:focus-visible { outline: 2px solid var(--text-secundario); outline-offset: 2px; }
+#conten .desplegado-titulo { box-sizing: border-box; width: calc(100% - 1.5em); margin: .5em 0 0 1.5em; background: transparent; }
+#conten .desplegado-titulo[hidden] { display: none; }
+#menuTap .ContenidoTap .historial-config-control { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 12px; border: 1px solid var(--elemento-fondo-hover); border-radius: 8px; cursor: pointer; }
+#menuTap .ContenidoTap .historial-config-control input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+
+
+/* Zona de inserción solo durante la edición de un desplegable abierto y vacío. */
+body.Edit #conten .content.desplegable > .contenido:has(> .titulo.active) + .desplegado:not(:has(> .seccion)),
+body.Edit #conten .desplegado-titulo:not([hidden]):not(:has(> .seccion)) { min-height: 24px; position: relative; }
+body.Edit #conten :is(.desplegado, .desplegado-titulo).moveUP::after { content: ""; position: absolute; top: 10px; left: 0; right: 0; height: 4px; background: #03a9f4; pointer-events: none; z-index: 1; }
+
 /* 4.3 Desplegable */
 #conten .desplegable > .contenido > .titulo {
 	display: flex;
@@ -1690,11 +1760,14 @@ body.View #conten .content.titulo .contenido .titulo {top: -15px;}
 #conten .desplegable > .contenido > .titulo i.arrow {
 	width: 1em;
 	height: .8em;
-	opacity: .7;
+	opacity: .5;
 	cursor: pointer;
 	transform: rotate(90deg);
 }
 #conten .desplegable > .contenido > .titulo.active i.arrow {transform: rotate(180deg);}
+/* La flecha indica visualmente si el contenedor está vacío. */
+#conten .content.desplegable:has(> .desplegado > .seccion) > .contenido > .titulo i.arrow,
+#conten .content.titulo:has(> .desplegado-titulo > .seccion) > .contenido > .titulo-desplegable-boton::before { opacity: 1; }
 #conten .desplegable > .contenido > .titulo div {flex: 1;}
 #conten .content.desplegable {
 	display: grid;
@@ -1710,8 +1783,11 @@ body.Edit #conten .content.desplegable > .contenido {max-width: 100%;}
 	grid-row: 2;
 	box-sizing: border-box;
 	width: calc(100% - 1.5em);
-	margin: 0.5em 0 0 1.5em;
+	margin: 0 0 0 1.5em;
 	background: transparent;
+}
+#conten .content.desplegable > .contenido:has(> .titulo.active) ~ .desplegado {
+	margin-top: 0.5em;
 }
 body.View #conten .content.desplegable {display: block;}
 body.View #conten .content.desplegable > .conf,
@@ -1720,8 +1796,110 @@ body.View #conten .content.desplegable > .desplegado {grid-column: auto; grid-ro
 body.View #conten .content.desplegable > .contenido {width: 100%;}
 
 
+/* Agrupación: bloque visible con secciones anidadas. */
+#conten .content:is(.agrupacion, .pestanas) { --neodoc-fondo-contenedor: initial; }
+#conten .content.pestanas { --neodoc-pestana-inactiva: initial; }
+#conten .content:is(.agrupacion, .pestanas)[style*="--neodoc-color-contenedor"] { --text-base: var(--neodoc-color-contenedor); }
+#conten .content.agrupacion { display: grid; grid-template-columns: 50px minmax(0, 1fr); align-items: start; }
+#conten .content.agrupacion > .conf { grid-column: 1; grid-row: 1; }
+/* Oculta también la cabecera de agrupaciones creadas anteriormente. */
+#conten .content.agrupacion > .contenido { display: none; }
+#conten .content.agrupacion > .agrupados {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: clamp(10px, 2vw, 18px);
+  border-radius: 10px;
+  background: var(--neodoc-fondo-contenedor, var(--elemento-fondo));
+}
+body.View #conten .content.agrupacion { display: block; padding: 15px 0; }
+body.Edit #conten .content.agrupacion:hover > .agrupados { background: var(--neodoc-fondo-contenedor, var(--elemento-fondo-hover)); }
+body.Edit #conten .content.agrupacion[style*="--neodoc-fondo-contenedor"]:hover > .agrupados { background: linear-gradient(var(--elemento-fondo-hover), var(--elemento-fondo-hover)), var(--neodoc-fondo-contenedor); }
+/* El tirador de una agrupación resalta el marco completo que se moverá. */
+body.Edit #conten .content.agrupacion:has(> .conf > .drag:hover) > .agrupados,
+body.Edit #conten .seccion.section-drag-hover > .columna > .content.agrupacion > .agrupados {
+  box-shadow: 0 0 0 2px rgba(3, 169, 244, .75), 0 0 14px rgba(3, 169, 244, .5);
+  transition: background-color .15s ease, box-shadow .15s ease;
+}
+body.Edit #conten .content.agrupacion.neodoc-selected > .agrupados,
+body.Edit #conten .seccion.neodoc-selected > .columna > .content.agrupacion > .agrupados {
+  background: linear-gradient(var(--elemento-fondo-seleccion), var(--elemento-fondo-seleccion)), var(--neodoc-fondo-contenedor, var(--elemento-fondo));
+}
+
+/* Sección con pestañas: cada panel contiene sus propios bloques. */
+#conten .content.pestanas { display: grid; grid-template-columns: 50px minmax(0, 1fr); align-items: start; }
+#conten .content.pestanas > .conf { grid-column: 1; grid-row: 1; }
+#conten .content.pestanas > .contenido { grid-column: 2; grid-row: 1; position: relative; z-index: 1; box-sizing: border-box; max-width: 100%; }
+#conten .content.pestanas > .paneles-pestanas { grid-column: 2; grid-row: 2; position: relative; z-index: 1; min-width: 0; box-sizing: border-box; background: transparent; }
+#conten .content.pestanas > .paneles-pestanas > .panel-pestana { box-sizing: border-box; min-width: 0; padding: clamp(10px, 2vw, 18px); border-radius: 10px; background: var(--neodoc-fondo-contenedor, var(--elemento-fondo)); }
+#conten .content.pestanas > .contenido { box-sizing: border-box; padding: 8px 8px 0; min-height: 0; border-radius: 10px 10px 0 0; background: transparent; overflow: visible; }
+body.Edit #conten .seccion .content.pestanas > .contenido,
+body.Edit #conten .seccion .content.pestanas:hover > .contenido { min-height: 0; max-width: 100%; background: transparent; }
+#conten .content.pestanas .selector-pestanas { display: flex; flex-wrap: nowrap; gap: 4px; overflow-x: auto; align-items: center; }
+#conten .content.pestanas .pestana-item { display: inline-flex; flex: 0 0 auto; align-items: center; min-height: 36px; border-radius: 8px 8px 0 0; background: linear-gradient(to bottom, var(--neodoc-fondo-contenedor, var(--elemento-fondo)), var(--neodoc-pestana-inactiva, var(--fondo))), var(--fondo); }
+#conten .content.pestanas :is(.pestana-item, .pestana-item button, .panel-pestana) { transition: none; }
+#conten .content.pestanas .pestana-item { transition: filter .16s ease, transform .16s ease; }
+@media (hover: hover) {
+  #conten .content.pestanas .pestana-item:hover { filter: brightness(.94); transform: translateY(-2px); }
+  body.dark #conten .content.pestanas .pestana-item:hover { filter: brightness(1.2); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #conten .content.pestanas .pestana-item { transition: none; }
+  #conten .content.pestanas .pestana-item:hover { transform: none; }
+}
+#conten .content.pestanas .pestana-item:has([aria-selected="true"]) { background: var(--neodoc-fondo-contenedor, var(--elemento-fondo)); }
+#conten .content.pestanas .selector-pestanas button { border: 0; padding: 8px 10px; color: var(--text-base); background: transparent; font: inherit; cursor: pointer; }
+#conten .content.pestanas .selector-pestanas [role="tab"][aria-selected="true"] { color: var(--neodoc-color-contenedor, var(--text-resaltado)); }
+#conten .content.pestanas .selector-pestanas .pestana-cerrar { padding: 4px 8px 4px 2px; font-size: 1.15em; }
+#conten .content.pestanas .selector-pestanas .pestana-anadir { display: inline-flex; flex: 0 0 36px; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; font-size: 1.25em; line-height: 1; }
+#conten .content.pestanas .pestana-nombre[contenteditable="true"] { outline: 1px solid #03a9f4; border-radius: 3px; cursor: text; }
+#conten .content.pestanas button:focus-visible { outline: 2px solid #03a9f4; outline-offset: -2px; }
+body.View #conten .content.pestanas { display: grid; grid-template-columns: minmax(0, 1fr); padding: 15px 0; }
+body.View #conten .content.pestanas > .contenido,
+body.View #conten .content.pestanas > .paneles-pestanas { grid-column: 1; }
+body.View #conten .content.pestanas > .contenido { max-width: 100%; }
+#conten .content.pestanas::before { content: ""; position: absolute; inset: 5px 0 5px 50px; border-radius: 10px; background: transparent; pointer-events: none; }
+body.View #conten .content.pestanas::before { left: 0; background: transparent; }
+body.View #conten .content.pestanas .pestana-cerrar, body.View #conten .content.pestanas .pestana-anadir, body.View #conten .content.pestanas .editar-pestanas, #conten .content.pestanas .panel-pestana[hidden] { display: none; }
+
+/* El resaltado de selección y arrastre incluye las pestañas y todos sus paneles. */
+body.Edit #conten .content.pestanas.neodoc-selected::before,
+body.Edit #conten .seccion.neodoc-selected > .columna > .content.pestanas::before,
+body.Edit #conten .content.pestanas:has(> .conf > .drag:hover)::before,
+body.Edit #conten .seccion.section-drag-hover > .columna > .content.pestanas::before {
+  content: "";
+  position: absolute;
+  inset: 5px 0 5px 50px;
+  border-radius: 10px;
+  pointer-events: none;
+  z-index: 2;
+}
+body.Edit #conten .content.pestanas.neodoc-selected::before,
+body.Edit #conten .seccion.neodoc-selected > .columna > .content.pestanas::before { background: linear-gradient(var(--elemento-fondo-seleccion), var(--elemento-fondo-seleccion)), var(--elemento-fondo); }
+body.Edit #conten .content.pestanas:has(> .conf > .drag:hover)::before,
+body.Edit #conten .seccion.section-drag-hover > .columna > .content.pestanas::before { box-shadow: 0 0 0 2px rgba(3, 169, 244, .75), 0 0 14px rgba(3, 169, 244, .5); }
+body.Edit #conten .content.pestanas.neodoc-selected > .contenido,
+body.Edit #conten .seccion.neodoc-selected > .columna > .content.pestanas > .contenido { background: transparent !important; }
+body.Edit #conten .content.pestanas:has(> .conf > .drag:hover) > .contenido,
+body.Edit #conten .seccion.section-drag-hover > .columna > .content.pestanas > .contenido { box-shadow: none !important; }
+
+/* Mantiene el fondo detrás de los controles y permite que los menús sobresalgan. */
+#conten .content.pestanas { isolation: isolate; }
+#conten .content.pestanas > .contenido,
+#conten .content.pestanas > .paneles-pestanas { z-index: auto; }
+#conten .content.pestanas::before,
+body.Edit #conten .content.pestanas.neodoc-selected::before,
+body.Edit #conten .seccion.neodoc-selected > .columna > .content.pestanas::before,
+body.Edit #conten .content.pestanas:has(> .conf > .drag:hover)::before,
+body.Edit #conten .seccion.section-drag-hover > .columna > .content.pestanas::before { z-index: -1; }
+#conten .content.pestanas:has(.ajustes.openConfig) { z-index: 10; }
+#conten .content.pestanas .content:has(> .ajustes.openConfig) { z-index: 1; }
+#conten .content.pestanas > .ajustes.openConfig,
+#conten .content.pestanas .content > .ajustes.openConfig { z-index: 2; }
+
 /* 4.4 Tabla */
-#conten .content.tabla table {min-width: 100%; margin-left: auto; margin-right: auto; border-collapse: collapse; border-radius: 10px; overflow: hidden;}
+#conten .content.tabla table {min-width: 100%; margin-left: auto; margin-right: auto; border-collapse: separate; border-spacing: 0; border-radius: 10px; overflow: hidden;}
 #conten .content.tabla table[data-neodoc-table-sizing="manual"] {width: max-content; min-width: 0; table-layout: fixed;}
 #conten .content.tabla table th,
 #conten .content.tabla table td {padding: 0.75em; border-bottom: 1px solid #a1a1a1; min-width: min-content; height: 1em;}
@@ -1761,16 +1939,19 @@ body.neodoc-table-axis-dragging, body.neodoc-table-axis-dragging * {user-select:
 .neodoc-table-axis-drop {position: fixed; z-index: 99999; display: none; border-radius: 3px; background: #1689e8; pointer-events: none; box-shadow: 0 0 0 1px #1689e844;}
 .neodoc-table-axis-source {opacity: .28 !important;}
 .neodoc-table-axis-menu {position: fixed; z-index: 99999; display: none; width: min(270px, calc(100vw - 20px)); padding: 9px; border: 1px solid var(--elemento-fondo-hover); border-radius: 13px; background: var(--elemento-opaco); color: var(--text-base); box-shadow: 0 12px 30px #0008;}
+body:has(#menuTap.active) :is(.neodoc-table-axis-outline,.neodoc-table-axis-handle,.neodoc-table-axis-drop,.neodoc-table-axis-menu,.neodoc-table-axis-ghost) { visibility:hidden; pointer-events:none; }
 .neodoc-table-axis-menu.open {display: flex; flex-direction: column; gap: 3px;}
 .neodoc-table-axis-menu button,
 .neodoc-table-axis-menu .axis-menu-color {display: flex; width: 100%; min-height: 34px; align-items: center; gap: 9px; padding: 7px 9px; border: 0; border-radius: 7px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;}
 .neodoc-table-axis-menu button:hover,
 .neodoc-table-axis-menu .axis-menu-color:hover {background: var(--elemento-fondo-hover);}
 .neodoc-table-axis-menu .axis-menu-icon {display: inline-grid; flex: 0 0 20px; place-items: center; color: var(--text-secundario); font-size: 1.05em;}
+.neodoc-table-axis-menu .axis-menu-icon.nd-icon {width: 20px; height: 20px;}
+.neodoc-table-axis-menu .axis-menu-icon.nd-icon::before {display: block; width: 16px; height: 16px;}
 .neodoc-table-axis-menu .axis-menu-icon i {display: block; width: 16px; height: 16px; background-position: center; background-repeat: no-repeat; background-size: contain; filter: var(--color-icon);}
-.neodoc-table-axis-menu .axis-menu-icon i.axis-duplicate {background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 729.1 729.1'%3E%3Cpath d='M32.5,566.6V97.5c0-35.9,29.1-65,65-65h469.1' fill='none' stroke='%23fff' stroke-width='65' stroke-linecap='round'/%3E%3Crect x='162.5' y='162.5' width='534.1' height='534.1' rx='65' ry='65' fill='none' stroke='%23fff' stroke-width='65'/%3E%3C/svg%3E");}
-.neodoc-table-axis-menu .axis-menu-icon i.axis-clear {background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 576 512' fill='%23fff'%3E%3Cpath d='M290.7 57.4 57.4 290.7c-12.5 12.5-12.5 32.8 0 45.3l118.6 118.6c12.5 12.5 32.8 12.5 45.3 0L454.6 221.3c12.5-12.5 12.5-32.8 0-45.3L336 57.4c-12.5-12.5-32.8-12.5-45.3 0zM88 313.4 208 193.4 318.6 304 198.6 424 88 313.4zM272 464h272c17.7 0 32 14.3 32 32s-14.3 16-32 16H272c-17.7 0-32-14.3-32-32s14.3-16 32-16z'/%3E%3C/svg%3E");}
-.neodoc-table-axis-menu .axis-menu-icon i.axis-delete {background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='%23fff' viewBox='0 0 512 512'%3E%3Cpath d='M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32s-14.3-32-32-32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 47.9 45H346.9c25.3 0 46.3-19.7 47.9-45L416 128z'/%3E%3C/svg%3E");}
+.neodoc-table-axis-menu .axis-menu-icon i.axis-duplicate {background-image: var(--duplicar);}
+.neodoc-table-axis-menu .axis-menu-icon i.axis-clear {background-image: var(--axis-menu-icon-axis-clear);}
+.neodoc-table-axis-menu .axis-menu-icon i.axis-delete {background-image: var(--papelera);}
 .neodoc-table-axis-menu .axis-menu-switch {width: 32px; height: 18px; margin-left: auto; border-radius: 10px; background: var(--button-opaco-hover); position: relative;}
 .neodoc-table-axis-menu .axis-menu-switch::after {content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--text-resaltado); transition: transform .12s ease;}
 .neodoc-table-axis-menu button[aria-pressed="true"] .axis-menu-switch {background: #1689e8;}
@@ -1802,7 +1983,24 @@ body.neodoc-table-axis-dragging, body.neodoc-table-axis-dragging * {user-select:
     cursor: text;
 }
 #conten .content.ecuacion .contenido .math > * {flex: 0 0 auto;}
-body.View #conten .content.ecuacion .contenido .math {padding-bottom: 8px;}
+/* En vista, estos bloques usan la mitad del espaciado vertical habitual. */
+body.View #conten .seccion .content:is(.texto, .desplegable, .ecuacion) {
+  padding-top: 2.5px;
+  padding-bottom: 2.5px;
+}
+body.View #conten .seccion .content:is(.texto, .desplegable, .ecuacion) > .contenido {
+  padding-top: 5px;
+  padding-bottom: 5px;
+  min-height: 0;
+}
+body.View #conten .content.desplegable > .contenido:has(> .titulo.active) ~ .desplegado {
+  margin-top: 0.25em;
+}
+body.View #conten .content.ecuacion .contenido .math {
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+}
 body.Edit #conten .content.ecuacion .contenido .math {
 	padding: 15px 5px;
 }
@@ -1821,126 +2019,8 @@ body.Edit #conten .content.ecuacion > .contenido > .panel-elementos {
 	flex: 3 1 0;
 	min-width: 0;
 }
-/* 4.5.1 Panel de elementos de ecuacion */
-#conten .content.ecuacion .contenido .panel-elementos {
-	display: none;
-	max-height: min(480px, 65vh);
-    overflow-y: auto;
-    padding: 0 10px;
-	scrollbar-width: thin;
-	scrollbar-color: color-mix(in srgb, var(--text-secundario) 25%, transparent) transparent;
-}
-#conten .content.ecuacion .contenido .panel-elementos:hover {
-	scrollbar-color: color-mix(in srgb, var(--text-secundario) 80%, transparent) transparent;
-}
-#conten .content.ecuacion .contenido .panel-elementos::-webkit-scrollbar:vertical {width: 10px;}
-#conten .content.ecuacion .contenido .panel-elementos::-webkit-scrollbar-track:vertical {background: transparent;}
-#conten .content.ecuacion .contenido .panel-elementos::-webkit-scrollbar-thumb:vertical {
-	background: color-mix(in srgb, var(--text-secundario) 25%, transparent);
-	border-radius: 6px;
-}
-#conten .content.ecuacion .contenido .panel-elementos:hover::-webkit-scrollbar-thumb:vertical {
-	background: color-mix(in srgb, var(--text-secundario) 80%, transparent);
-}
-body.Edit #conten .content.ecuacion .contenido .panel-elementos {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-	align-items: start;
-	gap: 8px;
-	padding: 8px;
-	background: #79797914;
-	border-radius: 10px;
-}
-#conten .content.ecuacion {container: panel-ecuacion / inline-size;}
-#conten .content.ecuacion .contenido .panel-elementos .grupo-elementos {
-	min-width: 0;
-	padding: 0 10px;
-	border: 1px solid var(--elemento-fondo-hover);
-	border-radius: 8px;
-	background: var(--elemento-fondo);
-	break-inside: avoid;
-}
-@container panel-ecuacion (max-width: 760px) {
-	body.Edit #conten .content.ecuacion > .contenido {
-		flex-direction: column;
-		gap: 8px;
-	}
-	body.Edit #conten .content.ecuacion > .contenido > .math,
-	body.Edit #conten .content.ecuacion > .contenido > .panel-elementos {
-		flex: 0 0 auto;
-		width: 100%;
-	}
-	body.Edit #conten .content.ecuacion .contenido .panel-elementos {max-height: 360px;}
-}
-#conten .content.ecuacion .contenido .panel-elementos .elementos {
-	display: flex;
-    flex-wrap: wrap;
-	gap: 5px;
-}
-body.Edit #conten .content.ecuacion .panel-elementos .grupo-elementos > .elementos {display: none;}
-body.Edit #conten .content.ecuacion .panel-elementos .grupo-elementos:has(> p > .grupo-elementos-toggle:checked) > .elementos {display: flex; padding-bottom: 10px;}
-#conten .content.ecuacion .panel-elementos .grupo-elementos > p {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 10px;
-	margin: 0;
-	padding: 10px 2px 8px;
-	font-size: .95em;
-	cursor: pointer;
-	user-select: none;
-}
-#conten .content.ecuacion .panel-elementos .grupo-elementos-toggle {
-	position: absolute;
-	width: 1px;
-	height: 1px;
-	opacity: 0;
-	pointer-events: none;
-}
-#conten .content.ecuacion .panel-elementos .grupo-elementos > p::after {
-	content: "›";
-	flex: none;
-	font-size: 1.35em;
-	font-weight: 400;
-	line-height: 1;
-	transform: rotate(90deg);
-	transition: transform .12s ease;
-}
-#conten .content.ecuacion .panel-elementos .grupo-elementos:has(> p > .grupo-elementos-toggle:checked) > p::after {transform: rotate(-90deg);}
-#conten .content.ecuacion .panel-elementos .grupo-elementos > p:focus-visible {
-	outline: 2px solid var(--text-secundario);
-	outline-offset: 3px;
-	border-radius: 4px;
-}
-#conten .content.ecuacion .contenido .panel-elementos p {
-	width: 100%;
-	margin: 10px 0 5px 0;
-	font-weight: 600;
-	color: var(--text-base);
-	font-size: 1.1em;
-	padding-top: 10px;
-}
-#conten .content.ecuacion .contenido .panel-elementos button {
-	font-family: "Electrolize", sans-serif;
-    font-size: 1.5em;
-    font-weight: 400;
-    height: 40px;
-    width: 40px;
-    background: var(--elemento-fondo);
-    color: var(--text-base);
-    border-radius: 5px;
-    border: 0;
-	cursor: pointer;
-	display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-}
-#conten .content.ecuacion .contenido .panel-elementos button:hover {background: var(--elemento-fondo-hover);}
-#conten .content.ecuacion .contenido .panel-elementos .estructuras button {
-    height: 60px;
-    width: 60px;
-}
+body.Edit #conten .content.ecuacion > .contenido > .panel-elementos { display: none !important; }
+body.Edit #conten .content.ecuacion > .contenido > .math { flex: 1 1 100%; }
 /* 4.5.2 Estructuras de formulas */
 #conten .content.ecuacion .dist  {
 	display: inline-flex;
@@ -1987,6 +2067,14 @@ body.Edit #conten .content.ecuacion .math-text {
 }
 body.Edit #conten .content.ecuacion .math-text:focus-within  {
 	outline: 2px solid #4facff;
+}
+/* Las fórmulas de sección muestran el resultado cuando no están activas. */
+body.Edit #conten .content.ecuacion:not(.formula-activa) .math-text {
+  display: inline; min-width: 0; min-height: 0; border: 0; background: transparent; outline: none;
+}
+body.Edit #conten .content.ecuacion:not(.formula-activa) .dist { margin: 0; }
+body.Edit #conten .content.ecuacion:not(.formula-activa):not(:has(.dist)):not(:has(.math-text:not(:empty))) .math-text:empty {
+  display: block; min-width: 20px; min-height: 1.6em; background: #4dacff1a; border: 1px dashed #4facff73;
 }
 body.Edit #conten .content.ecuacion .dist[contenteditable="false"] {user-select: none;}
 body.Edit #conten .content.ecuacion .dist-field[contenteditable="true"] {user-select: text;}
@@ -2074,7 +2162,7 @@ body.Edit #conten .content.ecuacion .dist-field[contenteditable="true"] {user-se
 	left: 0;
 	display: block;
     filter: var(--color-icon);
-	background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -2 100 52' preserveAspectRatio='none'%3E%3Cpolyline points='5,45 50,5 95,45' fill='none' stroke='currentColor' stroke-width='10' stroke-linecap='round' /%3E%3C/svg%3E");
+	background: var(--ecu-marca-acento);
 	background-size: 100% 100%;
 }
 /* Estructuras de dos y tres niveles */
@@ -2092,6 +2180,222 @@ body.Edit #conten .content.ecuacion .dist-3-pisos {
 #conten .content.ecuacion .dist-3-pisos > .dist-field:first-child,
 #conten .content.ecuacion .dist-3-pisos > .dist-field:last-child {font-size: .7em;}
 
+/* Redimensionado proporcional de imágenes en edición. */
+body.Edit #conten .content.imagen > .contenido img { touch-action: none; }
+body.neodoc-image-resize-x, body.neodoc-image-resize-x * { cursor: ew-resize !important; }
+body.neodoc-image-resize-y, body.neodoc-image-resize-y * { cursor: ns-resize !important; }
+body.neodoc-image-resize-diag, body.neodoc-image-resize-diag * { cursor: nwse-resize !important; }
+body.neodoc-image-resize-antidiag, body.neodoc-image-resize-antidiag * { cursor: nesw-resize !important; }
+body.neodoc-image-resizing { user-select: none !important; }
+
+
+/* Fórmulas integradas en el texto. */
+.neodoc-formula-barra { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); z-index: 100; display: flex; gap: 4px; max-width: calc(100% - 20px); padding: 5px; background: var(--elemento-opaco); border-radius: 0 0 8px 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, .55); }
+.neodoc-formula-barra[hidden] { display: none; }
+.neodoc-formula-barra details { position: relative; }
+.neodoc-formula-barra summary { list-style: none; display: flex; align-items: center; gap: 3px; padding: 4px 6px; border-radius: 5px; color: var(--text-base); cursor: pointer; }
+.neodoc-formula-barra summary::-webkit-details-marker { display: none; }
+.neodoc-formula-barra summary::after { content: "▾"; font-size: 10px; }
+.neodoc-formula-categoria-icono { display: grid; grid-template-columns: repeat(2, 13px); grid-template-rows: repeat(2, 13px); gap: 2px; place-items: center; font: 11px/1 Arial, sans-serif; }
+.neodoc-formula-opciones-titulo { grid-column: 1 / -1; padding: 2px 3px 6px; color: var(--text-secundario); font: 13px/1.2 Arial, sans-serif; white-space: nowrap; }
+.neodoc-formula-barra summary:hover { background: var(--elemento-fondo-hover); }
+.neodoc-formula-opciones { position: absolute; top: 100%; left: 0; display: grid; grid-template-columns: repeat(5, 44px); gap: 4px; max-height: 45vh; overflow-y: auto; padding: 8px; background: var(--elemento-opaco); border-radius: 8px; box-shadow: 0 5px 16px #0008; }
+.neodoc-formula-opciones button { display: grid; place-items: center; width: 44px; height: 44px; padding: 2px; border: 0; border-radius: 5px; color: var(--text-base); background: var(--elemento-fondo); font: 20px/1 Arial, sans-serif; cursor: pointer; }
+.neodoc-formula-opciones button:hover { background: var(--elemento-fondo-hover); }
+.neodoc-formula-opciones button i { display: block; width: 40px; height: 40px; object-fit: contain; }
+/* En pantallas estrechas las categorías pasan a una segunda fila; el menú queda dentro de la pantalla. */
+@media (max-width: 600px) {
+  .neodoc-formula-barra { width: max-content; box-sizing: border-box; flex-wrap: wrap; justify-content: center; }
+  .neodoc-formula-barra details { position: static; }
+  .neodoc-formula-opciones { left: 50%; top: 100%; transform: translateX(-50%); }
+}
+
+#conten .neodoc-formula { display: inline-flex; align-items: center; vertical-align: middle; min-width: 1em; min-height: 1.2em; box-sizing: border-box; padding: 0 2px; border: 1px solid transparent; background: transparent; cursor: inherit; }
+body.Edit #conten .neodoc-formula { cursor: pointer; }
+body.Edit #conten .neodoc-formula.formula-activa { border-color: #9dbcf4; }
+body.Edit #conten .neodoc-formula:hover { border-color: #4a8df0; }
+#conten .neodoc-formula .math { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; font-family: "Electrolize", sans-serif; font-size: 1.5em; font-weight: 400; font-style: normal; }
+/* Indicador de fórmula vacía y campos activos con el mismo estilo que la sección. */
+body.Edit #conten .neodoc-formula:not(:has(.dist)):not(:has(.math-text:not(:empty))) { border-color: transparent; background: transparent; }
+body.Edit #conten .neodoc-formula:not(:has(.dist)):not(:has(.math-text:not(:empty))) .math-text:empty { display: block; min-width: 20px; min-height: 1.6em; box-sizing: content-box; background: #4dacff1a; border: 1px dashed #4facff73; }
+body.Edit #conten .neodoc-formula.formula-activa .dist {margin: 0.2em 0.35em;}
+body.Edit #conten .neodoc-formula.formula-activa span.dist {
+	display: inline-flex;
+	align-items: center;
+	background: transparent;
+	border: 0;
+	min-width: 0;
+	min-height: 0;
+}
+body.Edit #conten .neodoc-formula.formula-activa span.indices {
+	display: flex;
+	background: transparent;
+	border: 0;
+	min-width: 0;
+	min-height: 0;
+}
+body.Edit #conten .neodoc-formula.formula-activa .dist-field {
+	background: transparent;
+	border: 0;
+	min-width: 0;
+	min-height: 0;
+}
+body.Edit #conten .neodoc-formula.formula-activa .math-text {
+	background: #4dacff1a;
+    border: 1px dashed #4facff73;
+	min-width: 20px;
+	min-height: 1.6em;
+	display: block;
+}
+body.Edit #conten .neodoc-formula.formula-activa .math-text:focus-within {
+	outline: 2px solid #4facff;
+}
+body.Edit #conten .neodoc-formula.formula-activa .dist[contenteditable="false"] {user-select: none;}
+body.Edit #conten .neodoc-formula.formula-activa .dist-field[contenteditable="true"] {user-select: text;}
+body.Edit #conten .neodoc-formula.formula-activa .dist-2-pisos,
+body.Edit #conten .neodoc-formula.formula-activa .dist-3-pisos {
+	gap: 3px;
+}
+/* 4.5.2 Estructuras de formulas */
+#conten .neodoc-formula .dist  {
+	display: inline-flex;
+	margin: 5px;
+	position: relative;
+}
+#conten .neodoc-formula .dist {margin: 0;}
+
+
+
+#conten .neodoc-formula .dist-field {
+	display: inline-flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: center;
+	flex-wrap: nowrap;
+}
+
+#conten .neodoc-formula span  {text-align: center;}
+
+
+
+
+/* Division */
+#conten .neodoc-formula .dist-fraccion {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	padding: 5px;
+}
+#conten .neodoc-formula .dist-fraccion > .dist-field:first-child::after  {
+	content: "";
+	background: var(--text-base);
+	width: 100%;
+	height: 1px;
+	position: absolute;
+	top: 50%;
+	left: 0;
+	display: block;
+    transform: translateY(-1px);
+}
+/* Raiz */
+#conten .neodoc-formula .dist-radical {
+	display: flex;
+	align-items: flex-start;
+	gap: 5px;
+}
+#conten .neodoc-formula .dist-radical > .dist-field:first-child {
+	align-self: flex-start;
+	transform: translateY(-.4em);
+}
+#conten .neodoc-formula .dist-radical > .dist-field:first-child > .math-text {
+	font-size: .7em;
+}
+#conten .neodoc-formula .dist-radical > .dist-field:last-child  {
+	min-width: 1.2em;
+	position: relative;
+	border-top: 1.5px solid var(--text-base);
+	border-left: 1.5px solid var(--text-base);
+}
+#conten .neodoc-formula .dist-radical > .dist-field:last-child::before  {
+	content: "";
+	background: var(--text-base);
+	width: 1px;
+	height: 50%;
+	position: absolute;
+	bottom: 0;
+	right: 100%;
+	transform: rotate(-25deg);
+	transform-origin: bottom right;
+}
+/* Potencias e indices */
+#conten .neodoc-formula .dist-indices {
+	display: flex;
+	align-items: center;
+	gap: 3px;
+}
+#conten .neodoc-formula .dist-indices .indices  {
+	display: flex;
+	flex-direction: column;
+	gap: .25em;
+}
+#conten .neodoc-formula .dist-indices .indices > .dist-field > .math-text {
+	font-size: .7em;
+}
+/* Negacion */
+#conten .neodoc-formula .dist-barra {padding: 0 2px;}
+#conten .neodoc-formula .dist-barra::before {
+	content: "";
+	background: var(--text-base);
+	width: 100%;
+	height: 1px;
+	position: absolute;
+	top: 0%;
+	left: 0;
+	display: block;
+}
+/* Acentos */
+#conten .neodoc-formula .dist-acento::before {
+	content: "";
+	width: 100%;
+	height: 5px;
+	position: absolute;
+	bottom: 100%;
+	left: 0;
+	display: block;
+    filter: var(--color-icon);
+	background: var(--ecu-marca-acento);
+	background-size: 100% 100%;
+}
+/* Estructuras de dos y tres niveles */
+#conten .neodoc-formula .dist-2-pisos,
+#conten .neodoc-formula .dist-3-pisos {
+	display: flex;
+	flex-direction: column;
+	gap: 0;
+}
+
+#conten .neodoc-formula .dist-2-pisos > .dist-field:last-child {font-size: .7em;}
+#conten .neodoc-formula .dist-3-pisos > .dist-field:first-child,
+#conten .neodoc-formula .dist-3-pisos > .dist-field:last-child {font-size: .7em;}
+
+/* Redimensionado proporcional de imágenes en edición. */
+body.Edit #conten .content.imagen > .contenido img { touch-action: none; }
+body.neodoc-image-resize-x, body.neodoc-image-resize-x * { cursor: ew-resize !important; }
+body.neodoc-image-resize-y, body.neodoc-image-resize-y * { cursor: ns-resize !important; }
+body.neodoc-image-resize-diag, body.neodoc-image-resize-diag * { cursor: nwse-resize !important; }
+body.neodoc-image-resize-antidiag, body.neodoc-image-resize-antidiag * { cursor: nesw-resize !important; }
+body.neodoc-image-resizing { user-select: none !important; }
+
+
+/* Mantiene la barra entre dos espacios iguales aunque falte un valor. */
+#conten :is(.content.ecuacion, .neodoc-formula) .dist-fraccion,
+body.Edit #conten :is(.content.ecuacion, .neodoc-formula.formula-activa) span.dist-fraccion {
+  display: grid;
+  grid-template-rows: repeat(2, minmax(1em, 1fr));
+  align-items: center;
+}
+#conten :is(.content.ecuacion, .neodoc-formula) .dist-fraccion > .dist-field { min-height: 1em; }
+
 /* 4.6 Imagen, audio, video e iframe */
 #conten .content.multimedia audio,
 #conten .content.audio audio,
@@ -2108,8 +2412,9 @@ body.Edit #conten .content.ecuacion .dist-3-pisos {
 #conten .seccion .content:is(.imagen, .audio, .video, .multimedia, .iframe) .contenido {
 	display: flex;
 	justify-content: center;
-	padding: 20px;
 }
+body.Edit #conten .seccion .content:is(.imagen, .audio, .video, .multimedia, .iframe) .contenido { padding: 20px; }
+body.View #conten .seccion .content:is(.imagen, .audio, .video, .multimedia, .iframe) .contenido { padding: 0; }
 body.View #conten .seccion .content:is(.imagen, .audio, .video, .multimedia, .iframe) .contenido .preview {display: none;}
 #conten .seccion .content:is(.imagen, .audio, .video, .multimedia, .iframe) .preview {
 	display: flex;
@@ -2136,28 +2441,31 @@ body.dark #conten .seccion .content .contenido .preview p {color: #adadad;}
 	display: grid;
 	place-items: center;
 	background: rgb(0 0 0 / .86);
+	overflow: hidden;
 	overscroll-behavior: contain;
 }
 .neodoc-image-viewer__stage {
 	position: absolute;
-	inset: 0 0 64px;
+	inset: 0 0 calc(64px + env(safe-area-inset-bottom));
 	display: grid;
 	place-items: center;
-	overflow: hidden;
+	overflow: visible;
 	touch-action: none;
 }
 .neodoc-image-viewer__image {
 	max-width: 92vw;
-	max-height: calc(100vh - 100px);
+	max-height: calc(100vh - 96px - env(safe-area-inset-bottom));
+	max-height: calc(100dvh - 96px - env(safe-area-inset-bottom));
 	width: auto;
 	height: auto;
 	object-fit: contain;
 	transform-origin: center;
 	transition: none !important;
-	cursor: grab;
+	cursor: default;
 	user-select: none;
 	-webkit-user-drag: none;
 }
+.neodoc-image-viewer__image.is-movable {cursor: grab;}
 .neodoc-image-viewer__image.is-dragging {cursor: grabbing;}
 .neodoc-image-viewer__close {
 	position: absolute;
@@ -2174,6 +2482,8 @@ body.dark #conten .seccion .content .contenido .preview p {color: #adadad;}
 	cursor: pointer;
 }
 .neodoc-image-viewer__close:hover {background: rgb(75 75 75 / .92);}
+.neodoc-image-viewer:focus {outline: none;}
+.neodoc-image-viewer__close:focus-visible {outline: 2px solid #4facff; outline-offset: 2px;}
 .neodoc-image-viewer__toolbar {
 	position: absolute;
 	left: 50%;
@@ -2206,6 +2516,7 @@ body.dark #conten .seccion .content .contenido .preview p {color: #adadad;}
 .neodoc-image-viewer__toolbar button:disabled {opacity: .3; cursor: default; background: transparent;}
 .neodoc-image-viewer__toolbar button svg {width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;}
 .neodoc-image-viewer__zoom {min-width: 58px !important; font-size: 13px !important; font-variant-numeric: tabular-nums;}
+.neodoc-image-viewer__counter {min-width: 38px; color: #e7e7e7; font: 13px/1 Arial, sans-serif; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap;}
 .neodoc-image-viewer__separator {width: 1px; height: 20px; margin: 0 2px; background: rgb(255 255 255 / .14);}
 #conten .content.iframe iframe {
 	width: 100%;
@@ -2258,13 +2569,13 @@ body.dark #conten .seccion .content .contenido .preview p {color: #adadad;}
 #conten .content.code .Codigo .copy button:active {transform: scale(.95);}
 #conten .content.code .Codigo .copy button.copying:hover {opacity: 1;}
 #conten .content.code .Codigo .copy button::before {
-	content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='%23C3C5D5' fill='none' stroke-width='2'%3E%3Cpath d='M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2'/%3E%3Crect x='8' y='2' width='8' height='4' rx='1' ry='1'/%3E%3C/svg%3E");
+	content: var(--codigo-copy);
 	width: 1em;
     height: 1em;
     padding-top: 2px;
     filter: var(--color-icon);
 }
-#conten .content.code .Codigo .copy button.copying::before {content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' stroke='%23C3C5D5' fill='none' stroke-width='2' viewBox='0 0 24 24' stroke-linecap='round'%3E%3Cpolyline points='20 6 9 17 4 12'%3E%3C/polyline%3E%3C/svg%3E");}
+#conten .content.code .Codigo .copy button.copying::before {content: var(--codigo-copiado);}
 #conten .content.code .Codigo pre {margin: 0;}
 #conten .content.code .Codigo pre > .hljs {
 	background: var(--code-fondo);
@@ -2388,7 +2699,10 @@ body.Edit #conten .seccion .content.custom .contenido {cursor: pointer;}
 #menuTap .historial-item-texto {min-width: 0; display: flex; flex-direction: column; gap: 3px;}
 #menuTap .historial-item-tipo {font-weight: 600;}
 #menuTap .historial-item-fecha {font-size: .82em; color: var(--text-secundario);}
-#menuTap .historial-item-accion {flex: none; font-size: .82em; color: var(--text-secundario);}
+#menuTap .historial-item-accion {flex: none; font-size: .82em; color: var(--text-secundario); opacity: 0;}
+#menuTap .historial-item:hover .historial-item-accion,
+#menuTap .historial-item:focus-visible .historial-item-accion {opacity: 1;}
+@media (hover: none) {#menuTap .historial-item-accion {opacity: 1;}}
 
 /* 5.3 Cabeceras y pestanas */
 #menuTap .barraTitulo {
@@ -2572,7 +2886,7 @@ body.dark #menuTap.edicion-con-pestanas .DisenoTap .barraTitulo {
 	visibility: visible;
 	transform: translateY(0);
 }
-#menuTap .historial-info svg {
+#menuTap .historial-info .nd-icon {
 	display: block;
 	width: 19px;
 	height: 19px;
@@ -2586,13 +2900,11 @@ body.dark #menuTap.edicion-con-pestanas .DisenoTap .barraTitulo {
 	background: none;
 	filter: none;
 }
-#menuTap .historial-info:hover svg,
-#menuTap .historial-info:focus-visible svg {
+#menuTap .historial-info:hover .nd-icon,
+#menuTap .historial-info:focus-visible .nd-icon {
 	color: var(--text-base);
 	transform: scale(1.08);
 }
-#menuTap .historial-info svg path {fill: none;}
-#menuTap .historial-info svg .punto {fill: currentColor; stroke: none;}
 #menuTap .historial-info:focus-visible {
 	outline: 2px solid var(--text-secundario);
 	outline-offset: 2px;
@@ -2755,7 +3067,7 @@ body.dark #menuTap.edicion-con-pestanas .DisenoTap .barraTitulo {
 	height: 30px;
 	display: block;
 }
-#menuTap i.arrow {transform: rotate(90deg);}
+:is(#menuTap, .neodoc-menu-barra) i.arrow {transform: rotate(90deg);}
 
 /* 5.7 Controles comunes de contenido */
 #menuTap .ContenidoTap .info form {
@@ -2807,6 +3119,26 @@ body.dark #menuTap.edicion-con-pestanas .DisenoTap .barraTitulo {
 #menuTap .ContenidoTap .info .form_titulo #selector-nivel #rh4:checked ~ label[for="rh4"],
 #menuTap .ContenidoTap .info .form_titulo #selector-nivel #rh5:checked ~ label[for="rh5"] {background-color: var(--button-opaco-active);}
 
+#menuTap .ContenidoTap .info .form_titulo .titulo-opciones-pestanas { display: flex; gap: 4px; padding: 4px; margin-bottom: 18px; border-radius: 10px; background: var(--elemento-fondo); }
+#menuTap .ContenidoTap .info .form_titulo .titulo-opciones-pestanas button { flex: 1; border: 0; border-radius: 7px; padding: 8px 12px; background: transparent; color: var(--text-secundario); cursor: pointer; }
+#menuTap .ContenidoTap .info .form_titulo .titulo-opciones-pestanas button[aria-selected="true"] { background: var(--button-opaco-active); color: var(--text-resaltado); }
+#menuTap .ContenidoTap .info .form_titulo .titulo-opciones-pestanas button:focus-visible { outline: 2px solid var(--text-resaltado); outline-offset: 2px; }
+#menuTap .form_editar .fondo-contenedor-controles { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+#menuTap .form_editar .fondo-contenedor-controles input[type="color"] { width: 56px; height: 36px; border: 0; padding: 2px; border-radius: 5px; background: var(--button-opaco); cursor: pointer; }
+#menuTap .form_editar .fondo-contenedor-controles button { border: 0; border-radius: 6px; padding: 8px 10px; background: var(--button-opaco); color: var(--text-base); font: inherit; cursor: pointer; }
+#menuTap .form_editar .fondo-contenedor-controles button:disabled { opacity: .5; cursor: default; }
+#menuTap .form_editar .fondo-contenedor-controles :is(input, button):focus-visible { outline: 2px solid var(--text-resaltado); outline-offset: 2px; }
+#menuTap .ContenidoTap .info .form_titulo .opciones-indice-titulo { display: flex; flex-direction: column; gap: 8px; margin-top: 20px; }
+#menuTap .ContenidoTap .info .form_titulo [role="tabpanel"][hidden] { display: none; }
+#menuTap .ContenidoTap .info .form_titulo .opciones-indice-titulo input[type="text"] { box-sizing: border-box; width: 100%; padding: 9px; border: 0; border-radius: 6px; background: var(--fondo); color: var(--text-base); font: inherit; }
+#menuTap .ContenidoTap .info .form_titulo .titulo-indice-color-opcion { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
+#menuTap .ContenidoTap .info .form_titulo .titulo-indice-color-opcion label { flex: 1; }
+#menuTap .ContenidoTap .info .form_titulo .titulo-indice-color-opcion button { border: 0; border-radius: 6px; padding: 8px 10px; background: var(--button-opaco); color: var(--text-base); font: inherit; cursor: pointer; }
+#menuTap .ContenidoTap .info .form_titulo .titulo-indice-color-opcion button:disabled { opacity: .5; cursor: default; }
+#menuTap .ContenidoTap .info .form_titulo .titulo-indice-color-opcion :is(button,input):focus-visible { outline: 2px solid var(--text-resaltado); outline-offset: 2px; }
+#menuTap .ContenidoTap .info .form_titulo input[type="color"] { width: 56px; height: 36px; border: 0; padding: 2px; border-radius: 5px; background: var(--button-opaco); cursor: pointer; }
+#menuTap .ContenidoTap .info .form_titulo input[type="color"]:disabled { opacity: .5; cursor: default; }
+
 /* 5.9 Edicion de tablas */
 #menuTap .info .form_tabla {display: flex; flex-direction: column; gap: 14px;}
 #menuTap .info .form_tabla label {width: calc(50% - 20px); max-width: 200px;}
@@ -2854,8 +3186,8 @@ body.dark #menuTap .info .form_tabla .numero label {background: var(--button-opa
     height: .9em;
     display: block;
 }
-#menuTap .info .form_tabla .numero label i.plus {background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 448 512' fill='white'%3E%3Cpath d='M432 256c0 17.7-14.3 32-32 32L48 288c-17.7 0-32-14.3-32-32s14.3-32 32-32l352 0c17.7 0 32 14.3 32 32z'%3E%3C/path%3E%3C/svg%3E");}
-#menuTap .info .form_tabla .numero label i.minus {background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 448 512' fill='white'%3E%3Cpath d='M256 80c0-17.7-14.3-32-32-32s-32 14.3-32 32V224H48c-17.7 0-32 14.3-32 32s14.3 32 32 32H192V432c0 17.7 14.3 32 32 32s32-14.3 32-32V288H400c17.7 0 32-14.3 32-32s-14.3-32-32-32H256V80z'%3E%3C/path%3E%3C/svg%3E");}
+#menuTap .info .form_tabla .numero label i.minus {background-image: var(--numero-menos);}
+#menuTap .info .form_tabla .numero label i.plus {background-image: var(--numero-mas);}
 
 #menuTap .info .form_tabla .numero .decrement {border-radius: 10px 0 0 10px;}
 #menuTap .info .form_tabla .numero .increment {border-radius: 0 10px 10px 0;}
@@ -2963,7 +3295,7 @@ body.dark #menuTap .info .form_tabla .numero label {background: var(--button-opa
 #menuTap .ContenidoTap .info .form_multimedia .base64 > *,
 #menuTap .ContenidoTap .info .form_multimedia .limpiar-formulario > * {z-index: 1}
 #menuTap .ContenidoTap .info .form_multimedia i.upload64 {
-	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='6 6 12 12'%3E%3Cpath d='M6,14.25 L7.5,14.25 L7.5,16.5 L16.5,16.5 L16.5,14.25 L18,14.25 L18,16.5 C18,17.325 17.325,18 16.5,18 L7.5,18 C6.675,18 6,17.325 6,16.5 L6,14.25 Z M9.3075,10.8075 L11.25,8.8725 L11.25,15 L12.75,15 L12.75,8.8725 L14.6925,10.815 L15.75,9.75 L12,6 L8.25,9.75 L9.3075,10.8075 Z'%3E%3C/path%3E%3C/svg%3E");
+	background-image: var(--form-multimedia-upload64);
 	background-position: center;
 	background-repeat: no-repeat;
 	background-size: contain;
@@ -3000,8 +3332,10 @@ body.dark #menuTap .info .form_tabla .numero label {background: var(--button-opa
 	color: var(--text-secundario);
 }
 #menuTap .info .language-help-link:hover {color: var(--text-secundario);}
-#menuTap .info .language-help-link svg {
-	display: block;
+#menuTap .info .language-help-link .nd-icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
 	width: 15px;
 	height: 15px;
 	fill: none;
@@ -3010,6 +3344,7 @@ body.dark #menuTap .info .form_tabla .numero label {background: var(--button-opa
 	stroke-linecap: round;
 	stroke-linejoin: round;
 }
+#menuTap .info .language-help-link .nd-icon::before { display: block; }
 #menuTap .info .form_code .view {
 	background: var(--button);
     padding: 0.5em 0.75em;
@@ -3080,6 +3415,14 @@ body.dark #menuTap .info .form_tabla .numero label {background: var(--button-opa
 #menuTap .info .form_code .radio-options label:hover {background-color: #03A9F4;}
 
 
+
+/* Menú temporal de inserción mediante /. */
+.neodoc-menu-barra { position: fixed; z-index: 99999; display: flex; flex-direction: column; width: min(250px, calc(100vw - 8px)); max-height: min(340px, calc(100vh - 8px)); overflow-y: auto; padding: 6px; border: 1px solid var(--elemento-fondo-hover); border-radius: 8px; background: var(--elemento-opaco); box-shadow: 0 6px 24px #0006; }
+.neodoc-menu-barra button { display: flex; align-items: center; gap: 12px; flex: none; border: 0; border-radius: 5px; background: transparent; color: var(--text-base); padding: 8px 10px; text-align: left; font: inherit; cursor: pointer; }
+.neodoc-menu-barra button i { display: block; flex: 0 0 20px; width: 20px; height: 20px; }
+.neodoc-menu-barra .neodoc-menu-sin-resultados { padding: 8px 10px; color: var(--text-secundario); }
+.neodoc-menu-barra button:hover, .neodoc-menu-barra button.activo { background: var(--elemento-fondo-hover); color: var(--text-resaltado); }
+
 /* 5.13 Edicion de contenido personalizado */
 #menuTap .ContenidoTap .info .form_custom .campo-custom {display: flex; flex-direction: column; height: 100%;}
 #menuTap .ContenidoTap .info .form_custom .campo-custom label {margin-bottom: 5px;}
@@ -3088,14 +3431,50 @@ body.dark #menuTap .info .form_tabla .numero label {background: var(--button-opa
 #menuTap .ContenidoTap .info .form_custom .custom-template-save input {flex: 1; min-width: 0; padding: 7px 9px; border: 0; border-radius: 6px; background: var(--fondo); color: var(--text-base);}
 #menuTap .ContenidoTap .info .form_custom .custom-template-save button {flex: 0 0 auto;}
 #menuTap .ContenidoTap .info .form_custom .custom-template-status {min-height: 1.3em; margin: -7px 0 7px; color: var(--text-secundario); font-size: .82em;}
-#menuTap .AddTap .custom-template-options {display: flex; flex-direction: column; gap: 8px; margin: 0 0 0 22px; padding-left: 12px;}
-#menuTap .AddTap .info .contenido {padding-right: 8px;}
+#menuTap .AddTap .custom-template-options {display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 8px; padding-right: 8px;}
+#menuTap .AddTap .info .contenido {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 8px;
+  padding-right: 8px;
+}
+#menuTap .AddTap .custom-template-options[hidden] { display: none; }
 #menuTap .AddTap .custom-template-item {display: grid; grid-template-columns: minmax(0, 1fr) 38px; align-items: stretch; overflow: hidden; border-radius: 8px; background: var(--elemento-fondo);}
 #menuTap .AddTap .custom-template-item:hover {background: var(--elemento-fondo-hover);}
 #menuTap .AddTap .custom-template-item > button {border: 0; background: transparent; color: var(--text-base); cursor: pointer;}
 #menuTap .AddTap .custom-template-item .custom-template-delete:hover {background: color-mix(in srgb, #f44336 18%, transparent);}
-#menuTap .AddTap .custom-template-item .custom-template-delete i {display: block; width: 14px; height: 14px; margin: auto; background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='%23fff' viewBox='0 0 512 512'%3E%3Cpath d='M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32s-14.3-32-32-32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 47.9 45H346.9c25.3 0 46.3-19.7 47.9-45L416 128z'/%3E%3C/svg%3E"); filter: var(--color-icon); opacity: .75;}
+#menuTap .AddTap .custom-template-item .custom-template-delete i {display: block; width: 14px; height: 14px; margin: auto; background: center / contain no-repeat var(--papelera); filter: var(--color-icon); opacity: .75;}
 #menuTap .AddTap .custom-template-item .custom-template-insert {display: flex; width: 100%; min-width: 0; align-items: center; padding: 10px; text-align: left;}
+
+
+/* Campos comunes de los editores; se mantienen los controles especializados. */
+#menuTap :is(.EditarTap, .ContenidoTap, .DisenoTap) .info form:is(.form_editar, .form_iframe, .form_multimedia, .form_custom, .form_titulo, .form_tabla, .form_code) :is(input[type="text"], input[type="url"], input[type="number"], input:not([type]), textarea, select) {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background-color: var(--fondo);
+  color: var(--text-base);
+  font: inherit;
+}
+#menuTap :is(.EditarTap, .ContenidoTap, .DisenoTap) .info form:is(.form_editar, .form_iframe, .form_multimedia, .form_custom, .form_titulo, .form_tabla, .form_code) :is(input[type="text"], input[type="url"], input[type="number"], input:not([type]), textarea, select):focus-visible {
+  outline: 2px solid #1683ff;
+  outline-offset: 1px;
+}
+#menuTap :is(.EditarTap, .ContenidoTap, .DisenoTap) .info form:is(.form_editar, .form_iframe, .form_multimedia, .form_custom, .form_titulo, .form_tabla, .form_code) :is(input, textarea, select)::placeholder { color: var(--text-secundario); opacity: 1; }
+#menuTap :is(.EditarTap, .ContenidoTap, .DisenoTap) .info form:is(.form_editar, .form_iframe, .form_multimedia, .form_custom, .form_titulo, .form_tabla, .form_code) :is(input, textarea, select):disabled { opacity: .6; cursor: default; }
+#menuTap .ContenidoTap .info .form_titulo .opciones-indice-titulo input[type="text"] { padding: 8px 10px; }
+#menuTap .ContenidoTap .info .form_multimedia :is(input[type="text"], textarea),
+#menuTap .ContenidoTap .info .form_iframe input[type="text"] { width: 100%; }
+#menuTap .ContenidoTap .info :is(.form_multimedia, .form_iframe) label { display: inline-block; margin-bottom: 5px; }
+@media (max-width: 560px) {
+  #menuTap :is(.EditarTap, .ContenidoTap, .DisenoTap) .info form:is(.form_editar, .form_iframe, .form_multimedia, .form_custom, .form_titulo, .form_tabla, .form_code) :is(input[type="text"], input[type="url"], input[type="number"], input:not([type]), textarea, select) { font-size: 16px; }
+  #menuTap .ContenidoTap .info .form_titulo .opciones-indice-titulo input[type="text"] { font-size: 16px; }
+}
+
 
 /* 5.14 Configuracion general y estilos personalizados */
 #menuTap .ConfigTap .info {
@@ -3103,6 +3482,40 @@ body.dark #menuTap .info .form_tabla .numero label {background: var(--button-opa
 	flex-direction: column;
 	gap: 12px;
 }
+#menuTap.Configuracion .ConfigTap { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+#menuTap .ConfigTap .barraTitulo { position: relative; top: auto; left: auto; flex: 0 0 54px; height: 54px; padding: 0 18px 0 0; border-bottom: 1px solid var(--elemento-fondo-hover); }
+#menuTap .ConfigTap .config-tabs { display: flex; flex: 0 1 auto; min-width: 0; align-self: stretch; }
+#menuTap .ConfigTap .config-tabs button { flex: 0 1 auto; min-width: 0; height: 100%; padding: 0 clamp(3px, calc((100vw - 190px) / 7), 28px); border: 0; border-radius: 0; background: transparent; color: var(--text-secundario); font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+#menuTap .ConfigTap .config-tabs button,
+#menuTap.edicion-con-pestanas .editor-tabs button,
+#menuTap .ConfigTap .info #config-panel-css .codigo-tabs button { transition: none; }
+#menuTap .ConfigTap .config-tabs button:first-child { border-radius: 20px 14px 0 0; }
+#menuTap .ConfigTap .config-tabs button:hover { background: var(--elemento-fondo-hover); }
+#menuTap .ConfigTap .config-tabs button[aria-selected="true"] { position: relative; height: calc(100% + 1px); padding-bottom: 1px; border-right: 1px solid var(--elemento-fondo-hover); background: var(--elemento-opaco); color: var(--text-resaltado); }
+#menuTap .ConfigTap .config-tabs button[aria-selected="true"]:not(:first-child) { border-left: 1px solid var(--elemento-fondo-hover); border-radius: 14px 14px 0 0; }
+#menuTap .ConfigTap .config-tabs button[aria-selected="true"]:hover { background: var(--elemento-opaco); }
+#menuTap .ConfigTap .config-tabs button:focus-visible { outline: 2px solid #03a9f4; outline-offset: -2px; }
+#menuTap .ConfigTap .barraTitulo i.close { flex: 0 0 25px; align-self: center; margin-left: 14px; }
+#menuTap .ConfigTap > .info { flex: 1 1 auto; min-height: 0; height: auto; padding: 14px 20px 20px; }
+#menuTap .ConfigTap .info .config-tab-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+#menuTap .ConfigTap .info:has(#config-panel-css:not([hidden])) #config-panel-css { flex: 1 1 auto; min-height: 0; }
+#menuTap .ConfigTap .info #config-panel-css { gap: 0; }
+#menuTap .ConfigTap .info #config-panel-css .codigo-tabs { display: flex; align-items: flex-end; gap: 3px; }
+#menuTap .ConfigTap .info #config-panel-css .codigo-tabs button { padding: 8px 14px; border-radius: 8px 8px 0 0; background: var(--elemento-fondo); color: var(--text-secundario); }
+#menuTap .ConfigTap .info #config-panel-css .codigo-tabs button:hover { background: var(--button-opaco-hover); }
+#menuTap .ConfigTap .info #config-panel-css .codigo-tabs button[aria-pressed="true"] { background: var(--button-opaco-active); color: var(--text-resaltado); }
+#menuTap .ConfigTap .info #config-panel-css textarea { flex: 1 1 auto; height: auto; min-height: 0; border-top-left-radius: 0; }
+#menuTap .ConfigTap .info #config-panel-css textarea[hidden] { display: none; }
+#menuTap .ConfigTap .info #config-panel-css textarea::placeholder { color: var(--text-resaltado); opacity: .8; }
+#menuTap .ConfigTap .info .config-tab-panel[hidden], #menuTap .ConfigTap .info .accion[hidden] { display: none; }
+#menuTap .ConfigTap .info .config-icono-pestana { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px; border-radius: 10px; background: var(--elemento-fondo); }
+#menuTap .ConfigTap .info .config-icono-info { display: flex; flex: 1 1 100%; flex-direction: column; gap: 3px; }
+#menuTap .ConfigTap .info .config-icono-info small { color: var(--text-secundario); }
+#menuTap .ConfigTap .info #neodoc-icono-vista { width: 40px; height: 40px; object-fit: contain; border-radius: 6px; background: var(--fondo); }
+#menuTap .ConfigTap .info #neodoc-icono-archivo { position: absolute; width: 1px; height: 1px; opacity: 0; }
+#menuTap .ConfigTap .info .config-icono-seleccionar, #menuTap .ConfigTap .info #neodoc-icono-restablecer { border: 0; border-radius: 6px; padding: 8px 10px; background: var(--button-opaco); color: var(--text-resaltado); font: inherit; cursor: pointer; }
+#menuTap .ConfigTap .info #neodoc-icono-restablecer:disabled { opacity: .5; cursor: default; }
+#menuTap .ConfigTap .info #neodoc-icono-archivo:focus-visible + button, #menuTap .ConfigTap .info .config-icono-pestana:has(#neodoc-icono-archivo:focus-visible) .config-icono-seleccionar, #menuTap .ConfigTap .info #neodoc-icono-restablecer:focus-visible { outline: 2px solid #03a9f4; outline-offset: 2px; }
 #menuTap .ConfigTap .info .custom-style-panel {
 	display: flex;
 	flex-direction: column;
@@ -3111,9 +3524,11 @@ body.dark #menuTap .info .form_tabla .numero label {background: var(--button-opa
 #menuTap .ConfigTap .info .custom-theme-tabs {
 	display: flex;
 	gap: 6px;
+	margin-top: 10px;
 	padding: 5px;
+	border: 1px solid var(--elemento-fondo-hover);
 	border-radius: 10px;
-	background: var(--button-opaco-active);
+	background: var(--elemento-fondo);
 }
 #menuTap .ConfigTap .info .custom-theme-tab {
 	flex: 1;
@@ -3143,9 +3558,9 @@ body.dark #menuTap .info .form_tabla .numero label {background: var(--button-opa
 	gap: 8px;
 }
 #menuTap .ConfigTap .info .custom-color-field {
-	display: flex;
-	flex-wrap: wrap;
-	justify-content: space-between;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 28px;
+	grid-template-rows: minmax(2.4em, auto) 12px;
 	align-items: center;
 	gap: 8px;
 	padding: 6px 8px;
@@ -3155,12 +3570,12 @@ body.dark #menuTap .info .form_tabla .numero label {background: var(--button-opa
 	font-size: .9em;
 }
 #menuTap .ConfigTap .info .custom-color-field span {
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
+	min-width: 0;
+	line-height: 1.2;
+	overflow-wrap: anywhere;
 }
 #menuTap .ConfigTap .info .custom-color-field input[type="color"] {
-	width: 42px;
+	width: 28px;
 	height: 28px;
 	padding: 0;
 	border: 0;
@@ -3169,7 +3584,7 @@ body.dark #menuTap .info .form_tabla .numero label {background: var(--button-opa
 	cursor: pointer;
 }
 #menuTap .ConfigTap .info .custom-color-field input[type="range"] {
-	flex: 0 0 100%;
+	grid-column: 1 / -1;
 	width: 100%;
 	height: 12px;
 	margin: 0;
@@ -3321,6 +3736,32 @@ a.select {
    6. ICONOS Y PICTOGRAMAS
    ============================================================ */
 
+/* Iconos de interfaz reutilizables: SVG locales coloreados con currentColor. */
+.nd-icon { --mascara: none; }
+.nd-icon::before { content: ""; display: inline-block; flex: none; width: 1em; height: 1em; vertical-align: middle; background-color: currentColor; -webkit-mask: var(--mascara) center / contain no-repeat; mask: var(--mascara) center / contain no-repeat; }
+span.nd-icon { display: inline-flex; width: 1em; height: 1em; align-items: center; justify-content: center; }
+span.nd-icon::before { width: 100%; height: 100%; }
+.nd-icon.izquierda::before { transform: rotate(180deg); }
+.nd-icon.arriba::before { transform: rotate(-90deg); }
+.nd-icon.abajo::before { transform: rotate(90deg); }
+.nd-icon-descargar:disabled::before { display: none; }
+.nd-icon-cerrar { --mascara: var(--cerrar); }
+.nd-icon-mas { --mascara: var(--mas); }
+.nd-icon-menos { --mascara: var(--menos); }
+.nd-icon-flecha { --mascara: var(--flecha); }
+.nd-icon-chevron { --mascara: var(--flecha-selector); }
+.nd-icon-descargar { --mascara: var(--descargar); }
+.nd-icon-pantalla { --mascara: var(--pantalla); }
+.nd-icon-info { --mascara: var(--info); }
+.nd-icon-enlace { --mascara: var(--menuEdit-enlace); }
+.nd-icon-enlace::before { transform: rotate(-45deg); }
+:root { --sol: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%20fill=%22black%22%3E%3Ccircle%20cx=%2212%22%20cy=%2212%22%20r=%225%22/%3E%3Cpath%20d=%22M11%201h2v3h-2zM11%2020h2v3h-2zM1%2011h3v2H1zM20%2011h3v2h-3zM3.51%204.93l1.42-1.42%202.12%202.12-1.42%201.42zM16.95%2018.37l1.42-1.42%202.12%202.12-1.42%201.42zM16.95%205.63l2.12-2.12%201.42%201.42-2.12%202.12zM3.51%2019.07l2.12-2.12%201.42%201.42-2.12%202.12z%22/%3E%3C/svg%3E"); }
+.nd-icon-sol { --mascara: var(--sol); }
+:root { --luna: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%20fill=%22black%22%3E%3Cpath%20d=%22M20.94%2014.13A9.2%209.2%200%200%201%209.87%203.06a.75.75%200%200%200-.96-.9A10%2010%200%201%200%2021.84%2015.1a.75.75%200%200%200-.9-.97Z%22/%3E%3C/svg%3E"); }
+.nd-icon-luna { --mascara: var(--luna); }
+.nd-icon-cabecera { --mascara: var(--cabecera); }
+.nd-icon-color { --mascara: var(--color); }
+
 /* 6.1 Base de iconos */
 i {
 	background-position: center;
@@ -3329,234 +3770,269 @@ i {
 	filter: var(--color-icon);
 }
 i.close {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='%23fff' viewBox='0 0 384 512'%3E%3Cpath d='M342.6 150.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192 210.7 86.6 105.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L146.7 256 41.4 361.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192 301.3 297.4 406.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.3 256 342.6 150.6z'/%3E%3C/svg%3E")
+  background-image: var(--close)
 }
 
 /* 6.2 Iconos del menu lateral */
 i.menu {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='%23fff' viewBox='0 0 448 512'%3E%3Cpath d='M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z'/%3E%3C/svg%3E")
+  background-image: var(--menu)
 }
 i.story {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100.09 97.75' fill='%23fff'%3E%3Cpath d='m65.62,61.65l-11.28-11.28v-25.62c0-2.71-2.2-4.9-4.9-4.9s-4.9,2.2-4.9,4.9v27.25c0,.07.04.12.04.19-.05,1.32.39,2.66,1.4,3.67l12.72,12.72c1.91,1.91,5.02,1.91,6.93,0,1.91-1.91,1.91-5.02,0-6.93Z' fill='%23fff'/%3E%3Cpath d='m51.22,0C33.66,0,18.41,9.35,9.81,23.25v-8.88c0-2.71-2.2-4.9-4.9-4.9S0,11.66,0,14.37v19.62c0,2.71,2.19,4.9,4.9,4.9h19.62c2.71,0,4.9-2.2,4.9-4.9s-2.2-4.9-4.9-4.9h-7.93c6.89-12.04,19.76-20.21,34.62-20.21,22.09,0,40,17.91,40,40s-17.91,40-40,40c-19.05,0-34.96-13.33-38.99-31.17h0s-.82-4.42-.82-4.42c-.45-2.43-2.77-4.04-5.18-3.59-2.41.45-4.01,2.78-3.56,5.21l.81,4.37h0s0,.03,0,.04h0s0,0,0,0c4.79,21.97,24.32,38.43,47.73,38.43,26.99,0,48.88-21.88,48.88-48.88S78.21,0,51.22,0Z'/%3E%3C/svg%3E")
+  background-image: var(--story)
 }
 i.edit {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cpath d='M410.3 231l11.3-11.3-33.9-33.9-62.1-62.1L291.7 89.8l-11.3 11.3-22.6 22.6L58.6 322.9c-10.4 10.4-18 23.3-22.2 37.4L1 480.7c-2.5 8.4-.2 17.5 6.1 23.7s15.3 8.5 23.7 6.1l120.3-35.4c14.1-4.2 27-11.8 37.4-22.2L387.7 253.7 410.3 231zM160 399.4l-9.1 22.7c-4 3.1-8.5 5.4-13.3 6.9L59.4 452l23-78.1c1.4-4.9 3.8-9.4 6.9-13.3l22.7-9.1v32c0 8.8 7.2 16 16 16h32zM362.7 18.7L348.3 33.2 325.7 55.8 314.3 67.1l33.9 33.9 62.1 62.1 33.9 33.9 11.3-11.3 22.6-22.6 14.5-14.5c25-25 25-65.5 0-90.5L453.3 18.7c-25-25-65.5-25-90.5 0zm-47.4 168l-144 144c-6.2 6.2-16.4 6.2-22.6 0s-6.2-16.4 0-22.6l144-144c6.2-6.2 16.4-6.2 22.6 0s6.2 16.4 0 22.6z'/%3E%3C/svg%3E")
+  background-image: var(--edit)
 }
 i.view {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 576 512'%3E%3Cpath d='M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM144 256a144 144 0 1 1 288 0 144 144 0 1 1 -288 0zm144-64c0 35.3-28.7 64-64 64c-7.1 0-13.9-1.2-20.3-3.3c-5.5-1.8-11.9 1.6-11.7 7.4c.3 6.9 1.3 13.8 3.2 20.7c13.7 51.2 66.4 81.6 117.6 67.9s81.6-66.4 67.9-117.6c-11.1-41.5-47.8-69.4-88.6-71.1c-5.8-.2-9.2 6.1-7.4 11.7c2.1 6.4 3.3 13.2 3.3 20.3z'/%3E%3C/svg%3E")
+  background-image: var(--view)
 }
 i.download {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cpath d='M288 32c0-17.7-14.3-32-32-32s-32 14.3-32 32V274.7l-73.4-73.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L288 274.7V32zM64 352c-35.3 0-64 28.7-64 64v32c0 35.3 28.7 64 64 64H448c35.3 0 64-28.7 64-64V416c0-35.3-28.7-64-64-64H346.5l-45.3 45.3c-25 25-65.5 25-90.5 0L165.5 352H64zm368 56a24 24 0 1 1 0 48 24 24 0 1 1 0-48z'/%3E%3C/svg%3E")
+  background-image: var(--download)
 }
 i.import {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 384 512'%3E%3Cpath d='M64 0C28.7 0 0 28.7 0 64V448c0 35.3 28.7 64 64 64H320c35.3 0 64-28.7 64-64V160H256c-17.7 0-32-14.3-32-32V0H64zM256 0V128H384L256 0zM216 408c0 13.3-10.7 24-24 24s-24-10.7-24-24V305.9l-31 31c-9.4 9.4-24.6 9.4-33.9 0s-9.4-24.6 0-33.9l72-72c9.4-9.4 24.6-9.4 33.9 0l72 72c9.4 9.4 9.4 24.6 0 33.9s-24.6 9.4-33.9 0l-31-31V408z'/%3E%3C/svg%3E")
+  background-image: var(--import)
 }
 i.export {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 384 512'%3E%3Cpath d='M64 0C28.7 0 0 28.7 0 64V448c0 35.3 28.7 64 64 64H320c35.3 0 64-28.7 64-64V160H256c-17.7 0-32-14.3-32-32V0H64zM256 0V128H384L256 0zM216 232V334.1l31-31c9.4-9.4 24.6-9.4 33.9 0s9.4 24.6 0 33.9l-72 72c-9.4 9.4-24.6 9.4-33.9 0l-72-72c-9.4-9.4-9.4-24.6 0-33.9s24.6-9.4 33.9 0l31 31V232c0-13.3 10.7-24 24-24s24 10.7 24 24z'/%3E%3C/svg%3E")
+  background-image: var(--export)
 }
-i.light {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='%23fff' viewBox='0 0 384 512'%3E%3Cpath d='M297.2 248.9C311.6 228.3 320 203.2 320 176c0-70.7-57.3-128-128-128S64 105.3 64 176c0 27.2 8.4 52.3 22.8 72.9c3.7 5.3 8.1 11.3 12.8 17.7l0 0c12.9 17.7 28.3 38.9 39.8 59.8c10.4 19 15.7 38.8 18.3 57.5H109c-2.2-12-5.9-23.7-11.8-34.5c-9.9-18-22.2-34.9-34.5-51.8l0 0 0 0c-5.2-7.1-10.4-14.2-15.4-21.4C27.6 247.9 16 213.3 16 176C16 78.8 94.8 0 192 0s176 78.8 176 176c0 37.3-11.6 71.9-31.4 100.3c-5 7.2-10.2 14.3-15.4 21.4l0 0 0 0c-12.3 16.8-24.6 33.7-34.5 51.8c-5.9 10.8-9.6 22.5-11.8 34.5H226.4c2.6-18.7 7.9-38.6 18.3-57.5c11.5-20.9 26.9-42.1 39.8-59.8l0 0 0 0 0 0c4.7-6.4 9-12.4 12.7-17.7zM192 128c-26.5 0-48 21.5-48 48c0 8.8-7.2 16-16 16s-16-7.2-16-16c0-44.2 35.8-80 80-80c8.8 0 16 7.2 16 16s-7.2 16-16 16zm0 384c-44.2 0-80-35.8-80-80V416H272v16c0 44.2-35.8 80-80 80z'/%3E%3C/svg%3E")
-}
-body.dark i.light {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='%23fff' viewBox='0 0 384 512'%3E%3Cpath d='M272 384c9.6-31.9 29.5-59.1 49.2-86.2l0 0c5.2-7.1 10.4-14.2 15.4-21.4c19.8-28.5 31.4-63 31.4-100.3C368 78.8 289.2 0 192 0S16 78.8 16 176c0 37.3 11.6 71.9 31.4 100.3c5 7.2 10.2 14.3 15.4 21.4l0 0c19.8 27.1 39.7 54.4 49.2 86.2H272zM192 512c44.2 0 80-35.8 80-80V416H112v16c0 44.2 35.8 80 80 80zM112 176c0 8.8-7.2 16-16 16s-16-7.2-16-16c0-61.9 50.1-112 112-112c8.8 0 16 7.2 16 16s-7.2 16-16 16c-44.2 0-80 35.8-80 80z'/%3E%3C/svg%3E")
-}
+i.light { background-image: var(--luna); }
+body.dark i.light { background-image: var(--sol); }
 
+
+/* SVG del editor: azul base; los filtros existentes aplican los colores del tema. */
+:root {
+  --menuEdit-negrita: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M15.25,11.8h0A3.68,3.68,0,0,0,17,9a3.93,3.93,0,0,0-3.86-4H6.65V19h7a3.74,3.74,0,0,0,3.7-3.78V15.1A3.64,3.64,0,0,0,15.25,11.8ZM8.65,7h4.2a2.09,2.09,0,0,1,2,1.3,2.09,2.09,0,0,1-1.37,2.61,2.23,2.23,0,0,1-.63.09H8.65Zm4.6,10H8.65V13h4.6a2.09,2.09,0,0,1,2,1.3,2.09,2.09,0,0,1-1.37,2.61A2.23,2.23,0,0,1,13.25,17Z'%3E%3C/path%3E%3C/svg%3E");
+  --menuEdit-cursiva: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M11.76,9h2l-2.2,10h-2Zm1.68-4a1,1,0,1,0,1,1,1,1,0,0,0-1-1Z'%3E%3C/path%3E%3C/svg%3E");
+  --menuEdit-tachado: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M3,12.20294H21v1.5H16.63422a3.59782,3.59782,0,0,1,.34942,1.5929,3.252,3.252,0,0,1-1.31427,2.6997A5.55082,5.55082,0,0,1,12.20251,19a6.4421,6.4421,0,0,1-2.62335-.539,4.46335,4.46335,0,0,1-1.89264-1.48816,3.668,3.668,0,0,1-.67016-2.15546V14.704h.28723v-.0011h.34149v.0011H9.02v.11334a2.18275,2.18275,0,0,0,.85413,1.83069,3.69,3.69,0,0,0,2.32836.67926,3.38778,3.38778,0,0,0,2.07666-.5462,1.73346,1.73346,0,0,0,.7013-1.46655,1.69749,1.69749,0,0,0-.647-1.43439,3.00525,3.00525,0,0,0-.27491-.17725H3ZM16.34473,7.05981A4.18163,4.18163,0,0,0,14.6236,5.5462,5.627,5.627,0,0,0,12.11072,5,5.16083,5.16083,0,0,0,8.74719,6.06213,3.36315,3.36315,0,0,0,7.44006,8.76855a3.22923,3.22923,0,0,0,.3216,1.42786h2.59668c-.08338-.05365-.18537-.10577-.25269-.16064a1.60652,1.60652,0,0,1-.65283-1.30036,1.79843,1.79843,0,0,1,.68842-1.5108,3.12971,3.12971,0,0,1,1.96948-.55243,3.04779,3.04779,0,0,1,2.106.6687,2.35066,2.35066,0,0,1,.736,1.83258v.11341h2.00317V9.17346A3.90013,3.90013,0,0,0,16.34473,7.05981Z'%3E%3C/path%3E%3C/svg%3E");
+  --menuEdit-subrayado: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M19,20v2H5V20Zm-3-6.785a4,4,0,0,1-5.74,3.4A3.75,3.75,0,0,1,8,13.085V5.005H6v8.21a6,6,0,0,0,8,5.44,5.851,5.851,0,0,0,4-5.65v-8H16ZM16,5v0h2V5ZM8,5H6v0H8Z'%3E%3C/path%3E%3C/svg%3E");
+  --menuEdit-color-fondo: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M9.91752,12.24082l7.74791-5.39017,1.17942,1.29591-6.094,7.20747L9.91752,12.24082M7.58741,12.652l4.53533,4.98327a.93412.93412,0,0,0,1.39531-.0909L20.96943,8.7314A.90827.90827,0,0,0,20.99075,7.533l-2.513-2.76116a.90827.90827,0,0,0-1.19509-.09132L7.809,11.27135A.93412.93412,0,0,0,7.58741,12.652ZM2.7939,18.52772,8.41126,19.5l1.47913-1.34617-3.02889-3.328Z'%3E%3C/path%3E%3C/svg%3E");
+  --menuEdit-superindice: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M10.4,12,14,15.6,12.6,17,9,13.4,5.4,17,4,15.6,7.6,12,4,8.4,5.4,7,9,10.6,12.6,7,14,8.4Zm8.91234-3.326,1.06812-1.1465c.196-.20141.37093-.40739.5368-.6088a4.85745,4.85745,0,0,0,.432-.617,3.29,3.29,0,0,0,.29255-.6334,2.11079,2.11079,0,0,0,.10662-.66621,2.16127,2.16127,0,0,0-.1531-.82206,1.7154,1.7154,0,0,0-.45022-.6416,2.03,2.03,0,0,0-.72089-.40646,3.17085,3.17085,0,0,0-1.94851.04465,2.14555,2.14555,0,0,0-.76372.49487,2.07379,2.07379,0,0,0-.47483.73548,2.446,2.446,0,0,0-.15585.833l-.00364.237H18.617L18.62338,5.25a1.45865,1.45865,0,0,1,.05377-.37458.89552.89552,0,0,1,.15679-.29437.70083.70083,0,0,1,.25882-.1841,1.00569,1.00569,0,0,1,.7018-.01458.62014.62014,0,0,1,.21509.15679.74752.74752,0,0,1,.13761.24333,1.08893,1.08893,0,0,1,.05469.33538,1.25556,1.25556,0,0,1-.0319.26612,1.34227,1.34227,0,0,1-.124.29893,2.94367,2.94367,0,0,1-.26338.38823,6.41629,6.41629,0,0,1-.42929.50217L17.19709,8.92642V10H22V8.674Z'%3E%3C/path%3E%3C/svg%3E");
+  --menuEdit-subindice: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M10.4,12l3.6,3.6L12.6,17L9,13.4L5.4,17L4,15.6L7.6,12L4,8.4L5.4,7L9,10.6L12.6,7L14,8.4L10.4,12z M18.31234,19.674 l1.06812-1.1465c0.196-0.20141,0.37093-0.40739,0.5368-0.6088c0.15975-0.19418,0.30419-0.40046,0.432-0.617 c0.11969-0.20017,0.21776-0.41249,0.29255-0.6334c0.07103-0.21492,0.10703-0.43986,0.10662-0.66621 c0.00297-0.28137-0.04904-0.56062-0.1531-0.82206c-0.09855-0.24575-0.25264-0.46534-0.45022-0.6416 c-0.20984-0.18355-0.45523-0.32191-0.72089-0.40646c-0.63808-0.19005-1.3198-0.17443-1.94851,0.04465 c-0.28703,0.10845-0.54746,0.2772-0.76372,0.49487c-0.20881,0.20858-0.37069,0.45932-0.47483,0.73548 c-0.10002,0.26648-0.15276,0.54838-0.15585,0.833l-0.00364,0.237H17.617l0.00638-0.22692 c0.00158-0.12667,0.01966-0.25258,0.05377-0.37458c0.03337-0.10708,0.08655-0.20693,0.15679-0.29437 c0.07105-0.08037,0.15959-0.14335,0.25882-0.1841c0.22459-0.08899,0.47371-0.09417,0.7018-0.01458 c0.0822,0.03608,0.15559,0.08957,0.21509,0.15679c0.06076,0.07174,0.10745,0.15429,0.13761,0.24333 c0.03567,0.10824,0.05412,0.22141,0.05469,0.33538c-0.00111,0.08959-0.0118,0.17881-0.0319,0.26612 c-0.02913,0.10428-0.07076,0.20465-0.124,0.29893c-0.07733,0.13621-0.1654,0.26603-0.26338,0.38823 c-0.13438,0.17465-0.27767,0.34226-0.42929,0.50217l-2.15634,2.35315V21H21v-1.326H18.31234z'%3E%3C/path%3E%3C/svg%3E");
+  --menuEdit-alinear-izquierda: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M3,18h6v-2H3V18z M3,11v2h12v-2H3z M3,6v2h18V6H3z'%3E%3C/path%3E%3C/svg%3E");
+  --menuEdit-alinear-centro: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M9,18h6v-2H9V18z M6,11v2h12v-2H6z M3,6v2h18V6H3z'%3E%3C/path%3E%3C/svg%3E");
+  --menuEdit-alinear-derecha: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M15,18h6v-2h-6V18z M9,11v2h12v-2H9z M3,6v2h18V6H3z'%3E%3C/path%3E%3C/svg%3E");
+  --menuEdit-justificar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M3,18h18v-2H3V18z M3,11v2h18v-2H3z M3,6v2h18V6H3z'%3E%3C/path%3E%3C/svg%3E");
+  --menuEdit-lista-vinetas: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-100 -100 700 700' fill='%2303A9F4'%3E%3Cpath d='M64 144a48 48 0 1 0 0-96 48 48 0 1 0 0 96zM192 64c-17.7 0-32 14.3-32 32s14.3 32 32 32H480c17.7 0 32-14.3 32-32s-14.3-32-32-32H192zm0 160c-17.7 0-32 14.3-32 32s14.3 32 32 32H480c17.7 0 32-14.3 32-32s-14.3-32-32-32H192zm0 160c-17.7 0-32 14.3-32 32s14.3 32 32 32H480c17.7 0 32-14.3 32-32s-14.3-32-32-32H192zM64 464a48 48 0 1 0 0-96 48 48 0 1 0 0 96zm48-208a48 48 0 1 0 -96 0 48 48 0 1 0 96 0z'/%3E%3C/svg%3E");
+  --menuEdit-lista-numerada: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-100 -100 700 700' fill='%2303A9F4'%3E%3Cpath d='M24 56c0-13.3 10.7-24 24-24H80c13.3 0 24 10.7 24 24V176h16c13.3 0 24 10.7 24 24s-10.7 24-24 24H40c-13.3 0-24-10.7-24-24s10.7-24 24-24H56V80H48C34.7 80 24 69.3 24 56zM86.7 341.2c-6.5-7.4-18.3-6.9-24 1.2L51.5 357.9c-7.7 10.8-22.7 13.3-33.5 5.6s-13.3-22.7-5.6-33.5l11.1-15.6c23.7-33.2 72.3-35.6 99.2-4.9c21.3 24.4 20.8 60.9-1.1 84.7L86.8 432H120c13.3 0 24 10.7 24 24s-10.7 24-24 24H32c-9.5 0-18.2-5.6-22-14.4s-2.1-18.9 4.3-25.9l72-78c5.3-5.8 5.4-14.6 .3-20.5zM224 64H480c17.7 0 32 14.3 32 32s-14.3 32-32 32H224c-17.7 0-32-14.3-32-32s14.3-32 32-32zm0 160H480c17.7 0 32 14.3 32 32s-14.3 32-32 32H224c-17.7 0-32-14.3-32-32s14.3-32 32-32zm0 160H480c17.7 0 32 14.3 32 32s-14.3 32-32 32H224c-17.7 0-32-14.3-32-32s14.3-32 32-32z'/%3E%3C/svg%3E");
+  --menuEdit-reducir-sangria: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M3,12l3,3V9L3,12z M3,19h18v-2H3V19z M3,7h18V5H3V7z M9,11h12V9H9V11z M9,15h12v-2H9V15z'%3E%3C/path%3E%3C/svg%3E");
+  --menuEdit-aumentar-sangria: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M3,9v6l3-3L3,9z M3,19h18v-2H3V19z M3,7h18V5H3V7z M9,11h12V9H9V11z M9,15h12v-2H9V15z'%3E%3C/path%3E%3C/svg%3E");
+  --menuEdit-enlace: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M11,17H7A5,5,0,0,1,7,7h4V9H7a3,3,0,0,0,0,6h4ZM17,7H13V9h4a3,3,0,0,1,0,6H13v2h4A5,5,0,0,0,17,7Zm-1,4H8v2h8Z'%3E%3C/path%3E%3C/svg%3E");
+  --menuEdit-quitar-formato: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M11.48,10.09l-1.2-1.21L8.8,7.41,6.43,5,5.37,6.1,8.25,9,4.66,19h2l1.43-4h5.14l1.43,4h2l-.89-2.51L18.27,19l1.07-1.06L14.59,13.2ZM8.8,13l.92-2.56L12.27,13Zm.56-7.15L9.66,5h2l1.75,4.9Z'%3E%3C/path%3E%3C/svg%3E");
+}
 
 /* 6.3 Iconos de la barra de edicion */
 .menuEdicion i.bold {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M15.25,11.8h0A3.68,3.68,0,0,0,17,9a3.93,3.93,0,0,0-3.86-4H6.65V19h7a3.74,3.74,0,0,0,3.7-3.78V15.1A3.64,3.64,0,0,0,15.25,11.8ZM8.65,7h4.2a2.09,2.09,0,0,1,2,1.3,2.09,2.09,0,0,1-1.37,2.61,2.23,2.23,0,0,1-.63.09H8.65Zm4.6,10H8.65V13h4.6a2.09,2.09,0,0,1,2,1.3,2.09,2.09,0,0,1-1.37,2.61A2.23,2.23,0,0,1,13.25,17Z'%3E%3C/path%3E%3C/svg%3E")
+  content: var(--menuEdit-negrita)
 }
 .menuEdicion i.italic {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M11.76,9h2l-2.2,10h-2Zm1.68-4a1,1,0,1,0,1,1,1,1,0,0,0-1-1Z'%3E%3C/path%3E%3C/svg%3E")
+  content: var(--menuEdit-cursiva)
 }
 .menuEdicion i.strikeThrough {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M3,12.20294H21v1.5H16.63422a3.59782,3.59782,0,0,1,.34942,1.5929,3.252,3.252,0,0,1-1.31427,2.6997A5.55082,5.55082,0,0,1,12.20251,19a6.4421,6.4421,0,0,1-2.62335-.539,4.46335,4.46335,0,0,1-1.89264-1.48816,3.668,3.668,0,0,1-.67016-2.15546V14.704h.28723v-.0011h.34149v.0011H9.02v.11334a2.18275,2.18275,0,0,0,.85413,1.83069,3.69,3.69,0,0,0,2.32836.67926,3.38778,3.38778,0,0,0,2.07666-.5462,1.73346,1.73346,0,0,0,.7013-1.46655,1.69749,1.69749,0,0,0-.647-1.43439,3.00525,3.00525,0,0,0-.27491-.17725H3ZM16.34473,7.05981A4.18163,4.18163,0,0,0,14.6236,5.5462,5.627,5.627,0,0,0,12.11072,5,5.16083,5.16083,0,0,0,8.74719,6.06213,3.36315,3.36315,0,0,0,7.44006,8.76855a3.22923,3.22923,0,0,0,.3216,1.42786h2.59668c-.08338-.05365-.18537-.10577-.25269-.16064a1.60652,1.60652,0,0,1-.65283-1.30036,1.79843,1.79843,0,0,1,.68842-1.5108,3.12971,3.12971,0,0,1,1.96948-.55243,3.04779,3.04779,0,0,1,2.106.6687,2.35066,2.35066,0,0,1,.736,1.83258v.11341h2.00317V9.17346A3.90013,3.90013,0,0,0,16.34473,7.05981Z'%3E%3C/path%3E%3C/svg%3E")
+  content: var(--menuEdit-tachado)
 }
 .menuEdicion i.underline {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M19,20v2H5V20Zm-3-6.785a4,4,0,0,1-5.74,3.4A3.75,3.75,0,0,1,8,13.085V5.005H6v8.21a6,6,0,0,0,8,5.44,5.851,5.851,0,0,0,4-5.65v-8H16ZM16,5v0h2V5ZM8,5H6v0H8Z'%3E%3C/path%3E%3C/svg%3E")
+  content: var(--menuEdit-subrayado)
 }
 .menuEdicion i.foreColor {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M15.2,13.494s-3.6,3.9-3.6,6.3a3.65,3.65,0,0,0,7.3.1v-.1C18.9,17.394,15.2,13.494,15.2,13.494Zm-1.47-1.357.669-.724L12.1,5h-2l-5,14h2l1.43-4h2.943A24.426,24.426,0,0,1,13.726,12.137ZM11.1,7.8l1.86,5.2H9.244Z'%3E%3C/path%3E%3C/svg%3E");
+  content: var(--menuEdit-color-texto);
 }
 .menuEdicion i.backColor {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M9.91752,12.24082l7.74791-5.39017,1.17942,1.29591-6.094,7.20747L9.91752,12.24082M7.58741,12.652l4.53533,4.98327a.93412.93412,0,0,0,1.39531-.0909L20.96943,8.7314A.90827.90827,0,0,0,20.99075,7.533l-2.513-2.76116a.90827.90827,0,0,0-1.19509-.09132L7.809,11.27135A.93412.93412,0,0,0,7.58741,12.652ZM2.7939,18.52772,8.41126,19.5l1.47913-1.34617-3.02889-3.328Z'%3E%3C/path%3E%3C/svg%3E")
+  content: var(--menuEdit-color-fondo)
 }
 .menuEdicion i.superscript {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M10.4,12,14,15.6,12.6,17,9,13.4,5.4,17,4,15.6,7.6,12,4,8.4,5.4,7,9,10.6,12.6,7,14,8.4Zm8.91234-3.326,1.06812-1.1465c.196-.20141.37093-.40739.5368-.6088a4.85745,4.85745,0,0,0,.432-.617,3.29,3.29,0,0,0,.29255-.6334,2.11079,2.11079,0,0,0,.10662-.66621,2.16127,2.16127,0,0,0-.1531-.82206,1.7154,1.7154,0,0,0-.45022-.6416,2.03,2.03,0,0,0-.72089-.40646,3.17085,3.17085,0,0,0-1.94851.04465,2.14555,2.14555,0,0,0-.76372.49487,2.07379,2.07379,0,0,0-.47483.73548,2.446,2.446,0,0,0-.15585.833l-.00364.237H18.617L18.62338,5.25a1.45865,1.45865,0,0,1,.05377-.37458.89552.89552,0,0,1,.15679-.29437.70083.70083,0,0,1,.25882-.1841,1.00569,1.00569,0,0,1,.7018-.01458.62014.62014,0,0,1,.21509.15679.74752.74752,0,0,1,.13761.24333,1.08893,1.08893,0,0,1,.05469.33538,1.25556,1.25556,0,0,1-.0319.26612,1.34227,1.34227,0,0,1-.124.29893,2.94367,2.94367,0,0,1-.26338.38823,6.41629,6.41629,0,0,1-.42929.50217L17.19709,8.92642V10H22V8.674Z'%3E%3C/path%3E%3C/svg%3E")
+  content: var(--menuEdit-superindice)
 }
 .menuEdicion i.subscript {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M10.4,12l3.6,3.6L12.6,17L9,13.4L5.4,17L4,15.6L7.6,12L4,8.4L5.4,7L9,10.6L12.6,7L14,8.4L10.4,12z M18.31234,19.674 l1.06812-1.1465c0.196-0.20141,0.37093-0.40739,0.5368-0.6088c0.15975-0.19418,0.30419-0.40046,0.432-0.617 c0.11969-0.20017,0.21776-0.41249,0.29255-0.6334c0.07103-0.21492,0.10703-0.43986,0.10662-0.66621 c0.00297-0.28137-0.04904-0.56062-0.1531-0.82206c-0.09855-0.24575-0.25264-0.46534-0.45022-0.6416 c-0.20984-0.18355-0.45523-0.32191-0.72089-0.40646c-0.63808-0.19005-1.3198-0.17443-1.94851,0.04465 c-0.28703,0.10845-0.54746,0.2772-0.76372,0.49487c-0.20881,0.20858-0.37069,0.45932-0.47483,0.73548 c-0.10002,0.26648-0.15276,0.54838-0.15585,0.833l-0.00364,0.237H17.617l0.00638-0.22692 c0.00158-0.12667,0.01966-0.25258,0.05377-0.37458c0.03337-0.10708,0.08655-0.20693,0.15679-0.29437 c0.07105-0.08037,0.15959-0.14335,0.25882-0.1841c0.22459-0.08899,0.47371-0.09417,0.7018-0.01458 c0.0822,0.03608,0.15559,0.08957,0.21509,0.15679c0.06076,0.07174,0.10745,0.15429,0.13761,0.24333 c0.03567,0.10824,0.05412,0.22141,0.05469,0.33538c-0.00111,0.08959-0.0118,0.17881-0.0319,0.26612 c-0.02913,0.10428-0.07076,0.20465-0.124,0.29893c-0.07733,0.13621-0.1654,0.26603-0.26338,0.38823 c-0.13438,0.17465-0.27767,0.34226-0.42929,0.50217l-2.15634,2.35315V21H21v-1.326H18.31234z'%3E%3C/path%3E%3C/svg%3E")
+  content: var(--menuEdit-subindice)
 }
 .menuEdicion i.justifyLeft {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M3,18h6v-2H3V18z M3,11v2h12v-2H3z M3,6v2h18V6H3z'%3E%3C/path%3E%3C/svg%3E")
+  content: var(--menuEdit-alinear-izquierda)
 }
 .menuEdicion i.justifyCenter {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M9,18h6v-2H9V18z M6,11v2h12v-2H6z M3,6v2h18V6H3z'%3E%3C/path%3E%3C/svg%3E")
+  content: var(--menuEdit-alinear-centro)
 }
 .menuEdicion i.justifyRight {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M15,18h6v-2h-6V18z M9,11v2h12v-2H9z M3,6v2h18V6H3z'%3E%3C/path%3E%3C/svg%3E")
+  content: var(--menuEdit-alinear-derecha)
 }
 .menuEdicion i.justifyFull {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M3,18h18v-2H3V18z M3,11v2h18v-2H3z M3,6v2h18V6H3z'%3E%3C/path%3E%3C/svg%3E")
+  content: var(--menuEdit-justificar)
 }
 .menuEdicion i.insertUnorderedList {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-100 -100 700 700' fill='%2303A9F4'%3E%3Cpath d='M64 144a48 48 0 1 0 0-96 48 48 0 1 0 0 96zM192 64c-17.7 0-32 14.3-32 32s14.3 32 32 32H480c17.7 0 32-14.3 32-32s-14.3-32-32-32H192zm0 160c-17.7 0-32 14.3-32 32s14.3 32 32 32H480c17.7 0 32-14.3 32-32s-14.3-32-32-32H192zm0 160c-17.7 0-32 14.3-32 32s14.3 32 32 32H480c17.7 0 32-14.3 32-32s-14.3-32-32-32H192zM64 464a48 48 0 1 0 0-96 48 48 0 1 0 0 96zm48-208a48 48 0 1 0 -96 0 48 48 0 1 0 96 0z'/%3E%3C/svg%3E")
+  content: var(--menuEdit-lista-vinetas)
 }
 .menuEdicion i.insertOrderedList {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-100 -100 700 700' fill='%2303A9F4'%3E%3Cpath d='M24 56c0-13.3 10.7-24 24-24H80c13.3 0 24 10.7 24 24V176h16c13.3 0 24 10.7 24 24s-10.7 24-24 24H40c-13.3 0-24-10.7-24-24s10.7-24 24-24H56V80H48C34.7 80 24 69.3 24 56zM86.7 341.2c-6.5-7.4-18.3-6.9-24 1.2L51.5 357.9c-7.7 10.8-22.7 13.3-33.5 5.6s-13.3-22.7-5.6-33.5l11.1-15.6c23.7-33.2 72.3-35.6 99.2-4.9c21.3 24.4 20.8 60.9-1.1 84.7L86.8 432H120c13.3 0 24 10.7 24 24s-10.7 24-24 24H32c-9.5 0-18.2-5.6-22-14.4s-2.1-18.9 4.3-25.9l72-78c5.3-5.8 5.4-14.6 .3-20.5zM224 64H480c17.7 0 32 14.3 32 32s-14.3 32-32 32H224c-17.7 0-32-14.3-32-32s14.3-32 32-32zm0 160H480c17.7 0 32 14.3 32 32s-14.3 32-32 32H224c-17.7 0-32-14.3-32-32s14.3-32 32-32zm0 160H480c17.7 0 32 14.3 32 32s-14.3 32-32 32H224c-17.7 0-32-14.3-32-32s14.3-32 32-32z'/%3E%3C/svg%3E")
+  content: var(--menuEdit-lista-numerada)
 }
 .menuEdicion i.outdent {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M3,12l3,3V9L3,12z M3,19h18v-2H3V19z M3,7h18V5H3V7z M9,11h12V9H9V11z M9,15h12v-2H9V15z'%3E%3C/path%3E%3C/svg%3E")
+  content: var(--menuEdit-reducir-sangria)
 }
 .menuEdicion i.indent {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M3,9v6l3-3L3,9z M3,19h18v-2H3V19z M3,7h18V5H3V7z M9,11h12V9H9V11z M9,15h12v-2H9V15z'%3E%3C/path%3E%3C/svg%3E")
+  content: var(--menuEdit-aumentar-sangria)
 }
 .menuEdicion i.insertarEnlace {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M11,17H7A5,5,0,0,1,7,7h4V9H7a3,3,0,0,0,0,6h4ZM17,7H13V9h4a3,3,0,0,1,0,6H13v2h4A5,5,0,0,0,17,7Zm-1,4H8v2h8Z'%3E%3C/path%3E%3C/svg%3E")
+  content: var(--menuEdit-enlace)
 }
 .menuEdicion i.removeFormat {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2303A9F4'%3E%3Cpath d='M11.48,10.09l-1.2-1.21L8.8,7.41,6.43,5,5.37,6.1,8.25,9,4.66,19h2l1.43-4h5.14l1.43,4h2l-.89-2.51L18.27,19l1.07-1.06L14.59,13.2ZM8.8,13l.92-2.56L12.27,13Zm.56-7.15L9.66,5h2l1.75,4.9Z'%3E%3C/path%3E%3C/svg%3E")
+  content: var(--menuEdit-quitar-formato)
 }
 #btnQuitarEnlace i {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512' fill='%23ff0000'%3E%3Cpath d='M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32s-14.3-32-32-32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 47.9 45H346.9c25.3 0 46.3-19.7 47.9-45L416 128z'/%3E%3C/svg%3E")
+  content: var(--papelera);
+  filter: brightness(0) saturate(100%) invert(19%) sepia(100%) saturate(7496%) hue-rotate(359deg) brightness(102%) contrast(116%);
 }
 #btnAddEnlace i {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 513.76 407.7' fill='%2303A9F4'%3E%3Cpath d='M485.47,25.86l-14.14-14.14c-15.62-15.62-40.95-15.62-56.57,0l-254.56,254.56-77.78-77.78c-15.62-15.62-40.95-15.62-56.57,0l-14.14,14.14c-15.62,15.62-15.62,40.95,0,56.57l106.02,106.02s.03.03.05.05l14.14,14.14c7.81,7.81,18.05,11.72,28.29,11.72,10.24,0,20.47-3.9,28.29-11.72l14.14-14.14s.03-.03.05-.05L485.47,82.43c15.62-15.62,15.62-40.95,0-56.57Z'/%3E%3C/svg%3E")
+  content: var(--edit-crear-enlace)
 }
 
 /* 6.4 Iconos del editor de formulas */
-.content.ecuacion .contenido i{
+.neodoc-formula-opciones i{
 	width:50px;
 	aspect-ratio: 1 / 1;
 	filter: none;
 }
-.content.ecuacion .contenido i.fraccion {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 69'%3E%3Crect fill='none' stroke='%2303A9F4' x='10.5' y='10.57' width='20' height='20'/%3E%3Crect fill='none' stroke='%2303A9F4' x='10.5' y='38.75' width='20' height='20'/%3E%3Cline fill='none' stroke='%23595959' stroke-width='2px' x1='5.5' y1='34.5' x2='35.5' y2='34.5'/%3E%3C/svg%3E")
+.neodoc-formula-opciones i.fraccion {
+  content: var(--ecu-fraccion)
 }
-body.dark .content.ecuacion i.fraccion {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 69'%3E%3Crect fill='none' stroke='%2303A9F4' x='10.5' y='10.57' width='20' height='20'/%3E%3Crect fill='none' stroke='%2303A9F4' x='10.5' y='38.75' width='20' height='20'/%3E%3Cline fill='none' stroke='%23fff' stroke-width='2px' x1='5.5' y1='34.5' x2='35.5' y2='34.5'/%3E%3C/svg%3E")
+body.dark .neodoc-formula-opciones i.fraccion {
+  content: var(--ecu-fraccion-2)
 }
-.content.ecuacion .contenido i.radical {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 69'%3E%3Crect fill='none' stroke='%2303A9F4' x='20.5' y='26.15' width='20' height='20'/%3E%3Crect fill='none' stroke='%2303A9F4' x='.5' y='26.15' width='10' height='10'/%3E%3Cpolyline fill='none' stroke='%23595959' stroke-width='2px' points='10.5 37.94 14.41 46.15 14.41 46.15 17.76 22.85 40.5 22.85'/%3E%3C/svg%3E")
+.neodoc-formula-opciones i.radical {
+  content: var(--ecu-radical)
 }
-body.dark .content.ecuacion i.radical {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 69'%3E%3Crect fill='none' stroke='%2303A9F4' x='20.5' y='26.15' width='20' height='20'/%3E%3Crect fill='none' stroke='%2303A9F4' x='.5' y='26.15' width='10' height='10'/%3E%3Cpolyline fill='none' stroke='%23fff' stroke-width='2px' points='10.5 37.94 14.41 46.15 14.41 46.15 17.76 22.85 40.5 22.85'/%3E%3C/svg%3E")
+body.dark .neodoc-formula-opciones i.radical {
+  content: var(--ecu-radical-2)
 }
-.content.ecuacion i.indices {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 69'%3E%3Crect fill='none' stroke='%2303A9F4'  x='3.5' y='24.5' width='20' height='20'/%3E%3Crect fill='none' stroke='%2303A9F4' x='27.5' y='22.5' width='10' height='10'/%3E%3Crect fill='none' stroke='%2303A9F4' x='27.5' y='36.5' width='10' height='10'/%3E%3C/svg%3E")
+.neodoc-formula-opciones i.indices {
+  content: var(--ecu-indices)
 }
-.content.ecuacion i.barra {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 69'%3E%3Crect fill='none' stroke='%2303A9F4' x='10.5' y='26.5' width='20' height='20'/%3E%3Cline fill='none' stroke='%23595959' stroke-width='2px' x1='9.94' y1='22.5' x2='31.06' y2='22.5'/%3E%3C/svg%3E")
+.neodoc-formula-opciones i.barra {
+  content: var(--ecu-barra)
 }
-body.dark .content.ecuacion i.barra {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 69'%3E%3Crect fill='none' stroke='%2303A9F4' x='10.5' y='26.5' width='20' height='20'/%3E%3Cline fill='none' stroke='%23fff' stroke-width='2px' x1='9.94' y1='22.5' x2='31.06' y2='22.5'/%3E%3C/svg%3E")
+body.dark .neodoc-formula-opciones i.barra {
+  content: var(--ecu-barra-2)
 }
-.content.ecuacion i.acento {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 69'%3E%3Crect fill='none' stroke='%2303A9F4' x='10.5' y='29' width='20' height='20'/%3E%3Cpolyline fill='none' stroke-width='2px' stroke='%23595959' points='10.5 26 20.5 20 30.5 26'/%3E%3C/svg%3E")
+.neodoc-formula-opciones i.acento {
+  content: var(--ecu-acento)
 }
-body.dark .content.ecuacion i.acento {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 69'%3E%3Crect fill='none' stroke='%2303A9F4' x='10.5' y='29' width='20' height='20'/%3E%3Cpolyline fill='none' stroke-width='2px' stroke='%23fff' points='10.5 26 20.5 20 30.5 26'/%3E%3C/svg%3E")
+body.dark .neodoc-formula-opciones i.acento {
+  content: var(--ecu-acento-2)
 }
-.content.ecuacion i.pisos2 {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 69'%3E%3Crect fill='none' stroke='%2303A9F4' x='10.5' y='36.5' width='20' height='20'/%3E%3Crect fill='none' stroke='%2303A9F4' x='10.5' y='12.5' width='20' height='20'/%3E%3C/svg%3E")
+.neodoc-formula-opciones i.pisos2 {
+  content: var(--ecu-pisos2)
 }
-.content.ecuacion i.pisos3 {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 69'%3E%3Cpath stroke='%2303A9F4' fill='none' d='M30.5,68.5H10.5v-20h20v20Z'/%3E%3Cpath stroke='%2303A9F4' fill='none' d='M30.5,44.5H10.5v-20h20v20Z'/%3E%3Cpath stroke='%2303A9F4' fill='none' d='M30.5,20.5H10.5V.5h20v20Z'/%3E%3C/svg%3E")
+.neodoc-formula-opciones i.pisos3 {
+  content: var(--ecu-pisos3)
 }
+
 
 /* 6.5 Iconos de controles de contenido */
 #conten i.add {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='%23fff' viewBox='0 0 512 512'%3E%3Cpath d='M256 80c0-17.7-14.3-32-32-32s-32 14.3-32 32V224H48c-17.7 0-32 14.3-32 32s14.3 32 32 32H192V432c0 17.7 14.3 32 32 32s32-14.3 32-32V288H400c17.7 0 32-14.3 32-32s-14.3-32-32-32H256V80z'/%3E%3C/svg%3E");
+  background-image: var(--conten-add);
 }
 #conten i.drag {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='%23fff' viewBox='0 0 320 512'%3E%3Cpath d='M40 352l48 0c22.1 0 40 17.9 40 40l0 48c0 22.1-17.9 40-40 40l-48 0c-22.1 0-40-17.9-40-40l0-48c0-22.1 17.9-40 40-40zm192 0l48 0c22.1 0 40 17.9 40 40l0 48c0 22.1-17.9 40-40 40l-48 0c-22.1 0-40-17.9-40-40l0-48c0-22.1 17.9-40 40-40zM40 320c-22.1 0-40-17.9-40-40l0-48c0-22.1 17.9-40 40-40l48 0c22.1 0 40 17.9 40 40l0 48c0 22.1-17.9 40-40 40l-48 0zM232 192l48 0c22.1 0 40 17.9 40 40l0 48c0 22.1-17.9 40-40 40l-48 0c-22.1 0-40-17.9-40-40l0-48c0-22.1 17.9-40 40-40zM40 160c-22.1 0-40-17.9-40-40L0 72C0 49.9 17.9 32 40 32l48 0c22.1 0 40 17.9 40 40l0 48c0 22.1-17.9 40-40 40l-48 0zM232 32l48 0c22.1 0 40 17.9 40 40l0 48c0 22.1-17.9 40-40 40l-48 0c-22.1 0-40-17.9-40-40l0-48c0-22.1 17.9-40 40-40z'/%3E%3C/svg%3E");
+  background-image: var(--conten-drag);
 }
 #conten i.configuracion, i.config {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='%23fff' viewBox='0 0 512 512'%3E%3Cpath d='M495.9 166.6c3.2 8.7 .5 18.4-6.4 24.6l-43.3 39.4c1.1 8.3 1.7 16.8 1.7 25.4s-.6 17.1-1.7 25.4l43.3 39.4c6.9 6.2 9.6 15.9 6.4 24.6c-4.4 11.9-9.7 23.3-15.8 34.3l-4.7 8.1c-6.6 11-14 21.4-22.1 31.2c-5.9 7.2-15.7 9.6-24.5 6.8l-55.7-17.7c-13.4 10.3-28.2 18.9-44 25.4l-12.5 57.1c-2 9.1-9 16.3-18.2 17.8c-13.8 2.3-28 3.5-42.5 3.5s-28.7-1.2-42.5-3.5c-9.2-1.5-16.2-8.7-18.2-17.8l-12.5-57.1c-15.8-6.5-30.6-15.1-44-25.4L83.1 425.9c-8.8 2.8-18.6 .3-24.5-6.8c-8.1-9.8-15.5-20.2-22.1-31.2l-4.7-8.1c-6.1-11-11.4-22.4-15.8-34.3c-3.2-8.7-.5-18.4 6.4-24.6l43.3-39.4C64.6 273.1 64 264.6 64 256s.6-17.1 1.7-25.4L22.4 191.2c-6.9-6.2-9.6-15.9-6.4-24.6c4.4-11.9 9.7-23.3 15.8-34.3l4.7-8.1c6.6-11 14-21.4 22.1-31.2c5.9-7.2 15.7-9.6 24.5-6.8l55.7 17.7c13.4-10.3 28.2-18.9 44-25.4l12.5-57.1c2-9.1 9-16.3 18.2-17.8C227.3 1.2 241.5 0 256 0s28.7 1.2 42.5 3.5c9.2 1.5 16.2 8.7 18.2 17.8l12.5 57.1c15.8 6.5 30.6 15.1 44 25.4l55.7-17.7c8.8-2.8 18.6-.3 24.5 6.8c8.1 9.8 15.5 20.2 22.1 31.2l4.7 8.1c6.1 11 11.4 22.4 15.8 34.3zM256 336a80 80 0 1 0 0-160 80 80 0 1 0 0 160z'/%3E%3C/svg%3E");
+  background-image: var(--configuracion);
 }
 #conten i.edit {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='%23fff' viewBox='0 0 512 512'%3E%3Cpath d='M471.6 21.7c-21.9-21.9-57.3-21.9-79.2 0L362.3 51.7l97.9 97.9 30.1-30.1c21.9-21.9 21.9-57.3 0-79.2L471.6 21.7zm-299.2 220c-6.1 6.1-10.8 13.6-13.5 21.9l-29.6 88.8c-2.9 8.6-.6 18.1 5.8 24.6s15.9 8.7 24.6 5.8l88.8-29.6c8.2-2.7 15.7-7.4 21.9-13.5L437.7 172.3 339.7 74.3 172.4 241.7zM96 64C43 64 0 107 0 160V416c0 53 43 96 96 96H352c53 0 96-43 96-96V320c0-17.7-14.3-32-32-32s-32 14.3-32 32v96c0 17.7-14.3 32-32 32H96c-17.7 0-32-14.3-32-32V160c0-17.7 14.3-32 32-32h96c17.7 0 32-14.3 32-32s-14.3-32-32-32H96z'/%3E%3C/svg%3E")
+  background-image: var(--conten-edit)
 }
 #conten i.conte {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='%23fff' viewBox='0 0 512 512'%3E%3Cpath d='M0 64C0 28.7 28.7 0 64 0H352c35.3 0 64 28.7 64 64v64c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64V64zM160 352c0-17.7 14.3-32 32-32V304c0-44.2 35.8-80 80-80H416c17.7 0 32-14.3 32-32V160 69.5c37.3 13.2 64 48.7 64 90.5v32c0 53-43 96-96 96H272c-8.8 0-16 7.2-16 16v16c17.7 0 32 14.3 32 32V480c0 17.7-14.3 32-32 32H192c-17.7 0-32-14.3-32-32V352z'/%3E%3C/svg%3E")
+  background-image: var(--conten-conte)
 }
 #conten i.dup {
-	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 729.1 729.1'%3E%3Cpath d='M32.5,566.6V97.5c0-35.9,29.1-65,65-65h469.1' fill='none' stroke='%23fff' stroke-width='65' stroke-linecap='round'/%3E%3Crect x='162.5' y='162.5' width='534.1' height='534.1' rx='65' ry='65' fill='none' stroke='%23fff' stroke-width='65'/%3E%3C/svg%3E")
+	background-image: var(--duplicar)
 }
 #conten i.del {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='%23fff' viewBox='0 0 512 512'%3E%3Cpath d='M135.2 17.7L128 32H32C14.3 32 0 46.3 0 64S14.3 96 32 96H416c17.7 0 32-14.3 32-32s-14.3-32-32-32H320l-7.2-14.3C307.4 6.8 296.3 0 284.2 0H163.8c-12.1 0-23.2 6.8-28.6 17.7zM416 128H32L53.2 467c1.6 25.3 22.6 45 47.9 45H346.9c25.3 0 46.3-19.7 47.9-45L416 128z'/%3E%3C/svg%3E")
+  background-image: var(--papelera)
 }
-#menuTap i.arrow, #conten i.arrow {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='%23fff' viewBox='0 0 100 100'%3E%3Cpolygon points='5.9,88.2 50,11.8 94.1,88.2 '%3E%3C/polygon%3E%3C/svg%3E")
+:is(#menuTap, .neodoc-menu-barra) i.arrow, #conten i.arrow, #conten .titulo-desplegable-boton::before {
+  background-image: var(--flecha-desplegable)
 }
 
 /* 6.6 Iconos de contenido multimedia */
 #conten .seccion .content.imagen .contenido .preview .icon {
-	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='white' viewBox='0 0 384 512'%3E%3Cpath d='M64 0C28.7 0 0 28.7 0 64V448c0 35.3 28.7 64 64 64H320c35.3 0 64-28.7 64-64V160H256c-17.7 0-32-14.3-32-32V0H64zM256 0V128H384L256 0zM64 256a32 32 0 1 1 64 0 32 32 0 1 1 -64 0zm152 32c5.3 0 10.2 2.6 13.2 6.9l88 128c3.4 4.9 3.7 11.3 1 16.5s-8.2 8.6-14.2 8.6H216 176 128 80c-5.8 0-11.1-3.1-13.9-8.1s-2.8-11.2 .2-16.1l48-80c2.9-4.8 8.1-7.8 13.7-7.8s10.8 2.9 13.7 7.8l12.8 21.4 48.3-70.2c3-4.3 7.9-6.9 13.2-6.9z'/%3E%3C/svg%3E");
+	background-image: var(--imagen);
 }
 #conten .seccion .content.audio .contenido .preview .icon {
-	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='white' viewBox='0 0 384 512'%3E%3Cpath d='M64 0C28.7 0 0 28.7 0 64V448c0 35.3 28.7 64 64 64H320c35.3 0 64-28.7 64-64V160H256c-17.7 0-32-14.3-32-32V0H64zM256 0V128H384L256 0zm2 226.3c37.1 22.4 62 63.1 62 109.7s-24.9 87.3-62 109.7c-7.6 4.6-17.4 2.1-22-5.4s-2.1-17.4 5.4-22C269.4 401.5 288 370.9 288 336s-18.6-65.5-46.5-82.3c-7.6-4.6-10-14.4-5.4-22s14.4-10 22-5.4zm-91.9 30.9c6 2.5 9.9 8.3 9.9 14.8V400c0 6.5-3.9 12.3-9.9 14.8s-12.9 1.1-17.4-3.5L113.4 376H80c-8.8 0-16-7.2-16-16V312c0-8.8 7.2-16 16-16h33.4l35.3-35.3c4.6-4.6 11.5-5.9 17.4-3.5zm51 34.9c6.6-5.9 16.7-5.3 22.6 1.3C249.8 304.6 256 319.6 256 336s-6.2 31.4-16.3 42.7c-5.9 6.6-16 7.1-22.6 1.3s-7.1-16-1.3-22.6c5.1-5.7 8.1-13.1 8.1-21.3s-3.1-15.7-8.1-21.3c-5.9-6.6-5.3-16.7 1.3-22.6z'/%3E%3C/svg%3E");
+	background-image: var(--preview-icon);
 }
 #conten .seccion .content:is(.video, .multimedia) .contenido .preview .icon {
-	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='white' viewBox='0 0 384 512'%3E%3Cpath d='M64 0C28.7 0 0 28.7 0 64V448c0 35.3 28.7 64 64 64H320c35.3 0 64-28.7 64-64V160H256c-17.7 0-32-14.3-32-32V0H64zM256 0V128H384L256 0zM64 288c0-17.7 14.3-32 32-32h96c17.7 0 32 14.3 32 32v96c0 17.7-14.3 32-32 32H96c-17.7 0-32-14.3-32-32V288zM300.9 397.9L256 368V304l44.9-29.9c2-1.3 4.4-2.1 6.8-2.1c6.8 0 12.3 5.5 12.3 12.3V387.7c0 6.8-5.5 12.3-12.3 12.3c-2.4 0-4.8-.7-6.8-2.1z'/%3E%3C/svg%3E");
+	background-image: var(--video);
 }
 #conten .seccion .content.iframe .contenido .preview .icon {
 	height: 50px;
-	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='white' viewBox='0 0 512 512'%3E%3Cpath d='M64 32C28.7 32 0 60.7 0 96V416c0 35.3 28.7 64 64 64H448c35.3 0 64-28.7 64-64V96c0-35.3-28.7-64-64-64H64zM96 96H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H96c-17.7 0-32-14.3-32-32s14.3-32 32-32z'/%3E%3C/svg%3E");
+	background-image: var(--iframe);
 }
 
 /* 6.7 Iconos de distribuciones */
-#menuTap .info i.col11 {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 125.12 125.5'%3E%3Cpath d='m49.06,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7H10.06c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h39m0-3H10.06C4.54.25.06,4.73.06,10.25v105c0,5.52,4.48,10,10,10h39c5.52,0,10-4.48,10-10V10.25c0-5.52-4.48-10-10-10h0Z' fill='%237f7f7f'/%3E%3Crect x='.06' y='.25' width='59' height='125' rx='10' ry='10' fill='%237f7f7f' opacity='.25'/%3E%3Cpath d='m115.06,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-40c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h40m0-3h-40c-5.52,0-10,4.48-10,10v105c0,5.52,4.48,10,10,10h40c5.52,0,10-4.48,10-10V10.25c0-5.52-4.48-10-10-10h0Z' fill='%237f7f7f'/%3E%3Crect x='65.06' y='.25' width='60' height='125' rx='10' ry='10' fill='%237f7f7f' opacity='.25'/%3E%3C/svg%3E");
+:is(#menuTap .info, .neodoc-menu-barra) i.col11 {
+  content: var(--seccion-col11);
 }
-#menuTap .info i.col21 {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 125.12 125.5'%3E%3Cpath d='m115.06,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-17.5c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h17.5m0-3h-17.5c-5.52,0-10,4.48-10,10v105c0,5.52,4.48,10,10,10h17.5c5.52,0,10-4.48,10-10V10.25c0-5.52-4.48-10-10-10h0Z' fill='%237f7f7f'/%3E%3Crect x='87.56' y='.25' width='37.5' height='125' rx='10' ry='10' fill='%237f7f7f' opacity='.25'/%3E%3Cpath d='m71.56,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7H10.06c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h61.5m0-3H10.06C4.54.25.06,4.73.06,10.25v105c0,5.52,4.48,10,10,10h61.5c5.52,0,10-4.48,10-10V10.25c0-5.52-4.48-10-10-10h0Z' fill='%237f7f7f'/%3E%3Crect x='.06' y='.25' width='81.5' height='125' rx='10' ry='10' fill='%237f7f7f' opacity='.25'/%3E%3C/svg%3E");
+:is(#menuTap .info, .neodoc-menu-barra) i.col21 {
+  content: var(--seccion-col21);
 }
-#menuTap .info i.col12 {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 125.12 125.5'%3E%3Cpath d='m27.56,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7H10.06c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h17.5m0-3H10.06C4.54.25.06,4.73.06,10.25v105c0,5.52,4.48,10,10,10h17.5c5.52,0,10-4.48,10-10V10.25c0-5.52-4.48-10-10-10h0Z' fill='%237f7f7f'/%3E%3Crect x='.06' y='.25' width='37.5' height='125' rx='10' ry='10' fill='%237f7f7f' opacity='.25'/%3E%3Cpath d='m115.06,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-61.5c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h61.5m0-3h-61.5c-5.52,0-10,4.48-10,10v105c0,5.52,4.48,10,10,10h61.5c5.52,0,10-4.48,10-10V10.25c0-5.52-4.48-10-10-10h0Z' fill='%237f7f7f'/%3E%3Crect x='43.56' y='.25' width='81.5' height='125' rx='10' ry='10' fill='%237f7f7f' opacity='.25'/%3E%3C/svg%3E");
+:is(#menuTap .info, .neodoc-menu-barra) i.col12 {
+  content: var(--seccion-col12);
 }
-#menuTap .info i.col111 {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 125.12 125.5'%3E%3Cpath d='m27.69,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7H10.44c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h17.25m0-3H10.44C4.91.25.44,4.73.44,10.25v105c0,5.52,4.48,10,10,10h17.25c5.52,0,10-4.48,10-10V10.25c0-5.52-4.48-10-10-10h0Z' fill='%237f7f7f'/%3E%3Crect x='.44' y='.25' width='37.25' height='125' rx='10' ry='10' fill='%237f7f7f' opacity='.25'/%3E%3Cpath d='m71.19,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-17.25c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h17.25m0-3h-17.25c-5.52,0-10,4.48-10,10v105c0,5.52,4.48,10,10,10h17.25c5.52,0,10-4.48,10-10V10.25c0-5.52-4.48-10-10-10h0Z' fill='%237f7f7f'/%3E%3Crect x='43.94' y='.25' width='37.25' height='125' rx='10' ry='10' fill='%237f7f7f' opacity='.25'/%3E%3Cpath d='m114.69,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-17.25c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h17.25m0-3h-17.25c-5.52,0-10,4.48-10,10v105c0,5.52,4.48,10,10,10h17.25c5.52,0,10-4.48,10-10V10.25c0-5.52-4.48-10-10-10h0Z' fill='%237f7f7f'/%3E%3Crect x='87.44' y='.25' width='37.25' height='125' rx='10' ry='10' fill='%237f7f7f' opacity='.25'/%3E%3C/svg%3E");
+:is(#menuTap .info, .neodoc-menu-barra) i.col111 {
+  content: var(--seccion-col111);
 }
-#menuTap .info i.col112 {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 125.12 125.5'%3E%3Cpath d='m50,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-7c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h7m0-3h-7c-5.52,0-10,4.48-10,10v105c0,5.52,4.48,10,10,10h7c5.52,0,10-4.48,10-10V10.25c0-5.52-4.48-10-10-10h0Z' fill='%237f7f7f'/%3E%3Crect x='33' y='.25' width='27' height='125' rx='10' ry='10' fill='%237f7f7f' opacity='.25'/%3E%3Cpath d='m17,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-7c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h7m0-3h-7C4.48.25,0,4.73,0,10.25v105c0,5.52,4.48,10,10,10h7c5.52,0,10-4.48,10-10V10.25C27,4.73,22.52.25,17,.25h0Z' fill='%237f7f7f'/%3E%3Crect y='.25' width='27' height='125' rx='10' ry='10' fill='%237f7f7f' opacity='.25'/%3E%3Cpath d='m115.12,3.25c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-39.12c-3.86,0-7-3.14-7-7V10.25c0-3.86,3.14-7,7-7h39.12m0-3h-39.12c-5.52,0-10,4.48-10,10v105c0,5.52,4.48,10,10,10h39.12c5.52,0,10-4.48,10-10V10.25c0-5.52-4.48-10-10-10h0Z' fill='%237f7f7f'/%3E%3Crect x='66' y='.25' width='59.12' height='125' rx='10' ry='10' fill='%237f7f7f' opacity='.25'/%3E%3C/svg%3E");
+:is(#menuTap .info, .neodoc-menu-barra) i.col112 {
+  content: var(--seccion-col112);
 }
-#menuTap .info i.col121 {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 125.12 125.5'%3E%3Cpath d='m17,3c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-7c-3.86,0-7-3.14-7-7V10c0-3.86,3.14-7,7-7h7m0-3h-7C4.48,0,0,4.48,0,10v105c0,5.52,4.48,10,10,10h7c5.52,0,10-4.48,10-10V10c0-5.52-4.48-10-10-10h0Z' fill='%237f7f7f'/%3E%3Crect width='27' height='125' rx='10' ry='10' fill='%237f7f7f' opacity='.25'/%3E%3Cpath d='m115.12,3c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-7c-3.86,0-7-3.14-7-7V10c0-3.86,3.14-7,7-7h7m0-3h-7c-5.52,0-10,4.48-10,10v105c0,5.52,4.48,10,10,10h7c5.52,0,10-4.48,10-10V10c0-5.52-4.48-10-10-10h0Z' fill='%237f7f7f'/%3E%3Crect x='98.12' width='27' height='125' rx='10' ry='10' fill='%237f7f7f' opacity='.25'/%3E%3Cpath d='m82.12,3.5c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-39.12c-3.86,0-7-3.14-7-7V10.5c0-3.86,3.14-7,7-7h39.12m0-3h-39.12c-5.52,0-10,4.48-10,10v105c0,5.52,4.48,10,10,10h39.12c5.52,0,10-4.48,10-10V10.5c0-5.52-4.48-10-10-10h0Z' fill='%237f7f7f'/%3E%3Crect x='33' y='.5' width='59.12' height='125' rx='10' ry='10' fill='%237f7f7f' opacity='.25'/%3E%3C/svg%3E");
+:is(#menuTap .info, .neodoc-menu-barra) i.col121 {
+  content: var(--seccion-col121);
 }
-#menuTap .info i.col211 {
-  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 125.12 125'%3E%3Cpath d='m82.12,3c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-7c-3.86,0-7-3.14-7-7V10c0-3.86,3.14-7,7-7h7m0-3h-7c-5.52,0-10,4.48-10,10v105c0,5.52,4.48,10,10,10h7c5.52,0,10-4.48,10-10V10c0-5.52-4.48-10-10-10h0Z' fill='%237f7f7f'/%3E%3Crect x='65.12' y='0' width='27' height='125' rx='10' ry='10' fill='%237f7f7f' opacity='.25'/%3E%3Cpath d='m115.12,3c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7h-7c-3.86,0-7-3.14-7-7V10c0-3.86,3.14-7,7-7h7m0-3h-7c-5.52,0-10,4.48-10,10v105c0,5.52,4.48,10,10,10h7c5.52,0,10-4.48,10-10V10c0-5.52-4.48-10-10-10h0Z' fill='%237f7f7f'/%3E%3Crect x='98.12' y='0' width='27' height='125' rx='10' ry='10' fill='%237f7f7f' opacity='.25'/%3E%3Cpath d='m49.12,3c3.86,0,7,3.14,7,7v105c0,3.86-3.14,7-7,7H10c-3.86,0-7-3.14-7-7V10c0-3.86,3.14-7,7-7h39.12m0-3H10C4.48,0,0,4.48,0,10v105c0,5.52,4.48,10,10,10h39.12c5.52,0,10-4.48,10-10V10c0-5.52-4.48-10-10-10h0Z' fill='%237f7f7f'/%3E%3Crect width='59.12' height='125' rx='10' ry='10' fill='%237f7f7f' opacity='.25'/%3E%3C/svg%3E");
+:is(#menuTap .info, .neodoc-menu-barra) i.col211 {
+  content: var(--seccion-col211);
 }
 
 /* 6.8 Iconos de tipos de contenido */
-#menuTap .info i.titulo {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='white' viewBox='0 0 448 512'%3E%3Cpath d='M0 64C0 46.3 14.3 32 32 32H80h48c17.7 0 32 14.3 32 32s-14.3 32-32 32H112V208H336V96H320c-17.7 0-32-14.3-32-32s14.3-32 32-32h48 48c17.7 0 32 14.3 32 32s-14.3 32-32 32H400V240 416h16c17.7 0 32 14.3 32 32s-14.3 32-32 32H368 320c-17.7 0-32-14.3-32-32s14.3-32 32-32h16V272H112V416h16c17.7 0 32 14.3 32 32s-14.3 32-32 32H80 32c-17.7 0-32-14.3-32-32s14.3-32 32-32H48V240 96H32C14.3 96 0 81.7 0 64z'/%3E%3C/svg%3E")
+:is(#menuTap .info, .neodoc-menu-barra) i.titulo {
+  background-image: var(--seccion-titulo)
 }
-#menuTap .info i.texto {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='white' viewBox='0 -40 320 520'%3E%3Cpath d='m64,96v-32h64v320h-32c-17.7,0-32,14.3-32,32s14.3,32,32,32h128c17.7,0,32-14.3,32-32s-14.3-32-32-32h-32V64h64v32c0,17.7,14.3,32,32,32s32-14.3,32-32v-48c0-26.5-21.5-48-48-48H48C21.5,0,0,21.5,0,48v48c0,17.7,14.3,32,32,32s32-14.3,32-32Z'/%3E%3C/svg%3E")
+:is(#menuTap .info, .neodoc-menu-barra) i.texto {
+  background-image: var(--seccion-texto)
 }
-#menuTap .info i.tabla {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='white' viewBox='0 0 512 512'%3E%3Cpath d='M64 256V160H224v96H64zm0 64H224v96H64V320zm224 96V320H448v96H288zM448 256H288V160H448v96zM64 32C28.7 32 0 60.7 0 96V416c0 35.3 28.7 64 64 64H448c35.3 0 64-28.7 64-64V96c0-35.3-28.7-64-64-64H64z'/%3E%3C/svg%3E")
+:is(#menuTap .info, .neodoc-menu-barra) i.tabla {
+  background-image: var(--seccion-tabla)
 }
-#menuTap .info i.ecuacion {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='white' viewBox='0 0 52 52'%3E%3Cpath d='M30.2,3.2c-0.8-0.6-1.9-0.9-3.2-0.9c-0.3,0-0.6,0-0.9,0.1c-3.5,0.5-5.8,3.8-7.2,6.8c-0.6,1.4-1.2,2.9-1.7,4.4c-0.3,0.7-0.5,1.4-0.8,2.1c0,0.1-0.4,1.5-0.5,1.5c0,0-3.2,0-3.2,0l0,0h-0.4c-0.5,0-0.9,0.4-0.9,0.9c0,0.5,0.4,0.9,0.9,0.9h3.1l-1.8,7.5C12,34.7,9.7,44.2,9.1,45.9c-0.6,1.7-1.4,2.6-2.5,2.6c-0.2,0-0.4,0-0.5-0.1c-0.1-0.1-0.2-0.2-0.2-0.4c0-0.1,0.1-0.4,0.3-0.7c0.2-0.3,0.3-0.7,0.3-1c0-0.7-0.2-1.2-0.7-1.6c-0.4-0.4-0.9-0.6-1.5-0.6c-0.6,0-1.1,0.2-1.6,0.6c-0.5,0.4-0.7,1-0.7,1.7c0,1,0.4,1.8,1.2,2.5c0.8,0.7,1.8,1,3.1,1c2.1,0,4.1-1,5.5-2.6c0.9-1,1.5-2.2,2.1-3.5c1.8-3.9,2.7-8.2,3.7-12.3c1-4.2,2-8.4,2.9-12.7H24c0.5,0,0.9-0.4,0.9-0.9c0-0.5-0.4-0.9-0.9-0.9H24v0h-3.1c1.7-6.6,3.7-11.1,4.1-11.8c0.7-1.1,1.4-1.7,2.1-1.7c0.3,0,0.5,0.1,0.6,0.2c0.1,0.2,0.1,0.3,0.1,0.4c0,0.1-0.1,0.3-0.3,0.7c-0.2,0.4-0.3,0.8-0.3,1.2c0,0.6,0.2,1,0.6,1.4c0.4,0.4,0.9,0.6,1.5,0.6c0.6,0,1.1-0.2,1.5-0.6c0.4-0.4,0.6-1,0.6-1.7C31.5,4.6,31.1,3.8,30.2,3.2z'/%3E%3Cpath d='M46.1,23.2c1.3,0,3.8-1,3.8-4.4c0-3.3-2.4-3.5-3.1-3.5c-1.5,0-2.9,1.1-4.2,3.3c-1.3,2.3-2.7,4.7-2.7,4.7l0,0c-0.3-1.6-0.6-2.9-0.7-3.5c-0.3-1.4-1.9-4.4-5.2-4.4c-3.3,0-6.3,1.9-6.3,1.9l0,0c-0.6,0.4-0.9,1-0.9,1.7c0,1.1,0.9,2,2,2c0.3,0,0.6-0.1,0.9-0.2l0,0c0,0,2.5-1.4,3,0c0.2,0.4,0.3,0.9,0.4,1.4c0.6,2.2,1.2,4.7,1.7,7l-2.2,3.1c0,0-2.4-0.9-3.7-0.9s-3.8,1-3.8,4.4s2.4,3.5,3.1,3.5c1.5,0,2.9-1.1,4.2-3.3c1.3-2.3,2.7-4.7,2.7-4.7c0.4,2,0.8,3.7,1,4.4c0.8,2.3,2.7,3.7,5.3,3.7c0,0,2.6,0,5.7-1.7c0.7-0.3,1.3-1,1.3-1.9c0-1.1-0.9-2-2-2c-0.3,0-0.6,0.1-0.9,0.2l0,0c0,0-2.2,1.2-2.9,0.3c-0.5-1-1-2.4-1.3-4c-0.3-1.5-0.7-3.2-1-4.9l2.2-3.2C42.4,22.3,44.9,23.2,46.1,23.2z'/%3E%3C/svg%3E");
+:is(#menuTap .info, .neodoc-menu-barra) i.ecuacion, #neodoc-insertar-formula i.ecuacion {
+  background-image: var(--ecuacion);
 }
-#menuTap .info i.iframe {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='white' viewBox='0 0 512 512'%3E%3Cpath d='M64 32C28.7 32 0 60.7 0 96V416c0 35.3 28.7 64 64 64H448c35.3 0 64-28.7 64-64V96c0-35.3-28.7-64-64-64H64zM96 96H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H96c-17.7 0-32-14.3-32-32s14.3-32 32-32z'/%3E%3C/svg%3E");
+:is(#menuTap .info, .neodoc-menu-barra) i.iframe {
+  background-image: var(--iframe);
 }
-#menuTap .info i.imagen {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='white' viewBox='0 0 384 512'%3E%3Cpath d='M64 0C28.7 0 0 28.7 0 64V448c0 35.3 28.7 64 64 64H320c35.3 0 64-28.7 64-64V160H256c-17.7 0-32-14.3-32-32V0H64zM256 0V128H384L256 0zM64 256a32 32 0 1 1 64 0 32 32 0 1 1 -64 0zm152 32c5.3 0 10.2 2.6 13.2 6.9l88 128c3.4 4.9 3.7 11.3 1 16.5s-8.2 8.6-14.2 8.6H216 176 128 80c-5.8 0-11.1-3.1-13.9-8.1s-2.8-11.2 .2-16.1l48-80c2.9-4.8 8.1-7.8 13.7-7.8s10.8 2.9 13.7 7.8l12.8 21.4 48.3-70.2c3-4.3 7.9-6.9 13.2-6.9z'/%3E%3C/svg%3E");
+:is(#menuTap .info, .neodoc-menu-barra) i.imagen {
+    background-image: var(--imagen);
 }
-#menuTap .info i.multimedia {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='white' viewBox='0 0 384 512'%3E%3Cpath d='M64 0C28.7 0 0 28.7 0 64V448c0 35.3 28.7 64 64 64H320c35.3 0 64-28.7 64-64V160H256c-17.7 0-32-14.3-32-32V0H64zM256 0V128H384L256 0zM64 288c0-17.7 14.3-32 32-32h96c17.7 0 32 14.3 32 32v96c0 17.7-14.3 32-32 32H96c-17.7 0-32-14.3-32-32V288zM300.9 397.9L256 368V304l44.9-29.9c2-1.3 4.4-2.1 6.8-2.1c6.8 0 12.3 5.5 12.3 12.3V387.7c0 6.8-5.5 12.3-12.3 12.3c-2.4 0-4.8-.7-6.8-2.1z'/%3E%3C/svg%3E");
+:is(#menuTap .info, .neodoc-menu-barra) i.multimedia {
+  background-image: var(--video);
 }
-#menuTap .info i.codigo {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='white' viewBox='0 0 576 512'%3E%3Cpath d='M9.4 86.6C-3.1 74.1-3.1 53.9 9.4 41.4s32.8-12.5 45.3 0l192 192c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L178.7 256 9.4 86.6zM256 416H544c17.7 0 32 14.3 32 32s-14.3 32-32 32H256c-17.7 0-32-14.3-32-32s14.3-32 32-32z'/%3E%3C/svg%3E")
+:is(#menuTap .info, .neodoc-menu-barra) i.codigo {
+  background-image: var(--seccion-codigo)
 }
-#menuTap .info i.custom {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='white' viewBox='0 0 640 512'%3E%3Cpath d='M392.8 1.2c-17-4.9-34.7 5-39.6 22l-128 448c-4.9 17 5 34.7 22 39.6s34.7-5 39.6-22l128-448c4.9-17-5-34.7-22-39.6zm80.6 120.1c-12.5 12.5-12.5 32.8 0 45.3L562.7 256l-89.4 89.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l112-112c12.5-12.5 12.5-32.8 0-45.3l-112-112c-12.5-12.5-32.8-12.5-45.3 0zm-306.7 0c-12.5-12.5-32.8-12.5-45.3 0l-112 112c-12.5 12.5-12.5 32.8 0 45.3l112 112c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L77.3 256l89.4-89.4c12.5-12.5 12.5-32.8 0-45.3z'/%3E%3C/svg%3E")
+:is(#menuTap .info, .neodoc-menu-barra) i.pestanas {
+  background-image: var(--seccion-pestanas);
+}
+:is(#menuTap .info, .neodoc-menu-barra) i.agrupacion {
+  background-image: var(--seccion-agrupacion);
+}
+:is(#menuTap .info, .neodoc-menu-barra) i.custom {
+  background-image: var(--seccion-custom)
 }
 
+
+@supports not selector(:has(*)) {
+  #conten .seccion .content.titulo.compat-titulo-desplegable { display:grid; grid-template-columns:50px minmax(0,1fr); grid-template-rows:auto auto; align-items:start; }
+  #conten .content.titulo.compat-titulo-desplegable > .conf { grid-column:1; grid-row:1; }
+  #conten .content.titulo.compat-titulo-desplegable > .contenido { grid-column:2; grid-row:1; width:auto; min-width:0; position:relative; padding-left:1.8em; }
+  body.View #conten .seccion .content.titulo.compat-titulo-desplegable { display:block; }
+  body.View #conten .content.titulo.compat-titulo-desplegable > .contenido { width:100%; }
+  body.Edit #conten :is(.desplegado, .desplegado-titulo):not([hidden]) { min-height:24px; position:relative; }
+  body.compat-menu-abierto :is(.neodoc-table-axis-outline,.neodoc-table-axis-handle,.neodoc-table-axis-drop,.neodoc-table-axis-menu,.neodoc-table-axis-ghost) { visibility:hidden; pointer-events:none; }
+}
 </style>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 550 650'%3E%3Crect fill='%23ebe7e0' width='550' height='650' rx='70' ry='70'/%3E%3Cpath fill='%23b9b9af' d='M0,80v-10C0,31.34,31.34,0,70,0h410c38.66,0,70,31.34,70,70v10H0Z'/%3E%3Crect fill='%23b9b9af' x='75' y='147.46' width='400' height='200' rx='50' ry='50'/%3E%3Crect fill='%23b9b9af' x='75' y='384.94' width='300' height='40' rx='20' ry='20'/%3E%3Crect fill='%23b9b9af' x='75' y='464.94' width='250' height='40' rx='20' ry='20'/%3E%3Cpath fill='%23ebe7e0' d='M304.64,238.66l-44.51-25.7c-6.77-3.91-15.24.98-15.24,8.8v51.4c0,7.82,8.47,12.71,15.24,8.8l44.51-25.7c6.77-3.91,6.77-13.69,0-17.6Z'/%3E%3C/svg%3E">
 <style>
@@ -3564,6 +4040,7 @@ body.dark .content.ecuacion i.acento {
 #menu-lateral .btn-desplegable {border: 0;}
 #menu-lateral .panel-menu .indice {min-height: 0; overflow-y: auto; overflow-wrap: anywhere;}
 #menu-lateral .configuracion {flex: none;}
+#menu-lateral .panel-menu {row-gap: 16px;}
 #conten .seccion .content:focus-within .ajustes {opacity: 1;}
 @media (width < 900px), (hover: none) {
   body.Edit #conten .seccion > .section-drag,
@@ -3735,6 +4212,7 @@ body.dark .content.ecuacion i.acento {
           <button title="Reducir sangria" class="opcion" id="reducir-sangria" onclick="aplicarFormato('outdent')"><i class="outdent"></i></button>
           <button title="Aumentar sangria" class="opcion" id="aumentar-sangria" onclick="aplicarFormato('indent')"><i class="indent"></i></button>
           <hr>
+          <button type="button" title="Insertar fórmula" aria-label="Insertar fórmula" class="opcion" id="neodoc-insertar-formula"><i class="ecuacion"></i></button>
           <button title="Insertar enlace" class="opcion disabled" id="enlaces" onclick="abrirMenuEnlace(event)"><i class="insertarEnlace"></i></button>
           <button title="Borrar formato" class="opcion" id="borrar-formato" onclick="aplicarFormato('removeFormat')"><i class="removeFormat"></i></button>
         </div>
@@ -3780,7 +4258,7 @@ body.dark .content.ecuacion i.acento {
         <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
       </div>
     </div>
-    <div class="contenido" contenteditable="false"><p>Ejemplos de todos los bloques disponibles. Utiliza el modo Edición para probar sus opciones.</p><p><strong>Negrita</strong>, <em>cursiva</em>, <u>subrayado</u>, <s>tachado</s> y <a href="https://example.com">enlace</a>.</p><ul><li>Primera tarea</li><li>Segunda tarea</li></ul><ol><li>Crear contenido</li><li>Editar y guardar</li></ol></div>
+    <div class="contenido" contenteditable="false"><p>Ejemplos de todos los bloques disponibles. Utiliza el modo Edición para probar sus opciones.</p><p><strong>Negrita</strong>, <em>cursiva</em>, <u>subrayado</u>, <s>tachado</s> y <a href="https://example.com">enlace</a>.</p><p>Fórmula integrada en el texto: <span class="neodoc-formula" contenteditable="false" title="Editar fórmula"><span class="math"><span class="math-text" contenteditable="false">E</span><span class="dist dist-simbolo" contenteditable="false">=</span><span class="math-text" contenteditable="false">m</span><span class="dist dist-indices" contenteditable="false"><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false">c</span></span><span class="indices" contenteditable="false"><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false">2</span></span><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false"></span></span></span></span><span class="math-text" contenteditable="false"></span></span></span>.</p><ul><li>Primera tarea</li><li>Segunda tarea</li></ul><ol><li>Crear contenido</li><li>Editar y guardar</li></ol></div>
   </div>
 </div></div>
 <div class="seccion"><div class="columna">
@@ -3852,6 +4330,106 @@ body.dark .content.ecuacion i.acento {
     </div>
   </div>
 </div></div>
+<div class="seccion"><div class="columna"><div class="content agrupacion" data-info="{&quot;tipo&quot;:&quot;agrupacion&quot;}"><div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" draggable="true" ondragstart="iniciarArrastre(event)"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div><div class="contenido" aria-hidden="true"></div><div class="agrupados"><div class="seccion"><div class="columna"><div class="content texto" data-info="{&quot;tipo&quot;:&quot;texto&quot;}"><div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" draggable="true" ondragstart="iniciarArrastre(event)"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div><div class="contenido" contenteditable="false"><strong>Agrupación</strong><p>Varios contenidos pueden mostrarse juntos dentro de un mismo cuadro.</p></div></div></div></div><div class="seccion"><div class="columna"><div class="content texto" data-info="{&quot;tipo&quot;:&quot;texto&quot;}"><div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" draggable="true" ondragstart="iniciarArrastre(event)"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div><div class="contenido" contenteditable="false">Este segundo bloque pertenece a la misma agrupación.</div></div></div></div></div></div></div></div>
+<div class="seccion"><div class="columna"><div class="content pestanas" data-info="{&quot;tipo&quot;:&quot;pestanas&quot;}"><div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" draggable="true" ondragstart="iniciarArrastre(event)"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div><div class="contenido"><div class="selector-pestanas" role="tablist" aria-label="Pestañas de ejemplo"><button type="button" role="tab" aria-selected="true" data-pestana-accion="seleccionar">Primera</button><button type="button" role="tab" aria-selected="false" data-pestana-accion="seleccionar">Segunda</button></div></div><div class="paneles-pestanas"><div class="panel-pestana" role="tabpanel"><div class="seccion"><div class="columna"><div class="content texto" data-info="{&quot;tipo&quot;:&quot;texto&quot;}"><div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" draggable="true" ondragstart="iniciarArrastre(event)"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div><div class="contenido" contenteditable="false">Contenido de la primera pestaña.</div></div></div></div></div><div class="panel-pestana" role="tabpanel" hidden><div class="seccion"><div class="columna"><div class="content texto" data-info="{&quot;tipo&quot;:&quot;texto&quot;}"><div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" draggable="true" ondragstart="iniciarArrastre(event)"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div><div class="contenido" contenteditable="false">Contenido de la segunda pestaña.</div></div></div></div></div></div></div></div></div>
+<div class="seccion"><div class="columna"><div class="content texto" data-info="{&quot;tipo&quot;:&quot;texto&quot;}"><div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" draggable="true" ondragstart="iniciarArrastre(event)"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div><div class="contenido" contenteditable="false"><strong>Iframe</strong><p>Ejemplo de una página web incrustada. Puedes cambiar su dirección desde las opciones del bloque.</p></div></div></div></div>
+<div class="seccion"><div class="columna"><div class="content iframe" data-info="{&quot;tipo&quot;:&quot;iframe&quot;,&quot;contenido&quot;:&quot;https://example.org/&quot;,&quot;loading&quot;:&quot;lazy&quot;,&quot;referrerpolicy&quot;:&quot;strict-origin-when-cross-origin&quot;}"><div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" draggable="true" ondragstart="iniciarArrastre(event)"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div><div class="contenido"><iframe title="Ejemplo de página web incrustada" src="https://example.org/" loading="lazy" sandbox="allow-scripts allow-presentation" referrerpolicy="strict-origin-when-cross-origin"></iframe></div></div></div></div>
 <div class="seccion columnas columnas11"><div class="columna">
   <div class="content texto" data-info="{&quot;tipo&quot;: &quot;texto&quot;}">
     
@@ -4201,7 +4779,7 @@ body.dark .content.ecuacion i.acento {
     </div>
     <div class="contenido">
       <div class="titulo" id="H2_2"></div>
-      <h2 contenteditable="false" onkeyup="UpdateTitulos()" onmouseup="actualizarBotonesFormato()">Tabla y ecuación</h2>
+      <h2 contenteditable="false" onkeyup="UpdateTitulos()" onmouseup="actualizarBotonesFormato()">Tabla</h2>
     </div>
   </div>
 </div></div>
@@ -4244,6 +4822,28 @@ body.dark .content.ecuacion i.acento {
   </div>
 </div></div>
 <div class="seccion"><div class="columna">
+  <div class="content titulo" data-info="{&quot;tipo&quot;:&quot;titulo&quot;,&quot;nivel&quot;:&quot;2&quot;}">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" draggable="true" ondragstart="iniciarArrastre(event)"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido">
+      <div class="titulo" id="H2_ecuacion"></div>
+      <h2 contenteditable="false" onkeyup="UpdateTitulos()" onmouseup="actualizarBotonesFormato()">Ecuación independiente</h2>
+    </div>
+  </div>
+</div></div>
+<div class="seccion"><div class="columna">
   <div class="content ecuacion" data-info="{&quot;tipo&quot;: &quot;ecuacion&quot;}">
     
     <div class="conf">
@@ -4260,168 +4860,8 @@ body.dark .content.ecuacion i.acento {
       </div>
     </div>
     <div class="contenido">
-      <div class="math" contenteditable="false" oninput="actualizarEcuacion(this)" onkeydown="manejarTeclaEcuacion(event, this)"><span class="math-text" contenteditable="false">v = </span><span class="dist dist-fraccion" contenteditable="false"><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false">d</span></span><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false">t</span></span></span><span class="math-text" contenteditable="false"></span></div>
-      <div class="panel-elementos">
-                <section class="grupo-elementos"><p aria-label="Mostrar u ocultar Estructuras" data-nombre-completo="Ecuaciones (estructuras)" role="button" tabindex="0"><input aria-label="Estructuras" class="grupo-elementos-toggle" type="checkbox">Estructuras</p><div class="elementos estructuras">
-                  <button onclick="insertarEstructuras('fraccion', this.closest('.panel-elementos').previousElementSibling)" title="Fracción"><i class="fraccion"></i></button>
-                  <button onclick="insertarEstructuras('radical', this.closest('.panel-elementos').previousElementSibling)" title="Radical"><i class="radical"></i></button>
-                  <button onclick="insertarEstructuras('indices', this.closest('.panel-elementos').previousElementSibling)" title="Índices (subíndice y superíndice)"><i class="indices"></i></button>
-                  <button onclick="insertarEstructuras('barra', this.closest('.panel-elementos').previousElementSibling)" title="Valor absoluto"><i class="barra"></i></button>
-                  <button onclick="insertarEstructuras('acento', this.closest('.panel-elementos').previousElementSibling)" title="Acento (barra superior)"><i class="acento"></i></button>
-                  <button onclick="insertarEstructuras('2-pisos', this.closest('.panel-elementos').previousElementSibling)" title="Estructura de 2 pisos (límite)"><i class="pisos2"></i></button>
-                  <button onclick="insertarEstructuras('3-pisos', this.closest('.panel-elementos').previousElementSibling)" title="Estructura de 3 pisos (ejemplo con conjuntos)"><i class="pisos3"></i></button>
-                </div></section>
-                
-
-                <!-- Grupo 2: Operadores Aritméticos y Lógicos Básicos -->
-                <section class="grupo-elementos"><p aria-label="Mostrar u ocultar Aritmética y lógica" data-nombre-completo="Operadores Aritméticos y Lógicos Básicos" role="button" tabindex="0"><input aria-label="Aritmética y lógica" class="grupo-elementos-toggle" type="checkbox">Aritmética y lógica</p><div class="AritLogic elementos">
-                  <button data-caracter="×" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Multiplicación">×</button>
-                  <button data-caracter="÷" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="División">÷</button>
-                  <button data-caracter="⋅" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Multiplicación (punto)">⋅</button>
-                  <button data-caracter="±" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Más-menos">±</button>
-                  <button data-caracter="∓" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Menos-más">∓</button>
-                  <button data-caracter="∗" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Asterisco (producto)">∗</button>
-                  <button data-caracter="⋆" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Estrella (producto)">⋆</button>
-                  <button data-caracter="∘" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Composición de funciones">∘</button>
-                  <button data-caracter="•" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Punto (producto escalar)">•</button>
-                  <button data-caracter="⊕" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Suma directa / XOR lógico">⊕</button>
-                  <button data-caracter="⊖" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Resta directa">⊖</button>
-                  <button data-caracter="⊘" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="División con barra circular">⊘</button>
-                  <button data-caracter="⊗" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Producto tensorial / XOR lógico">⊗</button>
-                  <button data-caracter="⊙" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Producto Hadamard / AND circular">⊙</button>
-                  <button data-caracter="†" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Daga (operador adjunto o conjugado)">†</button>
-                  <button data-caracter="‡" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Daga doble">‡</button>
-                  <button data-caracter="∨" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="OR lógico (disyunción)">∨</button>
-                  <button data-caracter="∧" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="AND lógico (conjunción)">∧</button>
-                  <button data-caracter="¬" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Negación lógica (NOT)">¬</button>
-                  <button data-caracter="△" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Diferencia simétrica / delta">△</button>
-                  <button data-caracter="◇" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Diamante (operaciones especiales)">◇</button>
-                </div></section>
-                
-
-                <!-- Grupo 1: Operadores de Comparación y Relación -->
-                <section class="grupo-elementos"><p aria-label="Mostrar u ocultar Comparación y relación" data-nombre-completo="Operadores de Comparación y Relación" role="button" tabindex="0"><input aria-label="Comparación y relación" class="grupo-elementos-toggle" type="checkbox">Comparación y relación</p><div class="CompRela elementos">
-                  <button data-caracter="&lt;" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Menor que">&lt;</button>
-                  <button data-caracter="&gt;" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Mayor que">&gt;</button>
-                  <button data-caracter="≤" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Menor o igual que">≤</button>
-                  <button data-caracter="≥" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Mayor o igual que">≥</button>
-                  <button data-caracter="≃" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Similar o aproximadamente igual a">≃</button>
-                  <button data-caracter="≠" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Distinto de">≠</button>
-                  <button data-caracter="≺" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Precede (menor estricto)">≺</button>
-                  <button data-caracter="≻" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Sucede (mayor estricto)">≻</button>
-                  <button data-caracter="≼" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Precede o es igual">≼</button>
-                  <button data-caracter="≽" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Sucede o es igual">≽</button>
-                  <button data-caracter="≪" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Mucho menor que">≪</button>
-                  <button data-caracter="≫" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Mucho mayor que">≫</button>
-                  <button data-caracter="≡" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Idéntico a / congruente con">≡</button>
-                  <button data-caracter="∼" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Similar a / proporcional a">∼</button>
-                  <button data-caracter="≊" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Aproximadamente igual a">≊</button>
-                  <button data-caracter="⋋" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Igual y precede">⋋</button>
-                  <button data-caracter="≇" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="No idéntico a">≇</button>
-                  <button data-caracter="⊂" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Subconjunto propio de">⊂</button>
-                  <button data-caracter="⊃" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Superconjunto propio de">⊃</button>
-                  <button data-caracter="⊆" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Subconjunto de">⊆</button>
-                  <button data-caracter="⊇" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Superconjunto de">⊇</button>
-                  <button data-caracter="∈" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Pertenece a / elemento de">∈</button>
-                  <button data-caracter="∃" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Existe">∃</button>
-                  <button data-caracter="∉" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="No pertenece a">∉</button>
-                </div></section><section class="grupo-elementos"><p aria-label="Mostrar u ocultar Letras griegas" data-nombre-completo="Letras Griegas" role="button" tabindex="0"><input aria-label="Letras griegas" class="grupo-elementos-toggle" type="checkbox">Letras griegas</p><div class="Griegas elementos">
-                  <button data-caracter="α" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Alfa">α</button>
-                  <button data-caracter="β" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Beta">β</button>
-                  <button data-caracter="γ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Gamma">γ</button>
-                  <button data-caracter="δ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Delta">δ</button>
-                  <button data-caracter="ϵ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Épsilon variante">ϵ</button>
-                  <button data-caracter="ε" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Épsilon">ε</button>
-                  <button data-caracter="ζ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Zeta">ζ</button>
-                  <button data-caracter="η" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Eta">η</button>
-                  <button data-caracter="θ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Theta">θ</button>
-                  <button data-caracter="ϑ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Theta variante">ϑ</button>
-                  <button data-caracter="ι" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Iota">ι</button>
-                  <button data-caracter="κ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Kappa">κ</button>
-                  <button data-caracter="λ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Lambda">λ</button>
-                  <button data-caracter="μ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Mu">μ</button>
-                  <button data-caracter="ν" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Nu">ν</button>
-                  <button data-caracter="ξ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Xi">ξ</button>
-                  <button data-caracter="π" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Pi">π</button>
-                  <button data-caracter="ϖ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Pi variante">ϖ</button>
-                  <button data-caracter="ρ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Rho">ρ</button>
-                  <button data-caracter="ϱ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Rho variante">ϱ</button>
-                  <button data-caracter="σ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Sigma">σ</button>
-                  <button data-caracter="ς" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Sigma final">ς</button>
-                  <button data-caracter="τ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Tau">τ</button>
-                  <button data-caracter="υ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Ípsilon">υ</button>
-                  <button data-caracter="ϕ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Phi variante">ϕ</button>
-                  <button data-caracter="φ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Phi">φ</button>
-                  <button data-caracter="χ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Chi">χ</button>
-                  <button data-caracter="ψ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Psi">ψ</button>
-                  <button data-caracter="ω" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Omega">ω</button>
-                  <button data-caracter="Γ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Gamma mayúscula">Γ</button>
-                  <button data-caracter="Δ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Delta mayúscula">Δ</button>
-                  <button data-caracter="Θ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Theta mayúscula">Θ</button>
-                  <button data-caracter="Λ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Lambda mayúscula">Λ</button>
-                  <button data-caracter="Ξ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Xi mayúscula">Ξ</button>
-                  <button data-caracter="Π" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Pi mayúscula">Π</button>
-                  <button data-caracter="Σ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Sigma mayúscula">Σ</button>
-                  <button data-caracter="Υ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Ípsilon mayúscula">Υ</button>
-                  <button data-caracter="Φ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Phi mayúscula">Φ</button>
-                  <button data-caracter="Ψ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Psi mayúscula">Ψ</button>
-                  <button data-caracter="Ω" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Omega mayúscula">Ω</button>
-                </div></section>
-                
-
-                <!-- Grupo 3: Operadores de Conjuntos y Agregación -->
-                <section class="grupo-elementos"><p aria-label="Mostrar u ocultar Conjuntos y agregación" data-nombre-completo="Operadores de Conjuntos y Agregación" role="button" tabindex="0"><input aria-label="Conjuntos y agregación" class="grupo-elementos-toggle" type="checkbox">Conjuntos y agregación</p><div class="ConjAgre elementos">
-                  <button data-caracter="∩" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Intersección de conjuntos">∩</button>
-                  <button data-caracter="∪" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Unión de conjuntos">∪</button>
-                  <button data-caracter="Π" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Productorio (Pi mayúscula)">Π</button>
-                  <button data-caracter="Ш" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Sha (variante especial)">Ш</button>
-                  <button data-caracter="Σ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Sumatoria (Sigma mayúscula)">Σ</button>
-                </div></section>
-                
-
-                <!-- Grupo 4: Símbolos de Cálculo y Funciones Especiales -->
-                <section class="grupo-elementos"><p aria-label="Mostrar u ocultar Cálculo y funciones" data-nombre-completo="Símbolos de Cálculo y Funciones Especiales" role="button" tabindex="0"><input aria-label="Cálculo y funciones" class="grupo-elementos-toggle" type="checkbox">Cálculo y funciones</p><div class="CalcEspec elementos">
-                  <button data-caracter="∫" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Integral">∫</button>
-                  <button data-caracter="∮" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Integral de contorno cerrada">∮</button>
-                  <button data-caracter="ထ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Infinito">ထ</button>
-                  <button data-caracter="∂" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Derivada parcial">∂</button>
-                  <button data-caracter="∀" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Para todo (cuantificador universal)">∀</button>
-                  <button data-caracter="∃" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Existe (cuantificador existencial)">∃</button>
-                </div></section>
-                
-
-                <!-- Grupo 5: Conjuntos Numéricos y Símbolos de Lógica -->
-                <section class="grupo-elementos"><p aria-label="Mostrar u ocultar Conjuntos numéricos y lógica" data-nombre-completo="Conjuntos Numéricos y Símbolos de Lógica" role="button" tabindex="0"><input aria-label="Conjuntos numéricos y lógica" class="grupo-elementos-toggle" type="checkbox">Conjuntos numéricos y lógica</p><div class="NumLogic elementos">
-                  <button data-caracter="ℕ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Números naturales">ℕ</button>
-                  <button data-caracter="ℝ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Números reales">ℝ</button>
-                  <button data-caracter="ℬ" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Base o conjunto booleano">ℬ</button>
-                  <button data-caracter="⊤" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Verdadero (top)">⊤</button>
-                  <button data-caracter="⊥" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Falso (bot)">⊥</button>
-                </div></section>
-                
-
-                <!-- Grupo 6: Flechas -->
-                <section class="grupo-elementos"><p aria-label="Mostrar u ocultar Flechas e implicación" data-nombre-completo="Flechas (Dirección e Implicación)" role="button" tabindex="0"><input aria-label="Flechas e implicación" class="grupo-elementos-toggle" type="checkbox">Flechas e implicación</p><div class="Direccion elementos">
-                  <button data-caracter="←" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Flecha izquierda">←</button>
-                  <button data-caracter="→" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Flecha derecha">→</button>
-                  <button data-caracter="↔" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Flecha izquierda y derecha">↔</button>
-                  <button data-caracter="⇐" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Implicación (doble flecha izquierda)">⇐</button>
-                  <button data-caracter="⇒" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Implicación (doble flecha derecha)">⇒</button>
-                  <button data-caracter="⇔" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Equivalencia lógica (doble flecha izq-der)">⇔</button>
-                  <button data-caracter="↑" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Flecha arriba">↑</button>
-                  <button data-caracter="↓" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Flecha abajo">↓</button>
-                  <button data-caracter="↕" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Flecha arriba y abajo">↕</button>
-                  <button data-caracter="⇑" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Doble flecha arriba">⇑</button>
-                  <button data-caracter="⇓" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Doble flecha abajo">⇓</button>
-                  <button data-caracter="⇕" onclick="insertarCaracter(this.dataset.caracter, this.closest('.panel-elementos').previousElementSibling)" title="Doble flecha arriba y abajo">⇕</button>
-                </div></section>
-                
-
-                <!-- Grupo 7: Letras Griegas -->
-                
-                
-
-              </div>
+      <div class="math" contenteditable="false" oninput="actualizarEcuacion(this)" onkeydown="manejarTeclaEcuacion(event, this)"><span class="math-text" contenteditable="false">v</span><span class="dist dist-simbolo" contenteditable="false">=</span><span class="math-text" contenteditable="false"></span><span class="dist dist-fraccion" contenteditable="false"><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false">d</span></span><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false">t</span></span></span><span class="math-text" contenteditable="false"></span></div>
+      
     </div>
   </div>
 </div></div>
@@ -4487,7 +4927,7 @@ body.dark .content.ecuacion i.acento {
     </div>
     <div class="contenido" style="">
       <!-- Contenido aquí -->
-      <audio controls="" preload="metadata"><source src="data:audio/wav;base64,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" type="audio/wav"></audio>
+      <audio controls="" preload="none"><source src="data:audio/wav;base64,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" type="audio/wav"></audio>
     </div>
   </div>
 </div></div>
@@ -4509,29 +4949,7 @@ body.dark .content.ecuacion i.acento {
     </div>
     <div class="contenido" style="">
       <!-- Contenido aquí -->
-      <video controls="" preload="metadata"><source src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" type="video/mp4"></video>
-    </div>
-  </div>
-</div></div>
-<div class="seccion"><div class="columna">
-  <div class="content multimedia" data-info="{&quot;tipo&quot;:&quot;multimedia&quot;,&quot;contenido&quot;:&quot;url&quot;}" id="elem-vkgazt4is">
-    
-    <div class="conf">
-      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
-      <i class="drag" draggable="true" ondragstart="iniciarArrastre(event)"></i>
-    </div>
-    <div class="ajustes">
-      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
-      <div class="configura">
-        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
-        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
-        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
-        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
-      </div>
-    </div>
-    <div class="contenido" style="">
-      <!-- Contenido aquí -->
-      <video controls="" preload="metadata"><source src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" type="video/mp4"></video>
+      <video controls="" preload="none"><source src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" type="video/mp4"></video>
     </div>
   </div>
 </div></div>
@@ -4604,6 +5022,97 @@ body.dark .content.ecuacion i.acento {
     <div class="contenido" onclick="openTap(this, 'Contenido')"><div class="demo-card" style="padding:16px;border:1px solid #608b8c;border-radius:12px;text-align:center"><strong>✦ Tarjeta personalizada</strong><p>Ejemplo de HTML y CSS propio.</p></div></div>
   </div>
 </div></div>
+<div class="seccion"><div class="columna"><div class="content custom" data-info="{&quot;tipo&quot;:&quot;custom&quot;,&quot;nombrePlantilla&quot;:&quot;WhatsApp&quot;}"><div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" draggable="true" ondragstart="iniciarArrastre(event)"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div><div class="contenido"><div class="ChatWassap"><div class="Head"><span class="chat-avatar"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="#d5d9dd"/><circle cx="24" cy="18" r="9" fill="#fff"/><path d="M8 42c2-9 8-13 16-13s14 4 16 13a24 24 0 0 1-32 0" fill="#fff"/></svg></span><div class="chat-head-name"><strong>Usuario</strong></div></div><div class="Content">
+<p class="chat-fecha" data-chat-fecha="2026-12-01" data-chat-owned="1">01/12/2026</p>
+<div class="User2" data-chat-fecha="2026-12-01" data-chat-hora="10:00"><p>Hola, te enseño algunas cosas.<span class="chat-hora">10:00</span></p></div>
+<div class="User1" data-chat-fecha="2026-12-01" data-chat-hora="10:01"><p>¡Perfecto! Aquí tienes mi respuesta.<span class="chat-hora">10:01 <span class="chat-visto" aria-label="Leído"></span></span></p></div>
+<div class="User2" data-chat-fecha="2026-12-01" data-chat-hora="10:02"><img data-neodoc-visor="" src="https://unsplash.it/800/500/" alt="Imagen de ejemplo" loading="lazy"><p>Esta es mi imagen.<span class="chat-hora">10:02</span></p></div>
+<div class="User1" data-chat-fecha="2026-12-01" data-chat-hora="10:03"><img data-neodoc-visor="" src="https://unsplash.it/800/500/" alt="Imagen de ejemplo" loading="lazy"><p>Y esta es la mía.<span class="chat-hora">10:03 <span class="chat-visto" aria-label="Leído"></span></span></p></div>
+<div class="User2" data-chat-fecha="2026-12-01" data-chat-hora="10:04"><video controls preload="none"><source src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" type="video/mp4"></video><p>Te envío un vídeo.<span class="chat-hora">10:04</span></p></div>
+<div class="User1" data-chat-fecha="2026-12-01" data-chat-hora="10:05"><video controls preload="none"><source src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" type="video/mp4"></video><p>Aquí va otro vídeo.<span class="chat-hora">10:05 <span class="chat-visto" aria-label="Leído"></span></span></p></div>
+<div class="User2" data-chat-fecha="2026-12-01" data-chat-hora="10:06"><div class="wa-audio">
+            <audio controls preload="none"><source src="https://archive.org/download/emptyroom_2201.poem_librivox/emptyroom_bates_ac.mp3" type="audio/mpeg"></audio>
+            <div class="wa-audio-ui">
+              <button type="button" class="wa-audio-play" aria-label="Reproducir audio"><span class="neo-chat-audio-icon neo-chat-audio-play wa-audio-icon-play" aria-hidden="true"></span><span class="neo-chat-audio-icon neo-chat-audio-pause wa-audio-icon-pause" aria-hidden="true"></span></button>
+              <div class="wa-audio-right"><div class="wa-audio-track"><canvas class="wa-audio-wave" aria-hidden="true"></canvas><input class="wa-audio-seek" type="range" min="0" max="1000" value="0" aria-label="Posición del audio" aria-valuetext="0:00"></div><div class="wa-audio-times"><span class="wa-audio-current">0:00</span><span class="wa-audio-message-time" aria-label="Hora de recepción: 10:06">10:06</span></div></div>
+              <button type="button" class="wa-audio-speed" aria-label="Velocidad de reproducción: 1×">1</button>
+            </div>
+          </div></div>
+<div class="User1" data-chat-fecha="2026-12-01" data-chat-hora="10:07"><div class="wa-audio">
+            <audio controls preload="none"><source src="https://archive.org/download/emptyroom_2201.poem_librivox/emptyroom_bates_ac.mp3" type="audio/mpeg"></audio>
+            <div class="wa-audio-ui">
+              <button type="button" class="wa-audio-play" aria-label="Reproducir audio"><span class="neo-chat-audio-icon neo-chat-audio-play wa-audio-icon-play" aria-hidden="true"></span><span class="neo-chat-audio-icon neo-chat-audio-pause wa-audio-icon-pause" aria-hidden="true"></span></button>
+              <div class="wa-audio-right"><div class="wa-audio-track"><canvas class="wa-audio-wave" aria-hidden="true"></canvas><input class="wa-audio-seek" type="range" min="0" max="1000" value="0" aria-label="Posición del audio" aria-valuetext="0:00"></div><div class="wa-audio-times"><span class="wa-audio-current">0:00</span><span class="wa-audio-message-time" aria-label="Hora de envío: 10:07, leído">10:07 <span class="chat-visto" aria-hidden="true"></span></span></div></div>
+              <button type="button" class="wa-audio-speed" aria-label="Velocidad de reproducción: 1×">1</button>
+            </div>
+          </div></div>
+</div></div></div></div></div></div>
+<div class="seccion"><div class="columna"><div class="content custom" data-info="{&quot;tipo&quot;:&quot;custom&quot;,&quot;nombrePlantilla&quot;:&quot;Instagram&quot;}"><div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" draggable="true" ondragstart="iniciarArrastre(event)"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div><div class="contenido"><div class="ChatInsta"><div class="Head"><span class="chat-avatar"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="#d5d9dd"/><circle cx="24" cy="18" r="9" fill="#fff"/><path d="M8 42c2-9 8-13 16-13s14 4 16 13a24 24 0 0 1-32 0" fill="#fff"/></svg></span><div class="chat-head-name"><strong>Usuario</strong></div></div><div class="Content">
+<p class="chat-fecha" data-chat-fecha="2026-12-01" data-chat-owned="1">01/12/2026</p>
+<div class="User2" data-chat-fecha="2026-12-01" data-chat-hora="10:00"><p>Hola, te enseño algunas cosas.</p><span class="neo-chat-meta">10:00</span></div>
+<div class="User1" data-chat-fecha="2026-12-01" data-chat-hora="10:01"><p>¡Perfecto! Aquí tienes mi respuesta.</p><span class="neo-chat-meta">10:01</span></div>
+<div class="User2" data-chat-fecha="2026-12-01" data-chat-hora="10:02"><img data-neodoc-visor="" src="https://unsplash.it/800/500/" alt="Imagen de ejemplo" loading="lazy"><p>Esta es mi imagen.</p><span class="neo-chat-meta">10:02</span></div>
+<div class="User1" data-chat-fecha="2026-12-01" data-chat-hora="10:03"><img data-neodoc-visor="" src="https://unsplash.it/800/500/" alt="Imagen de ejemplo" loading="lazy"><p>Y esta es la mía.</p><span class="neo-chat-meta">10:03</span></div>
+<div class="User2" data-chat-fecha="2026-12-01" data-chat-hora="10:04"><video controls preload="none"><source src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" type="video/mp4"></video><p>Te envío un vídeo.</p><span class="neo-chat-meta">10:04</span></div>
+<div class="User1" data-chat-fecha="2026-12-01" data-chat-hora="10:05"><video controls preload="none"><source src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" type="video/mp4"></video><p>Aquí va otro vídeo.</p><span class="neo-chat-meta">10:05</span></div>
+<div class="User2" data-chat-fecha="2026-12-01" data-chat-hora="10:06"><div class="ig-audio">
+            <audio controls preload="none"><source src="https://archive.org/download/emptyroom_2201.poem_librivox/emptyroom_bates_ac.mp3" type="audio/mpeg"></audio>
+            <div class="ig-audio-ui">
+              <div class="ig-audio-row"><button type="button" class="ig-audio-play" aria-label="Reproducir audio"><span class="neo-chat-audio-icon neo-chat-audio-play ig-audio-icon-play" aria-hidden="true"></span><span class="neo-chat-audio-icon neo-chat-audio-pause ig-audio-icon-pause" aria-hidden="true"></span></button><div class="ig-audio-track"><canvas class="ig-audio-wave" aria-hidden="true"></canvas><input class="ig-audio-seek" type="range" min="0" max="1000" value="0" aria-label="Posición del audio" aria-valuetext="0:00"></div><span class="ig-audio-duration" aria-label="Duración del audio">0:00</span></div>
+            </div>
+          </div><span class="neo-chat-meta">10:06</span></div>
+<div class="User1" data-chat-fecha="2026-12-01" data-chat-hora="10:07"><div class="ig-audio">
+            <audio controls preload="none"><source src="https://archive.org/download/emptyroom_2201.poem_librivox/emptyroom_bates_ac.mp3" type="audio/mpeg"></audio>
+            <div class="ig-audio-ui">
+              <div class="ig-audio-row"><button type="button" class="ig-audio-play" aria-label="Reproducir audio"><span class="neo-chat-audio-icon neo-chat-audio-play ig-audio-icon-play" aria-hidden="true"></span><span class="neo-chat-audio-icon neo-chat-audio-pause ig-audio-icon-pause" aria-hidden="true"></span></button><div class="ig-audio-track"><canvas class="ig-audio-wave" aria-hidden="true"></canvas><input class="ig-audio-seek" type="range" min="0" max="1000" value="0" aria-label="Posición del audio" aria-valuetext="0:00"></div><span class="ig-audio-duration" aria-label="Duración del audio">0:00</span></div>
+            </div>
+          </div><span class="neo-chat-meta">10:07</span></div>
+</div></div></div></div></div></div>
+<div class="seccion"><div class="columna"><div class="content custom" data-info="{&quot;tipo&quot;:&quot;custom&quot;,&quot;nombrePlantilla&quot;:&quot;Twitter&quot;}"><div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" draggable="true" ondragstart="iniciarArrastre(event)"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div><div class="contenido"><div class="ChatTwitter"><div class="Head"><span class="chat-avatar"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="#d5d9dd"/><circle cx="24" cy="18" r="9" fill="#fff"/><path d="M8 42c2-9 8-13 16-13s14 4 16 13a24 24 0 0 1-32 0" fill="#fff"/></svg></span><div class="chat-head-name"><strong>Usuario</strong></div></div><div class="Content">
+<p class="chat-fecha" data-chat-fecha="2026-12-01" data-chat-owned="1">01/12/2026</p>
+<div class="User2" data-chat-fecha="2026-12-01" data-chat-hora="10:00"><p>¡Hola! ¿Cómo estás?</p><span class="neo-chat-meta">10:00</span></div>
+<div class="User1" data-chat-fecha="2026-12-01" data-chat-hora="10:01"><p>¡Hola! Muy bien, gracias. ¿Y tú?</p><span class="neo-chat-meta">10:01</span></div>
+<div class="User2" data-chat-fecha="2026-12-01" data-chat-hora="10:02"><img data-neodoc-visor="" src="https://unsplash.it/800/500/" alt="Imagen de ejemplo" loading="lazy"><p>Esta es mi imagen.</p><span class="neo-chat-meta">10:02</span></div>
+<div class="User1" data-chat-fecha="2026-12-01" data-chat-hora="10:03"><img data-neodoc-visor="" src="https://unsplash.it/800/500/" alt="Imagen de ejemplo" loading="lazy"><p>Y esta es la mía.</p><span class="neo-chat-meta">10:03</span></div>
+<div class="User2" data-chat-fecha="2026-12-01" data-chat-hora="10:04"><video controls preload="none"><source src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" type="video/mp4"></video><p>Te envío un vídeo.</p><span class="neo-chat-meta">10:04</span></div>
+<div class="User1" data-chat-fecha="2026-12-01" data-chat-hora="10:05"><video controls preload="none"><source src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" type="video/mp4"></video><p>Aquí va otro vídeo.</p><span class="neo-chat-meta">10:05</span></div>
+</div></div></div></div></div></div>
 </div>
 </div>
 
@@ -4612,7 +5121,7 @@ body.dark .content.ecuacion i.acento {
       <div class="popup-backdrop" onclick="closeTap(this)"></div>
       <div class="AddTap">
         <div class="barraTitulo">
-          <p>Añadir</p><i role="button" tabindex="0" class="close" onclick="closeTap(this)"></i>
+          <p>Añadir</p><i role="button" tabindex="0" class="close" aria-label="Cerrar" onclick="closeTap(this)"></i>
         </div>
         <div class="info">
           <!-- Distribución -->
@@ -4632,6 +5141,8 @@ body.dark .content.ecuacion i.acento {
             <p role="button" tabindex="0" onclick="addContent('titulo')"><i class="titulo"></i>Título</p>
             <p role="button" tabindex="0" onclick="addContent('texto')"><i class="texto"></i>Texto</p>
             <p role="button" tabindex="0" onclick="addContent('desplegable')"><i class="arrow"></i>Desplegable</p>
+            <p role="button" tabindex="0" onclick="addContent('agrupacion')"><i class="agrupacion"></i>Agrupación</p>
+            <p role="button" tabindex="0" onclick="addContent('pestanas')"><i class="pestanas"></i>Pestañas</p>
             <p role="button" tabindex="0" onclick="addContent('tabla')"><i class="tabla"></i>Tabla</p>
             <p role="button" tabindex="0" onclick="addContent('ecuacion')"><i class="ecuacion"></i>Ecuación</p>
             <p role="button" tabindex="0" onclick="addContent('iframe')"><i class="iframe"></i>Iframe</p>
@@ -4639,8 +5150,9 @@ body.dark .content.ecuacion i.acento {
             <p role="button" tabindex="0" onclick="addContent('multimedia')"><i class="multimedia"></i>Multimedia</p>
             <p role="button" tabindex="0" onclick="addContent('codigo')"><i class="codigo"></i>Código</p>
             <p role="button" tabindex="0" onclick="addContent('custom')"><i class="custom"></i>Personalizado</p>
-            <div id="custom-template-options" class="custom-template-options" aria-label="Plantillas personalizadas" hidden=""></div>
           </div>
+          <p id="custom-template-heading" hidden>Personalizado</p>
+          <div id="custom-template-options" class="custom-template-options" aria-label="Plantillas personalizadas" hidden></div>
         </div>
       </div>
       <div class="EditarTap">
@@ -4651,7 +5163,7 @@ body.dark .content.ecuacion i.acento {
             <button class="editor-tab-diseno" type="button" role="tab" aria-selected="false" onclick="cambiarPestanaEditor('Diseno')">Diseño</button>
             <button type="button" role="tab" aria-selected="true" onclick="cambiarPestanaEditor('Editar')">Editar</button>
           </div>
-          <i role="button" tabindex="0" class="close" onclick="closeTap(this)"></i>
+          <i role="button" tabindex="0" class="close" aria-label="Cerrar" onclick="closeTap(this)"></i>
         </div>
         <div class="info">
           <form class="form_editar">
@@ -4659,6 +5171,27 @@ body.dark .content.ecuacion i.acento {
               <label for="customClasses">Clases personalizadas</label>
               <input id="customClasses" name="customClasses" type="text" placeholder="mi-clase otra-clase">
 
+              <div class="campo-fondo-contenedor" hidden>
+                <label for="fondo-contenedor">Color de fondo</label>
+                <div class="fondo-contenedor-controles">
+                  <input id="fondo-contenedor" name="containerBackground" type="color" aria-label="Color de fondo">
+                  <button type="button" class="restablecer-fondo">Restablecer</button>
+                </div>
+              </div>
+              <div class="campo-color-contenedor" hidden>
+                <label for="color-contenedor">Color del texto</label>
+                <div class="fondo-contenedor-controles">
+                  <input id="color-contenedor" name="containerTextColor" type="color" aria-label="Color del texto">
+                  <button type="button" class="restablecer-color-contenedor">Restablecer</button>
+                </div>
+              </div>
+              <div class="campo-pestana-inactiva" hidden>
+                <label for="pestana-inactiva-color">Pestaña no seleccionada</label>
+                <div class="fondo-contenedor-controles">
+                  <input id="pestana-inactiva-color" name="inactiveTabColor" type="color" aria-label="Color de pestañas no seleccionadas">
+                  <button type="button" class="restablecer-pestana-inactiva">Restablecer</button>
+                </div>
+              </div>
               <div class="campo-lenguaje-codigo" hidden=""></div>
               <div class="campo-tabla" hidden=""></div>
 
@@ -4708,7 +5241,7 @@ body.dark .content.ecuacion i.acento {
             <button class="editor-tab-diseno" type="button" role="tab" aria-selected="false" onclick="cambiarPestanaEditor('Diseno')">Diseño</button>
             <button type="button" role="tab" aria-selected="false" onclick="cambiarPestanaEditor('Editar')">Editar</button>
           </div>
-          <i role="button" tabindex="0" class="close" onclick="closeTap(this)"></i>
+          <i role="button" tabindex="0" class="close" aria-label="Cerrar" onclick="closeTap(this)"></i>
         </div>
         <div class="info">
           <form><!-- Contenido --></form>
@@ -4722,15 +5255,28 @@ body.dark .content.ecuacion i.acento {
             <button class="editor-tab-diseno" type="button" role="tab" aria-selected="true" onclick="cambiarPestanaEditor('Diseno')">Diseño</button>
             <button type="button" role="tab" aria-selected="false" onclick="cambiarPestanaEditor('Editar')">Editar</button>
           </div>
-          <i role="button" tabindex="0" class="close" onclick="closeTap(this)"></i>
+          <i role="button" tabindex="0" class="close" aria-label="Cerrar" onclick="closeTap(this)"></i>
         </div>
         <div class="info"><form class="form_table_design"></form></div>
       </div>
       <div class="ConfigTap">
         <div class="barraTitulo">
-          <p>Configuración</p><i role="button" tabindex="0" class="close" onclick="closeTap(this)"></i>
+          <div class="config-tabs" role="tablist" aria-label="Apartados de configuración">
+            <button type="button" role="tab" id="config-tab-general" aria-controls="config-panel-general" aria-selected="true">General</button>
+            <button type="button" role="tab" id="config-tab-apariencia" aria-controls="config-panel-apariencia" aria-selected="false" tabindex="-1">Apariencia</button>
+            <button type="button" role="tab" id="config-tab-css" aria-controls="config-panel-css" aria-selected="false" tabindex="-1">Código</button>
+          </div>
+          <i role="button" tabindex="0" class="close" aria-label="Cerrar" onclick="closeTap(this)"></i>
         </div>
         <div class="info">
+          <div class="config-tab-panel" id="config-panel-general" role="tabpanel" aria-labelledby="config-tab-general">
+          <div class="config-icono-pestana">
+            <div class="config-icono-info"><strong>Icono de la pestaña</strong><small>Imagen PNG, JPEG o WebP · máximo 2 MB</small></div>
+            <img id="neodoc-icono-vista" alt="Vista previa del icono">
+            <label class="config-icono-seleccionar" for="neodoc-icono-archivo">Seleccionar imagen</label>
+            <input id="neodoc-icono-archivo" type="file" accept="image/png,image/jpeg,image/webp">
+            <button type="button" id="neodoc-icono-restablecer">Restablecer</button>
+          </div>
           <label class="historial-config-control">
             <input id="guardado-automatico-activo" type="checkbox" onchange="cambiarGuardadoAutomatico(this)">
             <span class="historial-config-pista" aria-hidden="true"></span>
@@ -4741,10 +5287,31 @@ body.dark .content.ecuacion i.acento {
             <span class="historial-config-pista" aria-hidden="true"></span>
             <span class="historial-config-texto"><strong>Guardar historial de cambios</strong><small>Al desactivarlo, se dejan de registrar los cambios.</small></span>
           </label>
+          <label class="historial-config-control">
+            <input id="indice-numeracion" type="checkbox">
+            <span class="historial-config-pista" aria-hidden="true"></span>
+            <span class="historial-config-texto"><strong>Numerar el índice</strong><small>Numeración automática según el nivel de cada título.</small></span>
+          </label>
+          <label class="historial-config-control">
+            <input id="indice-desplegable" type="checkbox">
+            <span class="historial-config-pista" aria-hidden="true"></span>
+            <span class="historial-config-texto"><strong>Índice desplegable</strong><small>Permite plegar y desplegar los títulos secundarios.</small></span>
+          </label>
+          <label class="historial-config-control">
+            <input id="indice-una-linea" type="checkbox">
+            <span class="historial-config-pista" aria-hidden="true"></span>
+            <span class="historial-config-texto"><strong>Índice en una línea</strong><small>Acorta los títulos largos con puntos suspensivos.</small></span>
+          </label>
+          </div>
+          <div class="config-tab-panel" id="config-panel-apariencia" role="tabpanel" aria-labelledby="config-tab-apariencia" hidden>
           <div class="custom-style-panel">
+            <div class="custom-body-config">
+              <label for="customBodyFont">Fuente de texto</label>
+              <input id="customBodyFont" name="customBodyFont" type="text" value="Arial" placeholder="Arial, sans-serif">
+            </div>
             <div class="custom-theme-tabs" aria-label="Selecciona el modo de color">
-              <button type="button" class="custom-theme-tab active" data-theme="day"><span class="tab-icon">☀️</span>Día</button>
-              <button type="button" class="custom-theme-tab" data-theme="night"><span class="tab-icon">🌙</span>Noche</button>
+              <button type="button" class="custom-theme-tab active" data-theme="day"><span class="tab-icon nd-icon nd-icon-sol" aria-hidden="true"></span>Día</button>
+              <button type="button" class="custom-theme-tab" data-theme="night"><span class="tab-icon nd-icon nd-icon-luna" aria-hidden="true"></span>Noche</button>
             </div>
 
             <div class="custom-color-grid">
@@ -4820,15 +5387,15 @@ body.dark .content.ecuacion i.acento {
               </label>
             </div>
 
-            <div class="custom-body-config">
-              <label for="customBodyFont">Fuente del body</label>
-              <input id="customBodyFont" name="customBodyFont" type="text" value="Arial" placeholder="Arial, sans-serif">
-            </div>
           </div>
 
-          <label class="custom-style-editor-title" for="CustomStyleEdit">CSS personalizado</label>
-          <textarea id="CustomStyleEdit" placeholder="Añade CSS manual. Se aplica después de los ajustes visuales."></textarea>
-          <div class="accion">
+          </div>
+          <div class="config-tab-panel" id="config-panel-css" role="tabpanel" aria-labelledby="config-tab-css" hidden>
+          <div class="codigo-tabs" aria-label="Tipo de código personalizado"><button type="button" data-codigo="css" aria-pressed="true">CSS</button><button type="button" data-codigo="js" aria-pressed="false">JavaScript</button></div>
+          <textarea id="CustomStyleEdit" aria-label="CSS personalizado" placeholder="Añade CSS manual. Se aplica después de los ajustes visuales."></textarea>
+          <textarea id="CustomScriptEdit" aria-label="JavaScript personalizado" placeholder="JavaScript que se ejecuta al cargar la página." hidden></textarea>
+          </div>
+          <div class="accion" hidden>
             <button class="" type="button" onclick="resetCustomStyle()">Restablecer</button>
             <button class="" type="button" onclick="closeTap(this)">Cancelar</button>
             <button class="" type="button" onclick="applyCustomStyle()">Aplicar</button>
@@ -4840,16 +5407,16 @@ body.dark .content.ecuacion i.acento {
           <div class="titulo-con-ayuda-historial">
             <p>Historial</p>
             <button class="historial-info" type="button" aria-label="Información del historial" aria-describedby="historial-info-tooltip">
-              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9.25"></circle><path d="M12 10.7v5.1"></path><circle class="punto" cx="12" cy="7.6" r=".65"></circle></svg>
+              <span class="nd-icon nd-icon-info" aria-hidden="true"></span>
               <span class="historial-tooltip" id="historial-info-tooltip" role="tooltip"><strong>Cómo funciona el historial</strong>Las revisiones recientes se guardan por cada cambio. Cuando hay muchas, las antiguas se conservan como puntos de guardado cada 10 minutos. Si falta espacio, el intervalo aumenta. Restaurar una revisión se registra como un paso más, no como volver atrás.</span>
             </button>
           </div>
-          <i role="button" tabindex="0" class="close" onclick="closeTap(this)"></i>
+          <i role="button" tabindex="0" class="close" aria-label="Cerrar" onclick="closeTap(this)"></i>
         </div>
         <div class="info">
           <div class="historial-revisiones" aria-live="polite" aria-label="Cambios del documento"></div>
           <div class="historial-acciones">
-            <button class="historial-restaurar-guardado" type="button" onclick="restaurarGuardadoInicial()" title="Restaura el estado inicial guardado en el archivo">Restaurar guardado</button>
+            <button class="historial-restaurar-guardado" type="button" onclick="restaurarGuardadoInicial()" title="Restaura el contenido guardado del archivo">Restaurar guardado</button>
             <button class="historial-limpiar" type="button" onclick="limpiarHistorialDocumento()" title="Borra los pasos intermedios y conserva el estado inicial del archivo y el actual">Borrar historial</button>
           </div>
         </div>
@@ -4908,227 +5475,302 @@ body {
 	font-family: Arial;
 }</style>
 <style id="CustomStyleManual">
-/* Optimización de memoria - Elementos descargados */
-.content.unloaded {
-	opacity: 0.6;
-	pointer-events: none;
+/* ChatWassap */
+#conten .ChatWassap { width:min(100%, 560px); margin:auto; overflow:hidden; border-radius:8px; box-sizing:border-box; font:14px/1.35 Arial,sans-serif; color:#e9edef; background:#161717; }
+#conten .ChatWassap * { box-sizing:border-box; }
+#conten .ChatWassap .Head { display:flex; align-items:center; gap:12px; height:62px; padding:10px 14px; background:#161717; }
+#conten .ChatWassap .chat-avatar { display:block; flex:0 0 auto; width:40px; height:40px; }
+#conten .ChatWassap .chat-avatar svg { display:block; width:100%; height:100%; }
+#conten .ChatWassap .chat-head-name { min-width:0; flex:1; display:flex; flex-direction:column; }
+#conten .ChatWassap .chat-head-name strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:15px; }
+#conten .ChatWassap .chat-head-name small { font-size:12px; color:#667781; }
+#conten .ChatWassap .Content { height:min(550px,65vh); overflow:auto; padding:12px clamp(12px,4vw,36px); }
+#conten .ChatWassap .Content { background:#161717 url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22100%22%20height%3D%22100%22%20viewBox%3D%220%200%20100%20100%22%20fill%3D%22none%22%20stroke%3D%22%23252626%22%20stroke-opacity%3D%221%22%20stroke-width%3D%221.1%22%3E%3Cpath%20d%3D%22M8%2016q5-8%2012%200l2%205-6%207-6-4zM44%206l12%206-7%2012-11-6zM72%204q10%203%206%2013t-13%203q-7-8%207-16zM12%2052l12-5%205%2012-11%205zM45%2042q5-8%2014%200l1%207-9%205-8-5zM78%2042l11-2%202%2012-12%203zM4%2082q6-9%2015-3l1%209-12%204zM35%2078l6-9%2010%205-3%2011zM70%2073q7-6%2014%201t-2%2012-12-2z%22%2F%3E%3Ccircle%20cx%3D%2228%22%20cy%3D%2234%22%20r%3D%223%22%2F%3E%3Ccircle%20cx%3D%2267%22%20cy%3D%2262%22%20r%3D%223%22%2F%3E%3Cpath%20d%3D%22M3%2036l7%203M85%2027l8%203M56%2094l8-5M91%2091l4-8%22%2F%3E%3C%2Fsvg%3E") repeat; }
+#conten .ChatWassap .Content > .chat-fecha { width:fit-content; margin:15px auto; font-size:12px; text-align:center; color:#aebac1; }
+#conten .ChatWassap .Content > .chat-fecha { background:#242626; border-radius:7px; padding:4px 10px; box-shadow:0 1px 2px #0002; }
+#conten .ChatWassap .Content > :is(.User1,.User2) { width:fit-content; max-width:85%; margin:8px 0; overflow-wrap:anywhere; }
+#conten .ChatWassap .Content > :is(.User1,.User2) { position:relative; background:#242626; border-radius:8px; box-shadow:0 1px 2px #0002; }
+#conten .ChatWassap .Content > :is(.User1,.User2)::before { content:""; position:absolute; top:0; width:9px; height:12px; background:inherit; }
+#conten .ChatWassap .Content > .User2 { border-top-left-radius:0; }
+#conten .ChatWassap .Content > .User2::before { right:calc(100% - 1px); clip-path:path("M9 0H0C3 1 4 3 6 6L9 12Z"); }
+#conten .ChatWassap .Content > .User1 { border-top-right-radius:0; }
+#conten .ChatWassap .Content > .User1::before { left:100%; clip-path:path("M0 0H9C6 1 5 3 3 6L0 12Z"); }
+#conten .ChatWassap .Content > .User1 { margin-left:auto; background:#144d37; }
+#conten .ChatWassap .Content > :is(.User1,.User2) > p { position:relative; display:flow-root; margin:0; padding:7px 9px; }
+#conten .ChatWassap .Content > :is(.User1,.User2) > p:has(> .chat-hora)::after { content:""; display:inline-block; width:45px; height:1px; }
+#conten .ChatWassap .Content > .User1 > p:has(> .chat-hora .chat-visto)::after { width:65px; }
+#conten .ChatWassap .Content > :is(.User1,.User2):has(> :is(img, video)) { width:min(400px, 85%); padding:3px; }
+#conten .ChatWassap .Content > :is(.User1,.User2):has(> :is(img, video)) > p { padding:5px 5px 4px; }
+#conten .ChatWassap .chat-hora { position:absolute; top:7px; right:6px; bottom:3px; display:inline-flex; align-items:flex-end; gap:3px; color:#aebac1; font:12px/1 Arial,sans-serif; white-space:nowrap; }
+#conten .ChatWassap .Content > :is(.User1,.User2) > .chat-hora { position:absolute; top:auto; right:7px; bottom:7px; float:none; padding:3px 4px; border-radius:4px; background:#0009; color:#fff; }
+#conten .ChatWassap .chat-visto { display:inline-flex; align-items:center; color:#53bdeb; line-height:1; }
+#conten .ChatWassap .chat-visto svg { display:block; width:16px; height:16px; fill:currentColor; stroke:none; }
+#conten .ChatWassap .Content > :is(.User1,.User2) img { display:block; width:100%; max-width:100%; height:auto; }
+#conten .ChatWassap .Content > :is(.User1,.User2) img { cursor:pointer; }
+#conten .ChatWassap .Content > :is(.User1,.User2):has(audio) { width:min(340px, 85%); }
+#conten .ChatWassap .Content > :is(.User1,.User2) audio { display:block; width:100%; max-width:100%; }
+#conten .ChatWassap .Content > :is(.User1,.User2) > :is(img, video) { border-radius:5px; }
+
+
+/* Iconos personalizados compartidos por los chats de WhatsApp e Instagram. */
+:root {
+  --chat-reproducir: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%20aria-hidden=%22true%22%3E%3Cpath%20d=%22M7.5%205.3a1.5%201.5%200%200%201%202.3-1.27l9.8%206.7a1.55%201.55%200%200%201%200%202.54l-9.8%206.7a1.5%201.5%200%200%201-2.3-1.27z%22/%3E%3C/svg%3E");
+  --chat-pausa: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%20aria-hidden=%22true%22%3E%3Crect%20x=%226%22%20y=%224%22%20width=%224.5%22%20height=%2216%22%20rx=%222.25%22/%3E%3Crect%20x=%2213.5%22%20y=%224%22%20width=%224.5%22%20height=%2216%22%20rx=%222.25%22/%3E%3C/svg%3E");
+  --chat-leido: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%20fill=%22currentColor%22%3E%3Cpath%20fill=%22currentColor%22%20d=%22M14.73%206.01a1%201%200%200%201%201.41-.15l.01.01a1%201%200%200%201%20.15%201.41L7.6%2018.01a1%201%200%200%201-.73.37h-.05c-.26%200-.52-.11-.71-.3l-4.03-4.09a.99.99%200%200%201%200-1.41.99.99%200%200%201%201.41%200l3.25%203.29%207.99-9.86Zm5.71.12a1%201%200%200%201%201.41-.15h-.01a1%201%200%200%201%20.15%201.41l-8.41%2010.45a1%201%200%200%201-.73.37h-.05c-.26%200-.52-.11-.71-.3l-1.36-1.26a.55.55%200%200%201-.02-.81l.56-.68c.21-.2.53-.21.75-.03l.71.58%207.71-9.58Z%22%3E%3C/path%3E%3C/svg%3E");
 }
-.content.unloaded::after {
-	content: '';
-	position: absolute;
-	top: 0;
-	left: 0;
-	right: 0;
-	bottom: 0;
-	background: rgba(128, 128, 128, 0.1);
-	border: 2px dashed rgba(128, 128, 128, 0.3);
+
+#conten :is(.ChatWassap,.ChatInsta) .neo-chat-audio-icon { display:block; background:currentColor; -webkit-mask:var(--neo-chat-audio-mask) center / contain no-repeat; mask:var(--neo-chat-audio-mask) center / contain no-repeat; }
+#conten .ChatWassap .neo-chat-audio-icon { width:22px; height:22px; }
+#conten .ChatInsta .neo-chat-audio-icon { width:16px; height:16px; }
+#conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) .neo-chat-audio-play { --neo-chat-audio-mask: var(--chat-reproducir); }
+#conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) .neo-chat-audio-pause { --neo-chat-audio-mask: var(--chat-pausa); }
+#conten .ChatWassap .chat-visto:empty::before { content:""; display:block; width:16px; height:16px; background:currentColor; -webkit-mask:var(--chat-leido) center / contain no-repeat; mask:var(--chat-leido) center / contain no-repeat; }
+
+/* Reproductor de audio del ejemplo de WhatsApp. */
+#conten .ChatWassap .wa-audio { width:100%; min-width:0; }
+#conten .ChatWassap .wa-audio audio { display:block; max-width:100%; }
+#conten .ChatWassap .wa-audio-ui { display:none; grid-template-columns:28px minmax(0, 1fr) 46px; grid-template-rows:32px 16px; column-gap:12px; min-height:68px; padding:15px 10px 5px; }
+#conten .ChatWassap .wa-audio.is-ready audio { display:none; }
+#conten .ChatWassap .wa-audio.is-ready .wa-audio-ui { display:grid; }
+#conten .ChatWassap .wa-audio-play { flex:0 0 28px; display:grid; place-items:center; width:28px; height:32px; padding:4px; border:0; background:transparent; color:#e9edef; cursor:pointer; }
+#conten .ChatWassap .wa-audio-speed { flex:0 0 46px; min-width:46px; height:22px; padding:0 6px; border:0; border-radius:12px; background:#101414; color:#e9edef; font:600 12px/1 Arial,sans-serif; cursor:pointer; }
+#conten .ChatWassap .wa-audio-speed:hover { background:#303838; }
+#conten .ChatWassap .wa-audio-speed:focus-visible { outline:2px solid #53bdeb; outline-offset:2px; }
+#conten .ChatWassap .wa-audio-play svg { width:22px; height:22px; fill:currentColor; }
+#conten .ChatWassap .wa-audio-icon-pause, #conten .ChatWassap .wa-audio.is-playing .wa-audio-icon-play { display:none; }
+#conten .ChatWassap .wa-audio.is-playing .wa-audio-icon-pause { display:block; }
+#conten .ChatWassap .wa-audio-right { display:contents; }
+#conten .ChatWassap .wa-audio-track { grid-column:2; grid-row:1; align-self:center; position:relative; min-width:0; height:26px; display:flex; align-items:center; }
+#conten .ChatWassap .wa-audio-wave { display:block; width:100%; height:24px; pointer-events:none; }
+#conten .ChatWassap .wa-audio-seek { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+#conten .ChatWassap .wa-audio-track::after { content:""; position:absolute; left:var(--wa-progress, 0%); top:50%; width:12px; height:12px; border-radius:50%; background:#53bdeb; transform:translate(-50%, -50%); pointer-events:none; }
+#conten .ChatWassap .wa-audio-track:has(.wa-audio-seek:focus-visible) { outline:2px solid #53bdeb; outline-offset:3px; border-radius:3px; }
+#conten .ChatWassap .wa-audio-times { grid-column:2; grid-row:2; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:2px 0 0; color:#aebac1; font:12px/1 Arial,sans-serif; font-variant-numeric:tabular-nums; }
+#conten .ChatWassap .wa-audio-message-time { display:inline-flex; align-items:center; gap:2px; }
+#conten .ChatWassap .wa-audio-speed { grid-column:3; grid-row:1; align-self:center; }
+#conten .ChatWassap .Content > .User1 .wa-audio-ui { grid-template-columns:46px 28px minmax(0, 1fr); }
+#conten .ChatWassap .Content > .User1 .wa-audio-speed { grid-column:1; }
+#conten .ChatWassap .Content > .User1 .wa-audio-play { grid-column:2; grid-row:1; align-self:center; }
+#conten .ChatWassap .Content > .User1 .wa-audio-track { grid-column:3; align-self:center; }
+#conten .ChatWassap .Content > .User1 .wa-audio-times { grid-column:3; }
+
+#conten .ChatWassap .wa-audio-times span { font:inherit; }
+
+/* Estructura común de Instagram y Twitter; cada servicio define sus propios colores. */
+#conten :is(.ChatInsta,.ChatTwitter) { width:min(100%, 560px); margin:auto; overflow:hidden; border-radius:8px; box-sizing:border-box; font:14px/1.35 Arial,sans-serif; color:#111b21; background:#fff; }
+#conten :is(.ChatInsta,.ChatTwitter) * { box-sizing:border-box; }
+#conten :is(.ChatInsta,.ChatTwitter) .Head { display:flex; align-items:center; gap:12px; height:62px; padding:10px 14px; background:#f0f2f5; }
+#conten :is(.ChatInsta,.ChatTwitter) .chat-avatar { display:block; flex:0 0 auto; width:40px; height:40px; }
+#conten :is(.ChatInsta,.ChatTwitter) .chat-avatar svg { display:block; width:100%; height:100%; }
+#conten :is(.ChatInsta,.ChatTwitter) .chat-head-name { min-width:0; flex:1; display:flex; flex-direction:column; }
+#conten :is(.ChatInsta,.ChatTwitter) .chat-head-name strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:15px; }
+#conten :is(.ChatInsta,.ChatTwitter) .chat-head-name small { font-size:12px; color:#667781; }
+#conten :is(.ChatWassap, .ChatInsta, .ChatTwitter) .Content { scrollbar-width:thin; scrollbar-color:#686a6a transparent; }
+#conten :is(.ChatWassap, .ChatInsta, .ChatTwitter) .Content::-webkit-scrollbar { width:6px; }
+#conten :is(.ChatWassap, .ChatInsta, .ChatTwitter) .Content::-webkit-scrollbar-thumb { background:#686a6a; border-radius:6px; }
+#conten :is(.ChatWassap, .ChatInsta, .ChatTwitter) .Content::-webkit-scrollbar-track { background:transparent; }
+#conten :is(.ChatInsta,.ChatTwitter) .Content { height:min(550px,65vh); overflow:auto; padding:12px clamp(12px,4vw,36px); }
+#conten :is(.ChatInsta,.ChatTwitter) .Content > .chat-fecha { width:fit-content; margin:15px auto; font-size:12px; text-align:center; color:#667781; }
+#conten :is(.ChatInsta,.ChatTwitter) .Content > :is(.User1,.User2) { width:fit-content; max-width:85%; margin:8px 0; overflow-wrap:anywhere; }
+#conten :is(.ChatInsta,.ChatTwitter) .Content > :is(.User1,.User2) img { display:block; width:100%; max-width:100%; height:auto; }
+body:not(.Edit) #conten :is(.ChatInsta,.ChatTwitter) .Content > :is(.User1,.User2) img { cursor:zoom-in; }
+#conten :is(.ChatInsta,.ChatTwitter) .Content > :is(.User1,.User2):has(audio) { width:min(300px, 85%); }
+#conten :is(.ChatInsta,.ChatTwitter) .Content > :is(.User1,.User2) audio { display:block; width:100%; max-width:100%; }
+#conten :is(.ChatInsta,.ChatTwitter) .Content > :is(.User1,.User2):has(img, video, audio) { padding:0; overflow:hidden; }
+#conten :is(.ChatInsta,.ChatTwitter) { background:#000; color:#d9d9d9; border:1px solid #35393b; }
+#conten :is(.ChatInsta,.ChatTwitter) .Head { justify-content:center; height:60px; padding:0 12px; background:#000; border-bottom:1px solid #35393b; }
+#conten :is(.ChatInsta,.ChatTwitter) .Head p { margin:0; color:inherit; font-size:1.5em; font-weight:bold; text-align:center; }
+#conten :is(.ChatInsta,.ChatTwitter) .Head { justify-content:flex-start; height:62px; padding:10px 14px; }
+#conten :is(.ChatInsta,.ChatTwitter) .Content { display:flex; flex-direction:column; padding:20px 5px 10px; }
+#conten :is(.ChatInsta,.ChatTwitter) .Content > * { flex-shrink:0; }
+#conten :is(.ChatInsta,.ChatTwitter) .Content > .chat-fecha { color:#b0b0b0; }
+#conten :is(.ChatInsta,.ChatTwitter) .Content > :is(.User1,.User2) { padding:0; overflow:hidden; background:transparent; color:inherit; border:1px solid #35393b; border-radius:15px; }
+#conten :is(.ChatInsta,.ChatTwitter) .Content > .User1 { margin-left:auto; background:#1d1f20; }
+#conten :is(.ChatInsta,.ChatTwitter) .Content > :is(.User1,.User2) p { margin:10px 15px; }
+#conten :is(.ChatInsta,.ChatTwitter) .Content > :is(.User1,.User2) audio { margin:3px; max-width:calc(100% - 6px); }
+
+/* Reproductor de audio del ejemplo de Instagram. */
+#conten .ChatInsta .ig-audio { width:100%; min-width:0; }
+#conten .ChatInsta .ig-audio audio { display:block; max-width:100%; }
+#conten .ChatInsta .ig-audio-ui { display:none; padding:12px; color:#d9d9d9; }
+#conten .ChatInsta .ig-audio.is-ready audio { display:none; }
+#conten .ChatInsta .ig-audio.is-ready .ig-audio-ui { display:block; }
+#conten .ChatInsta .ig-audio-row { display:flex; align-items:center; gap:7px; min-width:0; }
+#conten .ChatInsta .ig-audio-play { flex:0 0 24px; display:grid; place-items:center; width:24px; height:24px; padding:3px; border:0; border-radius:50%; background:#e9e9e9; color:#1d1f20; cursor:pointer; }
+#conten .ChatInsta .ig-audio-play svg { width:16px; height:16px; fill:currentColor; }
+#conten .ChatInsta .ig-audio-icon-pause, #conten .ChatInsta .ig-audio.is-playing .ig-audio-icon-play { display:none; }
+#conten .ChatInsta .ig-audio.is-playing .ig-audio-icon-pause { display:block; }
+#conten .ChatInsta .ig-audio-track { flex:1 1 auto; position:relative; min-width:0; height:24px; }
+#conten .ChatInsta .ig-audio-wave { display:block; width:100%; height:24px; pointer-events:none; }
+#conten .ChatInsta .ig-audio-seek { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+#conten .ChatInsta .ig-audio-track:has(.ig-audio-seek:focus-visible) { outline:2px solid #d9d9d9; outline-offset:2px; border-radius:3px; }
+#conten .ChatInsta .ig-audio-play:focus-visible { outline:2px solid #d9d9d9; outline-offset:2px; }
+#conten .ChatInsta .ig-audio-duration { flex:0 0 auto; min-width:42px; padding:4px 6px; border-radius:12px; background:#e9e9e9; color:#1d1f20; text-align:center; font:12px/1 Arial,sans-serif; font-variant-numeric:tabular-nums; }
+
+/* Edición de los chats personalizados */
+.neo-chat-toolbar,.neo-chat-trigger,.neo-chat-menu { position:fixed; z-index:99990; }
+.neo-chat-toolbar { display:flex; gap:4px; padding:5px; background:#202424; border:1px solid #3a4040; border-radius:8px; box-shadow:0 3px 12px #0008; }
+.neo-chat-toolbar[hidden],.neo-chat-trigger[hidden],.neo-chat-menu[hidden] { display:none; }
+.neo-chat-toolbar button,.neo-chat-trigger,.neo-chat-menu button { color:#e9edef; background:transparent; border:0; cursor:pointer; }
+.neo-chat-toolbar button { display:grid; place-items:center; width:34px; height:34px; padding:6px; border-radius:5px; font-size:21px; }
+.neo-chat-toolbar button:hover,.neo-chat-menu button:hover { background:#394040; }
+.neo-chat-toolbar svg { width:21px; height:21px; }
+.neo-chat-trigger { width:24px; height:24px; padding:0; border-radius:50%; background:#1b2222dd; font-size:20px; line-height:20px; }
+.neo-chat-menu { width:145px; padding:5px; border:1px solid #3a4040; border-radius:8px; background:#202424; box-shadow:0 4px 16px #0008; }
+.neo-chat-menu button { display:block; width:100%; text-align:left; padding:10px; border-radius:4px; font:inherit; }
+.neo-chat-dialog { width:min(440px,calc(100vw - 32px)); max-height:calc(100vh - 32px); padding:0; border:1px solid #4a5050; border-radius:12px; background:#202424; color:#e9edef; font:14px/1.4 Arial,sans-serif; }
+.neo-chat-dialog::backdrop { background:#0009; }
+.neo-chat-dialog form { display:flex; flex-direction:column; gap:12px; padding:18px; }
+.neo-chat-dialog header,.neo-chat-dialog footer { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.neo-chat-dialog header strong { font-size:17px; }
+.neo-chat-dialog label { display:flex; flex-direction:column; gap:5px; }
+.neo-chat-dialog input,.neo-chat-dialog select,.neo-chat-dialog textarea { box-sizing:border-box; width:100%; min-width:0; padding:9px; border:1px solid #555; border-radius:6px; background:#303636; color:#fff; font:inherit; }
+.neo-chat-dialog textarea { resize:vertical; white-space:pre-wrap; }
+.neo-chat-dialog [data-media] { display:grid; gap:10px; }
+.neo-chat-dialog [data-media][hidden] { display:none; }
+.neo-chat-dates { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.neo-chat-dialog button { border:0; border-radius:6px; padding:8px 12px; background:#495251; color:#fff; font:inherit; cursor:pointer; }
+.neo-chat-dialog header button { font-size:23px; line-height:1; padding:0 5px; background:transparent; }
+.neo-chat-dialog footer { justify-content:flex-end; }
+.neo-chat-error { margin:0; color:#ff9999; }
+#conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) .Content video { display:block; width:100%; max-width:100%; height:auto; }
+#conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) .neo-chat-message-text { white-space:pre-wrap; }
+#conten :is(.ChatInsta,.ChatTwitter) .neo-chat-meta { display:block; padding:0 10px 6px; color:#aaa; font:11px/1 Arial,sans-serif; text-align:right; }
+
+
+/* Posición y aspecto del editor del chat */
+.neo-chat-toolbar i { display:block; width:19px; height:19px; background-position:center; background-size:contain; background-repeat:no-repeat; filter:invert(1); }
+.neo-chat-toolbar i.edit { filter:invert(1); }
+.neo-chat-trigger { display:flex; align-items:center; justify-content:flex-end; width:44px; height:32px; padding:0 6px 0 0; border-radius:0 7px 0 0; background:transparent; color:#c3d1ca; }
+.neo-chat-trigger::before { content:""; position:absolute; top:0; right:0; width:min(3.2em, var(--neo-chat-grad-ancho, 3.2em)); height:min(3.2em, var(--neo-chat-grad-alto, 3.2em)); border-radius:0 var(--neo-chat-grad-radio-superior, 7px) var(--neo-chat-grad-radio-inferior, 0px) 0; background:linear-gradient(to bottom left, var(--neo-chat-fondo-mensaje, #242626) 0%, color-mix(in srgb, var(--neo-chat-fondo-mensaje, #242626) 70%, transparent) 20%, transparent 50%); pointer-events:none; }
+.neo-chat-trigger .nd-icon { position:relative; width:17px; height:17px; }
+body:not(.dark) .neo-chat-trigger { color:#354348; }
+body:not(.dark) #conten .ChatTwitter .neo-chat-trigger[data-chat-emisor="yo"] { color:#fff; }
+body:not(.Edit) .neo-chat-trigger, body.compat-menu-abierto .neo-chat-trigger { display:none !important; }
+body:has(#menuTap.active) .neo-chat-trigger { display:none !important; }
+.neo-chat-trigger[data-chat-tipo="instagram"] { width:52px; }
+
+/* El icono solo se muestra mientras se interactúa con un mensaje o su menú. */
+.neo-chat-trigger { visibility:hidden; pointer-events:none; }
+body.Edit:has(#conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) .Content > :is(.User1,.User2):hover) .neo-chat-trigger:not([hidden]),
+body.Edit:has(#conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) .Content > :is(.User1,.User2):focus-within) .neo-chat-trigger:not([hidden]),
+body.Edit .neo-chat-trigger:not([hidden]):hover,
+body.Edit .neo-chat-trigger:not([hidden]):focus-visible,
+body.Edit:has(.neo-chat-menu:not([hidden])) .neo-chat-trigger:not([hidden]) { visibility:visible; pointer-events:auto; }
+
+
+.neo-chat-dialog { position:fixed; z-index:99991; box-sizing:border-box; overflow:auto; margin:0; max-width:calc(100vw - 8px); background:#202424; }
+.neo-chat-dialog[hidden] { display:none; }
+.neo-chat-dialog form { gap:9px; padding:12px; }
+.neo-chat-dialog header strong { font-size:15px; }
+.neo-chat-dialog input,.neo-chat-dialog select,.neo-chat-dialog textarea { padding:7px; }
+.neo-chat-dialog input[type="date"], .neo-chat-dialog input[type="time"] { color-scheme:dark; }
+.neo-chat-dialog :is(input, select, textarea):focus { outline:2px solid #e9edef; outline-offset:0; border-color:transparent; }
+
+/* Perfil y acciones del chat */
+.neo-chat-dialog form[hidden] { display:none; }
+.neo-chat-dialog label[hidden] { display:none; }
+
+.neo-chat-source-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.neo-chat-source-heading button { padding:5px 10px; }
+.neo-chat-dialog input[type="file"][hidden] { display:none; }
+
+.neo-chat-profile-trigger { position:fixed; z-index:99990; padding:0; border:0; border-radius:50%; background:transparent; cursor:pointer; }
+.neo-chat-profile-trigger:hover,.neo-chat-profile-trigger:focus-visible { outline:2px solid #8ccfbd; outline-offset:2px; }
+#conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) .Head .chat-avatar { position:relative; overflow:hidden; border-radius:50%; }
+#conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) .Head .chat-avatar img { display:block; width:100%; height:100%; object-fit:cover; }
+#conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) .Head .chat-avatar:has(img) svg { display:none; }
+body.Edit #conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) .Head :is(.chat-head-name strong, p) { cursor:text; }
+body.Edit #conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) .Head [contenteditable=true]:focus { outline:1px solid #8ccfbd; outline-offset:3px; border-radius:2px; }
+.neo-chat-menu button { display:flex; align-items:center; gap:10px; }
+.neo-chat-menu button i { display:block; flex:0 0 15px; width:15px; height:15px; background-position:center; background-size:contain; background-repeat:no-repeat; }
+.neo-chat-menu button i.edit { filter:invert(1); }
+.neo-chat-menu button i.neo-chat-delete { background-image:var(--papelera); filter:invert(1); }
+
+/* Los controles del chat solo aparecen al editar y nunca sobre otras ventanas. */
+body:not(.Edit) .neo-chat-editor-ui, body:has(#menuTap.active) .neo-chat-editor-ui { display:none !important; }
+
+/* La barra pertenece al chat: CSS la ancla y el propio chat la recorta. */
+#conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) { position:relative; }
+#conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) > .neo-chat-toolbar { position:absolute; left:50%; bottom:5px; transform:translateX(-50%); z-index:2; }
+body:not(.Edit) #conten .neo-chat-toolbar, body:has(#menuTap.active) #conten .neo-chat-toolbar { display:none !important; }
+
+/* Barra y formulario comparten un anclaje en la parte inferior del chat. */
+#conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) > .neo-chat-dock { position:absolute; z-index:2; left:50%; bottom:5px; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:5px; width:min(440px,calc(100% - 16px)); max-height:calc(100% - 70px); pointer-events:none; }
+#conten .neo-chat-dock > .neo-chat-toolbar { position:relative; flex:none; pointer-events:auto; }
+#conten .neo-chat-dock > .neo-chat-dialog { position:relative; left:auto; top:auto; width:100%; min-height:0; max-height:410px; flex:0 1 auto; pointer-events:auto; }
+body:not(.Edit) #conten .neo-chat-dock, body:has(#menuTap.active) #conten .neo-chat-dock { display:none !important; }
+body.Edit #conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) .Content { padding-bottom:70px; scroll-padding-bottom:70px; }
+
+
+
+
+
+
+/* Temas claros personalizados de WhatsApp e Instagram. */
+body:not(.dark) #conten .ChatWassap { background:#f7f3eb; color:#111b21; }
+body:not(.dark) #conten .ChatWassap .Head { background:#f7f3eb; color:#111b21; }
+body:not(.dark) #conten .ChatWassap .Content { background:#f7f3eb url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22100%22%20height%3D%22100%22%20viewBox%3D%220%200%20100%20100%22%20fill%3D%22none%22%20stroke%3D%22%23e8e5dd%22%20stroke-opacity%3D%221%22%20stroke-width%3D%221.1%22%3E%3Cpath%20d%3D%22M8%2016q5-8%2012%200l2%205-6%207-6-4zM44%206l12%206-7%2012-11-6zM72%204q10%203%206%2013t-13%203q-7-8%207-16zM12%2052l12-5%205%2012-11%205zM45%2042q5-8%2014%200l1%207-9%205-8-5zM78%2042l11-2%202%2012-12%203zM4%2082q6-9%2015-3l1%209-12%204zM35%2078l6-9%2010%205-3%2011zM70%2073q7-6%2014%201t-2%2012-12-2z%22%2F%3E%3Ccircle%20cx%3D%2228%22%20cy%3D%2234%22%20r%3D%223%22%2F%3E%3Ccircle%20cx%3D%2267%22%20cy%3D%2262%22%20r%3D%223%22%2F%3E%3Cpath%20d%3D%22M3%2036l7%203M85%2027l8%203M56%2094l8-5M91%2091l4-8%22%2F%3E%3C%2Fsvg%3E"); }
+body:not(.dark) #conten .ChatWassap .Content > .User2 { background:#ffffff; color:#111b21; }
+body:not(.dark) #conten .ChatWassap .Content > .User1 { background:#e7ffdb; color:#111b21; }
+body:not(.dark) #conten .ChatWassap .Content > .chat-fecha { background:#fff; color:#53636b; }
+body:not(.dark) #conten .ChatWassap .chat-hora, body:not(.dark) #conten .ChatWassap .wa-audio-times { color:#53636b; }
+body:not(.dark) #conten .ChatWassap .Content > :is(.User1,.User2) > .chat-hora { color:#fff; }
+body:not(.dark) #conten .ChatWassap .wa-audio-play { color:#54656f; }
+body:not(.dark) #conten .ChatWassap .wa-audio-wave { filter:brightness(.65); }
+body:not(.dark) #conten .ChatInsta { background:#fff; color:#1c1e21; border-color:#e9e9e9; }
+body:not(.dark) #conten .ChatInsta .Head { background:#fff; color:#1c1e21; border-color:#e9e9e9; }
+body:not(.dark) #conten .ChatInsta .Content > .User2 { background:#fff; color:#1c1e21; border-color:#e9e9e9; }
+body:not(.dark) #conten .ChatInsta .Content > .User1 { background:#efefef; color:#1c1e21; border-color:#efefef; }
+body:not(.dark) #conten .ChatInsta .Content > .chat-fecha, body:not(.dark) #conten .ChatInsta .neo-chat-meta { color:#65676b; }
+body:not(.dark) #conten .ChatInsta .ig-audio-ui { color:#1c1e21; }
+body:not(.dark) #conten .ChatInsta .ig-audio-wave { filter:brightness(.55); }
+
+/* Chat personalizado de Twitter. */
+#conten .ChatTwitter { background:#000; color:#e7e9ea; border-color:#2f3336; }
+#conten .ChatTwitter .Head { background:#000; color:#e7e9ea; border-color:#2f3336; }
+#conten .ChatTwitter .Content > .User2 { background:#16181c; border-color:#16181c; color:#e7e9ea; }
+#conten .ChatTwitter .Content > .User1 { background:#1d9bf0; border-color:#1d9bf0; color:#fff; }
+#conten .ChatTwitter .Content > :is(.User1,.User2) { border-radius:20px; }
+#conten .ChatTwitter .Content > .User2 { border-bottom-left-radius:0; }
+#conten .ChatTwitter .Content > .User1 { border-bottom-right-radius:0; }
+#conten .ChatTwitter .Content > :is(.User1,.User2),
+#conten .ChatTwitter .Content > :is(.User1,.User2):has(img,video,audio) { position:relative; overflow:visible; margin-bottom:22px; }
+#conten .ChatTwitter .Content > :is(.User1,.User2) > :is(img,video) { border-radius:inherit; }
+#conten .ChatTwitter .Content > :is(.User1,.User2) > .neo-chat-meta { position:absolute; top:calc(100% + 4px); padding:0; color:#a0aab4; white-space:nowrap; }
+#conten .ChatTwitter .Content > .User1 > .neo-chat-meta { right:0; text-align:right; }
+#conten .ChatTwitter .Content > .User2 > .neo-chat-meta { left:0; text-align:left; }
+body:not(.dark) #conten .ChatTwitter { background:#fff; color:#0f1419; border-color:#e9e9e9; }
+body:not(.dark) #conten .ChatTwitter .Head { background:#fff; color:#0f1419; border-color:#e9e9e9; }
+body:not(.dark) #conten .ChatTwitter .Content > .User2 { background:#eff3f4; border-color:#eff3f4; color:#0f1419; }
+body:not(.dark) #conten .ChatTwitter .Content > .User1 { background:#1d9bf0; border-color:#1d9bf0; color:#fff; }
+body:not(.dark) #conten .ChatTwitter .Content > :is(.User1,.User2) > .neo-chat-meta { color:#667781; }
+#conten .ChatTwitter .Head { background:#022e49; color:#fff; border-bottom:0; }
+body:not(.dark) #conten .ChatTwitter .Head { background:#3fabf3; color:#0f1419; }
+#conten .ChatTwitter .neo-chat-toolbar button[title="Añadir audio"] { display:none; }
+
+/* Marcas discretas en las cabeceras de los chats personalizados. */
+:root {
+  --marca-whatsapp: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%20fill=%22black%22%3E%3Cpath%20d=%22M20.52%203.48A11.93%2011.93%200%200%200%2012.02%200C5.4%200%20.02%205.38.02%2012c0%202.12.55%204.2%201.6%206.04L0%2024l6.1-1.6A11.97%2011.97%200%200%200%2012.02%2024C18.63%2024%2024%2018.62%2024%2012c0-3.2-1.25-6.23-3.48-8.52ZM12.02%2021.97c-1.84%200-3.64-.5-5.22-1.43l-.37-.22-3.62.95.97-3.53-.24-.37A9.93%209.93%200%200%201%202.05%2012c0-5.5%204.47-9.97%209.97-9.97%202.66%200%205.16%201.03%207.04%202.92A9.88%209.88%200%200%201%2021.97%2012c0%205.5-4.46%209.97-9.95%209.97Zm5.47-7.45c-.3-.15-1.77-.87-2.04-.97-.28-.1-.48-.15-.68.15-.2.3-.77.97-.94%201.17-.17.2-.35.22-.65.07-.3-.15-1.27-.47-2.42-1.5-.9-.8-1.5-1.78-1.68-2.08-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.53.15-.17.2-.3.3-.5.1-.2.05-.38-.03-.53-.07-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2%200-.52.07-.8.37-.27.3-1.04%201.02-1.04%202.5s1.07%202.9%201.22%203.1c.15.2%202.1%203.2%205.08%204.49.71.31%201.26.5%201.69.64.71.22%201.37.19%201.88.11.57-.08%201.77-.72%202.02-1.42.25-.7.25-1.3.17-1.43-.07-.12-.27-.2-.57-.35Z%22/%3E%3C/svg%3E");
+  --marca-instagram: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%20fill=%22none%22%20stroke=%22black%22%20stroke-width=%222%22%3E%3Crect%20x=%223%22%20y=%223%22%20width=%2218%22%20height=%2218%22%20rx=%225%22/%3E%3Ccircle%20cx=%2212%22%20cy=%2212%22%20r=%224%22/%3E%3Ccircle%20cx=%2217.5%22%20cy=%226.5%22%20r=%221%22%20fill=%22black%22%20stroke=%22none%22/%3E%3C/svg%3E");
+  --marca-twitter: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%20fill=%22black%22%3E%3Cpath%20d=%22M23%204.7a9.3%209.3%200%200%201-2.7.7%204.7%204.7%200%200%200%202.1-2.6%209.4%209.4%200%200%201-3%201.1%204.7%204.7%200%200%200-8.1%203.2c0%20.4%200%20.7.1%201.1A13.3%2013.3%200%200%201%201.8%203.3a4.7%204.7%200%200%200%201.5%206.3A4.6%204.6%200%200%201%201.2%209v.1a4.7%204.7%200%200%200%203.8%204.6%204.8%204.8%200%200%201-2.1.1%204.7%204.7%200%200%200%204.4%203.3A9.4%209.4%200%200%201%20.3%2019a13.2%2013.2%200%200%200%207.2%202.1c8.6%200%2013.3-7.1%2013.3-13.3v-.6A9.5%209.5%200%200%200%2023%204.7Z%22/%3E%3C/svg%3E");
+}
+#conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) .Head::after { content:""; display:block; flex:0 0 20px; width:20px; height:20px; margin-left:auto; background:currentColor; opacity:.38; pointer-events:none; -webkit-mask:var(--marca-chat) center / contain no-repeat; mask:var(--marca-chat) center / contain no-repeat; }
+#conten .ChatWassap .Head { --marca-chat:var(--marca-whatsapp); }
+#conten .ChatInsta .Head { --marca-chat:var(--marca-instagram); }
+#conten .ChatTwitter .Head { --marca-chat:var(--marca-twitter); }
+
+@supports not selector(:has(*)) {
+  body.Edit .neo-chat-trigger:not([hidden]) { visibility:visible; pointer-events:auto; }
+  body:not(.Edit) .neo-chat-editor-ui, body:not(.Edit) #conten :is(.neo-chat-toolbar,.neo-chat-dock) { display:none !important; }
+  body.compat-menu-abierto .neo-chat-editor-ui, body.compat-menu-abierto #conten :is(.neo-chat-toolbar,.neo-chat-dock) { display:none !important; }
+  #conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) .Head .chat-avatar img { position:absolute; inset:0; z-index:1; }
 }
 </style>
 <script id="NeoDocCustomTemplates" type="application/x-neodoc-templates">W10=</script>
+<script id="NeoDocCustomScript" type="application/x-neodoc-script">Ly8gUmVwcm9kdWN0b3JlcyBkZSBhdWRpbyBkZSBsb3MgZWplbXBsb3MgcGVyc29uYWxpemFkb3MgZGUgV2hhdHNBcHAgZSBJbnN0YWdyYW0uCigoKSA9PiB7CiAgaWYgKHdpbmRvdy5fX25lb0RvY1doYXRzQXVkaW9JbnN0YWxhZG8pIHJldHVybjsKICB3aW5kb3cuX19uZW9Eb2NXaGF0c0F1ZGlvSW5zdGFsYWRvID0gdHJ1ZTsKLy8gUmV0aXJhIGRlIGxhcyBjb3BpYXMgZWwgZXN0YWRvIHRlbXBvcmFsIGRlIHJlcHJvZHVjY2nDs24gZGUgbG9zIGNoYXRzLgpkb2N1bWVudC5hZGRFdmVudExpc3RlbmVyKCJuZW9kb2M6bm9ybWFsaXphci1jb3BpYSIsIChldmVudG8pID0+IHsKICBjb25zdCByYWl6ID0gZXZlbnRvLmRldGFpbDsKICBpZiAoIXJhaXo/LnF1ZXJ5U2VsZWN0b3JBbGwpIHJldHVybjsKICByYWl6LnF1ZXJ5U2VsZWN0b3JBbGwoJy5uZW8tY2hhdC1kb2NrW2RhdGEtbmVvZG9jLXRlbXBvcmFsXSwgLm5lby1jaGF0LXRvb2xiYXJbZGF0YS1uZW9kb2MtdGVtcG9yYWxdJykuZm9yRWFjaChuID0+IG4ucmVtb3ZlKCkpOwogIHJhaXoucXVlcnlTZWxlY3RvckFsbCgnLkNoYXRXYXNzYXAgLkhlYWQgLmNoYXQtaGVhZC1uYW1lIHN0cm9uZywgOmlzKC5DaGF0SW5zdGEsLkNoYXRUd2l0dGVyKSAuSGVhZCA+IHAnKS5mb3JFYWNoKG4gPT4gbi5yZW1vdmVBdHRyaWJ1dGUoJ2NvbnRlbnRlZGl0YWJsZScpKTsKICByYWl6LnF1ZXJ5U2VsZWN0b3JBbGwoJy5DaGF0V2Fzc2FwIC53YS1hdWRpbywgLkNoYXRJbnN0YSAuaWctYXVkaW8nKS5mb3JFYWNoKHJlcHJvZHVjdG9yID0+IHsKICAgIHJlcHJvZHVjdG9yLmNsYXNzTGlzdC5yZW1vdmUoJ2lzLXJlYWR5JywgJ2lzLXBsYXlpbmcnKTsKICAgIHJlcHJvZHVjdG9yLnN0eWxlLnJlbW92ZVByb3BlcnR5KCctLXdhLXByb2dyZXNzJyk7CiAgICBpZiAoIXJlcHJvZHVjdG9yLmdldEF0dHJpYnV0ZSgnc3R5bGUnKT8udHJpbSgpKSByZXByb2R1Y3Rvci5yZW1vdmVBdHRyaWJ1dGUoJ3N0eWxlJyk7CiAgICByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yQWxsKCcud2EtYXVkaW8td2F2ZSwgLmlnLWF1ZGlvLXdhdmUnKS5mb3JFYWNoKG4gPT4geyBuLnJlbW92ZUF0dHJpYnV0ZSgnd2lkdGgnKTsgbi5yZW1vdmVBdHRyaWJ1dGUoJ2hlaWdodCcpOyB9KTsKICAgIHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3JBbGwoJy53YS1hdWRpby10cmFjaywgLmlnLWF1ZGlvLXRyYWNrJykuZm9yRWFjaChuID0+IG4ucmVtb3ZlQXR0cmlidXRlKCd0aXRsZScpKTsKICAgIHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3JBbGwoJy53YS1hdWRpby1zZWVrLCAuaWctYXVkaW8tc2VlaycpLmZvckVhY2gobiA9PiB7IG4udmFsdWU9JzAnOyBuLnNldEF0dHJpYnV0ZSgndmFsdWUnLCcwJyk7IG4uc2V0QXR0cmlidXRlKCdhcmlhLXZhbHVldGV4dCcsJzA6MDAnKTsgfSk7CiAgICByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yQWxsKCcud2EtYXVkaW8tY3VycmVudCwgLmlnLWF1ZGlvLWR1cmF0aW9uJykuZm9yRWFjaChuID0+IG4udGV4dENvbnRlbnQ9JzA6MDAnKTsKICAgIHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3JBbGwoJy53YS1hdWRpby1wbGF5LCAuaWctYXVkaW8tcGxheScpLmZvckVhY2gobiA9PiBuLnNldEF0dHJpYnV0ZSgnYXJpYS1sYWJlbCcsJ1JlcHJvZHVjaXIgYXVkaW8nKSk7CiAgICByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yQWxsKCcud2EtYXVkaW8tc3BlZWQnKS5mb3JFYWNoKG4gPT4geyBuLnRleHRDb250ZW50PScxJzsgbi5zZXRBdHRyaWJ1dGUoJ2FyaWEtbGFiZWwnLCdWZWxvY2lkYWQgZGUgcmVwcm9kdWNjacOzbjogMcOXJyk7IH0pOwogIH0pOwp9KTsKICBjb25zdCBzZWxlY3RvciA9ICIjY29udGVuIC5DaGF0V2Fzc2FwIC53YS1hdWRpbyI7CiAgY29uc3Qgc2VsZWN0b3JJbnN0YWdyYW0gPSAiI2NvbnRlbiAuQ2hhdEluc3RhIC5pZy1hdWRpbyI7CiAgY29uc3QgZm9ybWF0byA9IChzZWd1bmRvcykgPT4gewogICAgaWYgKCFOdW1iZXIuaXNGaW5pdGUoc2VndW5kb3MpIHx8IHNlZ3VuZG9zIDwgMCkgcmV0dXJuICIwOjAwIjsKICAgIGNvbnN0IHRvdGFsID0gTWF0aC5mbG9vcihzZWd1bmRvcyksIGhvcmFzID0gTWF0aC5mbG9vcih0b3RhbCAvIDM2MDApOwogICAgY29uc3QgbWludXRvcyA9IE1hdGguZmxvb3IodG90YWwgLyA2MCkgJSA2MCwgcmVzdG8gPSBTdHJpbmcodG90YWwgJSA2MCkucGFkU3RhcnQoMiwgIjAiKTsKICAgIHJldHVybiBob3JhcyA/IGAke2hvcmFzfToke1N0cmluZyhtaW51dG9zKS5wYWRTdGFydCgyLCAiMCIpfToke3Jlc3RvfWAgOiBgJHttaW51dG9zfToke3Jlc3RvfWA7CiAgfTsKICBjb25zdCBhbmFsaXNpcyA9IG5ldyBXZWFrTWFwKCk7CiAgY29uc3QgZm9ybWFzRGVPbmRhID0gbmV3IFdlYWtNYXAoKTsKICBjb25zdCBsaWVuem9zT2JzZXJ2YWRvcyA9IG5ldyBXZWFrU2V0KCk7CiAgY29uc3QgbGltaXRlQXVkaW8gPSAyNSAqIDEwMjQgKiAxMDI0OwogIGNvbnN0IG51bWVyb0JhcnJhcyA9IDQ1OwogIGNvbnN0IHBpbnRhckZvcm1hID0gKHJlcHJvZHVjdG9yLCBhbHR1cmFzKSA9PiB7CiAgICBjb25zdCBhdWRpbyA9IHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoImF1ZGlvIik7CiAgICBjb25zdCBsaWVuem8gPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCIud2EtYXVkaW8td2F2ZSwgLmlnLWF1ZGlvLXdhdmUiKTsKICAgIGlmICghYXVkaW8gfHwgIWxpZW56bykgcmV0dXJuOwogICAgaWYgKGFsdHVyYXMpIGZvcm1hc0RlT25kYS5zZXQoYXVkaW8sIGFsdHVyYXMpOwogICAgY29uc3QgYW5jaG8gPSBsaWVuem8uY2xpZW50V2lkdGgsIGFsdG8gPSBsaWVuem8uY2xpZW50SGVpZ2h0OwogICAgaWYgKCFhbmNobyB8fCAhYWx0bykgcmV0dXJuOwogICAgY29uc3QgZHByID0gTWF0aC5taW4od2luZG93LmRldmljZVBpeGVsUmF0aW8gfHwgMSwgMik7CiAgICBjb25zdCBhbmNob1JlYWwgPSBNYXRoLnJvdW5kKGFuY2hvICogZHByKSwgYWx0b1JlYWwgPSBNYXRoLnJvdW5kKGFsdG8gKiBkcHIpOwogICAgaWYgKGxpZW56by53aWR0aCAhPT0gYW5jaG9SZWFsIHx8IGxpZW56by5oZWlnaHQgIT09IGFsdG9SZWFsKSB7IGxpZW56by53aWR0aCA9IGFuY2hvUmVhbDsgbGllbnpvLmhlaWdodCA9IGFsdG9SZWFsOyB9CiAgICBjb25zdCBjdHggPSBsaWVuem8uZ2V0Q29udGV4dCgiMmQiKTsKICAgIGlmICghY3R4KSByZXR1cm47CiAgICBjdHguc2V0VHJhbnNmb3JtKGRwciwgMCwgMCwgZHByLCAwLCAwKTsKICAgIGN0eC5jbGVhclJlY3QoMCwgMCwgYW5jaG8sIGFsdG8pOwogICAgY29uc3Qgbml2ZWxlcyA9IGZvcm1hc0RlT25kYS5nZXQoYXVkaW8pIHx8IFtdOwogICAgY29uc3QgZHVyYWNpb24gPSBOdW1iZXIuaXNGaW5pdGUoYXVkaW8uZHVyYXRpb24pICYmIGF1ZGlvLmR1cmF0aW9uID4gMCA/IGF1ZGlvLmR1cmF0aW9uIDogMDsKICAgIGNvbnN0IHByb2dyZXNvID0gZHVyYWNpb24gPyBNYXRoLm1heCgwLCBNYXRoLm1pbigxLCBhdWRpby5jdXJyZW50VGltZSAvIGR1cmFjaW9uKSkgOiAwOwogICAgY29uc3QgcGFzbyA9IGFuY2hvIC8gbnVtZXJvQmFycmFzLCBncm9zb3IgPSBNYXRoLm1pbigyLCBwYXNvICogLjYpOwogICAgZm9yIChsZXQgaSA9IDA7IGkgPCBudW1lcm9CYXJyYXM7IGkrKykgewogICAgICBjb25zdCBhbHR1cmEgPSBNYXRoLm1heCgxLCBhbHRvICogTWF0aC5tYXgoMCwgTWF0aC5taW4oMTAwLCBuaXZlbGVzW2ldIHx8IDApKSAvIDEwMCk7CiAgICAgIGNvbnN0IGluc3RhZ3JhbSA9IHJlcHJvZHVjdG9yLmNsYXNzTGlzdC5jb250YWlucygiaWctYXVkaW8iKTsKICAgICAgY29uc3QgZW52aWFkbyA9ICFpbnN0YWdyYW0gJiYgISFyZXByb2R1Y3Rvci5jbG9zZXN0KCIuVXNlcjEiKTsKICAgICAgY3R4LmZpbGxTdHlsZSA9IChpICsgLjUpIC8gbnVtZXJvQmFycmFzIDw9IHByb2dyZXNvID8gKGluc3RhZ3JhbSA/ICIjZTllOWU5IiA6ICIjNTNiZGViIikgOiAoaW5zdGFncmFtID8gIiM4NTg5OGEiIDogZW52aWFkbyA/ICIjNzBhOTlhIiA6ICIjYWViYWMxIik7CiAgICAgIGN0eC5maWxsUmVjdCgoaSArIC41KSAqIHBhc28gLSBncm9zb3IgLyAyLCAoYWx0byAtIGFsdHVyYSkgLyAyLCBncm9zb3IsIGFsdHVyYSk7CiAgICB9CiAgfTsKICBjb25zdCBvYnNlcnZhZG9yT25kYXMgPSB0eXBlb2YgUmVzaXplT2JzZXJ2ZXIgPT09ICJmdW5jdGlvbiIgPyBuZXcgUmVzaXplT2JzZXJ2ZXIoKGVudHJhZGFzKSA9PiB7CiAgICBlbnRyYWRhcy5mb3JFYWNoKCh7IHRhcmdldCB9KSA9PiB7CiAgICAgIGNvbnN0IHJlcHJvZHVjdG9yID0gdGFyZ2V0LmNsb3Nlc3QoIi53YS1hdWRpbywgLmlnLWF1ZGlvIik7CiAgICAgIGlmIChyZXByb2R1Y3RvcikgcGludGFyRm9ybWEocmVwcm9kdWN0b3IpOwogICAgfSk7CiAgfSkgOiBudWxsOwogIGNvbnN0IGFuYWxpemFyQXVkaW8gPSBhc3luYyAocmVwcm9kdWN0b3IpID0+IHsKICAgIGNvbnN0IGF1ZGlvID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiYXVkaW8iKTsKICAgIGNvbnN0IHBpc3RhID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiLndhLWF1ZGlvLXRyYWNrLCAuaWctYXVkaW8tdHJhY2siKTsKICAgIGlmICghYXVkaW8gfHwgIXBpc3RhKSByZXR1cm47CiAgICBjb25zdCBmdWVudGUgPSBhdWRpby5oYXNBdHRyaWJ1dGUoInNyYyIpID8gYXVkaW8uc3JjIDogKGF1ZGlvLmN1cnJlbnRTcmMgfHwgYXVkaW8ucXVlcnlTZWxlY3Rvcigic291cmNlW3NyY10iKT8uc3JjIHx8ICIiKTsKICAgIGlmICghZnVlbnRlKSByZXR1cm47CiAgICBjb25zdCBhbnRlcmlvciA9IGFuYWxpc2lzLmdldChhdWRpbyk7CiAgICBpZiAoYW50ZXJpb3I/LmZ1ZW50ZSA9PT0gZnVlbnRlKSByZXR1cm47CiAgICBhbnRlcmlvcj8uY29udHJvbC5hYm9ydCgpOwogICAgY29uc3QgY29udHJvbCA9IG5ldyBBYm9ydENvbnRyb2xsZXIoKTsKICAgIGNvbnN0IGVzdGFkbyA9IHsgZnVlbnRlLCBjb250cm9sIH07CiAgICBhbmFsaXNpcy5zZXQoYXVkaW8sIGVzdGFkbyk7CiAgICBjb25zdCBiYXJyYXMgPSBudW1lcm9CYXJyYXM7CiAgICBwaW50YXJGb3JtYShyZXByb2R1Y3RvciwgQXJyYXkoYmFycmFzKS5maWxsKDApKTsKICAgIHBpc3RhLnRpdGxlID0gIkFuYWxpemFuZG8gbGEgZm9ybWEgZGUgb25kYSI7CiAgICBjb25zdCB0ZW1wb3JpemFkb3IgPSBzZXRUaW1lb3V0KCgpID0+IGNvbnRyb2wuYWJvcnQoKSwgMTUwMDApOwogICAgbGV0IGNvbnRleHRvID0gbnVsbDsKICAgIHRyeSB7CiAgICAgIGlmIChOdW1iZXIuaXNGaW5pdGUoYXVkaW8uZHVyYXRpb24pICYmIGF1ZGlvLmR1cmF0aW9uID4gOTAwKSB0aHJvdyBuZXcgRXJyb3IoIkF1ZGlvIGRlbWFzaWFkbyBsYXJnbyIpOwogICAgICBjb25zdCByZXNwdWVzdGEgPSBhd2FpdCBmZXRjaChmdWVudGUsIHsgc2lnbmFsOiBjb250cm9sLnNpZ25hbCwgY3JlZGVudGlhbHM6ICJzYW1lLW9yaWdpbiIgfSk7CiAgICAgIGlmICghcmVzcHVlc3RhLm9rIHx8IE51bWJlcihyZXNwdWVzdGEuaGVhZGVycy5nZXQoImNvbnRlbnQtbGVuZ3RoIikpID4gbGltaXRlQXVkaW8pIHRocm93IG5ldyBFcnJvcigiQXVkaW8gbm8gZGlzcG9uaWJsZSBvIGRlbWFzaWFkbyBncmFuZGUiKTsKICAgICAgbGV0IGRhdG9zOwogICAgICBpZiAocmVzcHVlc3RhLmJvZHk/LmdldFJlYWRlcikgewogICAgICAgIGNvbnN0IGxlY3RvciA9IHJlc3B1ZXN0YS5ib2R5LmdldFJlYWRlcigpLCBwYXJ0ZXMgPSBbXTsKICAgICAgICBsZXQgdG90YWwgPSAwOwogICAgICAgIHdoaWxlICh0cnVlKSB7CiAgICAgICAgICBjb25zdCB7IHZhbHVlLCBkb25lIH0gPSBhd2FpdCBsZWN0b3IucmVhZCgpOwogICAgICAgICAgaWYgKGRvbmUpIGJyZWFrOwogICAgICAgICAgdG90YWwgKz0gdmFsdWUuYnl0ZUxlbmd0aDsKICAgICAgICAgIGlmICh0b3RhbCA+IGxpbWl0ZUF1ZGlvKSB7IGF3YWl0IGxlY3Rvci5jYW5jZWwoKTsgdGhyb3cgbmV3IEVycm9yKCJBdWRpbyBkZW1hc2lhZG8gZ3JhbmRlIik7IH0KICAgICAgICAgIHBhcnRlcy5wdXNoKHZhbHVlKTsKICAgICAgICB9CiAgICAgICAgZGF0b3MgPSBuZXcgVWludDhBcnJheSh0b3RhbCk7CiAgICAgICAgbGV0IHBvc2ljaW9uID0gMDsKICAgICAgICBwYXJ0ZXMuZm9yRWFjaCgocGFydGUpID0+IHsgZGF0b3Muc2V0KHBhcnRlLCBwb3NpY2lvbik7IHBvc2ljaW9uICs9IHBhcnRlLmJ5dGVMZW5ndGg7IH0pOwogICAgICB9IGVsc2UgewogICAgICAgIGRhdG9zID0gbmV3IFVpbnQ4QXJyYXkoYXdhaXQgcmVzcHVlc3RhLmFycmF5QnVmZmVyKCkpOwogICAgICAgIGlmIChkYXRvcy5ieXRlTGVuZ3RoID4gbGltaXRlQXVkaW8pIHRocm93IG5ldyBFcnJvcigiQXVkaW8gZGVtYXNpYWRvIGdyYW5kZSIpOwogICAgICB9CiAgICAgIGNvbnN0IENvbnRleHRvID0gd2luZG93LkF1ZGlvQ29udGV4dCB8fCB3aW5kb3cud2Via2l0QXVkaW9Db250ZXh0OwogICAgICBpZiAoIUNvbnRleHRvKSB0aHJvdyBuZXcgRXJyb3IoIkFuYWxpc2lzIG5vIGRpc3BvbmlibGUiKTsKICAgICAgY29udGV4dG8gPSBuZXcgQ29udGV4dG8oeyBzYW1wbGVSYXRlOiA4MDAwIH0pOwogICAgICBjb25zdCBzb25pZG8gPSBhd2FpdCBjb250ZXh0by5kZWNvZGVBdWRpb0RhdGEoZGF0b3MuYnVmZmVyKTsKICAgICAgaWYgKGNvbnRyb2wuc2lnbmFsLmFib3J0ZWQgfHwgYW5hbGlzaXMuZ2V0KGF1ZGlvKSAhPT0gZXN0YWRvIHx8ICFyZXByb2R1Y3Rvci5pc0Nvbm5lY3RlZCkgcmV0dXJuOwogICAgICBjb25zdCB2YWxvcmVzID0gW107CiAgICAgIGZvciAobGV0IGluZGljZSA9IDA7IGluZGljZSA8IGJhcnJhczsgaW5kaWNlKyspIHsKICAgICAgICBjb25zdCBpbmljaW8gPSBNYXRoLmZsb29yKGluZGljZSAqIHNvbmlkby5sZW5ndGggLyBiYXJyYXMpOwogICAgICAgIGNvbnN0IGZpbiA9IE1hdGguZmxvb3IoKGluZGljZSArIDEpICogc29uaWRvLmxlbmd0aCAvIGJhcnJhcyk7CiAgICAgICAgY29uc3QgcGFzbyA9IE1hdGgubWF4KDEsIE1hdGguZmxvb3IoKGZpbiAtIGluaWNpbykgLyA1MTIpKTsKICAgICAgICBsZXQgc3VtYSA9IDAsIG11ZXN0cmFzID0gMDsKICAgICAgICBmb3IgKGxldCBjYW5hbCA9IDA7IGNhbmFsIDwgc29uaWRvLm51bWJlck9mQ2hhbm5lbHM7IGNhbmFsKyspIHsKICAgICAgICAgIGNvbnN0IGNhbmFsRGF0b3MgPSBzb25pZG8uZ2V0Q2hhbm5lbERhdGEoY2FuYWwpOwogICAgICAgICAgZm9yIChsZXQgaSA9IGluaWNpbzsgaSA8IGZpbjsgaSArPSBwYXNvKSB7IHN1bWEgKz0gY2FuYWxEYXRvc1tpXSAqIGNhbmFsRGF0b3NbaV07IG11ZXN0cmFzKys7IH0KICAgICAgICB9CiAgICAgICAgdmFsb3Jlcy5wdXNoKG11ZXN0cmFzID8gTWF0aC5zcXJ0KHN1bWEgLyBtdWVzdHJhcykgOiAwKTsKICAgICAgfQogICAgICBjb25zdCBtYXhpbW8gPSBNYXRoLm1heCguLi52YWxvcmVzKTsKICAgICAgY29uc3QgYWx0dXJhcyA9IHZhbG9yZXMubWFwKCh2YWxvcikgPT4gbWF4aW1vID8gTWF0aC5yb3VuZCgxMDAgKiB2YWxvciAvIG1heGltbykgOiAwKTsKICAgICAgcGludGFyRm9ybWEocmVwcm9kdWN0b3IsIGFsdHVyYXMpOwogICAgICBwaXN0YS50aXRsZSA9ICJGb3JtYSBkZSBvbmRhIGRlbCBhdWRpbyI7CiAgICB9IGNhdGNoIChlcnJvcikgewogICAgICBpZiAoYW5hbGlzaXMuZ2V0KGF1ZGlvKSA9PT0gZXN0YWRvICYmIHJlcHJvZHVjdG9yLmlzQ29ubmVjdGVkKSBwaXN0YS50aXRsZSA9ICJObyBzZSBwdWRvIGFuYWxpemFyIGxhIGZvcm1hIGRlIG9uZGEgZGUgZXN0ZSBhdWRpbyI7CiAgICB9IGZpbmFsbHkgewogICAgICBjbGVhclRpbWVvdXQodGVtcG9yaXphZG9yKTsKICAgICAgaWYgKGNvbnRleHRvKSBjb250ZXh0by5jbG9zZSgpLmNhdGNoKCgpID0+IHt9KTsKICAgIH0KICB9OwogIC8vIEVsIGFuw6FsaXNpcyBkZXNjYXJnYSB5IGRlY29kaWZpY2EgZWwgYXVkaW8gZW50ZXJvOiBzb2xvIGluaWNpYXJsbyBjZXJjYSBkZWwgbWVuc2FqZS4KICBjb25zdCBhdWRpb3NWaXNpYmxlcyA9IG5ldyBXZWFrU2V0KCk7CiAgY29uc3Qgb2JzZXJ2YWRvckF1ZGlvID0gdHlwZW9mIEludGVyc2VjdGlvbk9ic2VydmVyID09PSAiZnVuY3Rpb24iID8gbmV3IEludGVyc2VjdGlvbk9ic2VydmVyKChlbnRyYWRhcykgPT4gewogICAgZW50cmFkYXMuZm9yRWFjaCgoeyB0YXJnZXQsIGlzSW50ZXJzZWN0aW5nIH0pID0+IHsKICAgICAgaWYgKCFpc0ludGVyc2VjdGluZykgcmV0dXJuOwogICAgICBvYnNlcnZhZG9yQXVkaW8udW5vYnNlcnZlKHRhcmdldCk7CiAgICAgIGF1ZGlvc1Zpc2libGVzLmFkZCh0YXJnZXQpOwogICAgICBhbmFsaXphckF1ZGlvKHRhcmdldCk7CiAgICB9KTsKICB9LCB7IHJvb3RNYXJnaW46ICIzMDBweCIgfSkgOiBudWxsOwogIGNvbnN0IHByZXBhcmFyQW5hbGlzaXNBdWRpbyA9IChyZXByb2R1Y3RvcikgPT4gewogICAgaWYgKCFvYnNlcnZhZG9yQXVkaW8gfHwgYXVkaW9zVmlzaWJsZXMuaGFzKHJlcHJvZHVjdG9yKSkgYW5hbGl6YXJBdWRpbyhyZXByb2R1Y3Rvcik7CiAgICBlbHNlIG9ic2VydmFkb3JBdWRpby5vYnNlcnZlKHJlcHJvZHVjdG9yKTsKICB9OwogIGNvbnN0IGFjdHVhbGl6YXIgPSAocmVwcm9kdWN0b3IpID0+IHsKICAgIGNvbnN0IGF1ZGlvID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiYXVkaW8iKSwgYmFycmEgPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCIud2EtYXVkaW8tc2VlayIpOwogICAgaWYgKCFhdWRpbyB8fCAhYmFycmEpIHJldHVybjsKICAgIGNvbnN0IGR1cmFjaW9uID0gTnVtYmVyLmlzRmluaXRlKGF1ZGlvLmR1cmF0aW9uKSAmJiBhdWRpby5kdXJhdGlvbiA+IDAgPyBhdWRpby5kdXJhdGlvbiA6IDA7CiAgICBjb25zdCBhY3R1YWwgPSBOdW1iZXIuaXNGaW5pdGUoYXVkaW8uY3VycmVudFRpbWUpID8gYXVkaW8uY3VycmVudFRpbWUgOiAwOwogICAgY29uc3QgcHJvZ3Jlc28gPSBkdXJhY2lvbiA/IE1hdGgubWF4KDAsIE1hdGgubWluKDEsIGFjdHVhbCAvIGR1cmFjaW9uKSkgOiAwOwogICAgYmFycmEudmFsdWUgPSBTdHJpbmcoTWF0aC5yb3VuZChwcm9ncmVzbyAqIDEwMDApKTsKICAgIGJhcnJhLnNldEF0dHJpYnV0ZSgiYXJpYS12YWx1ZXRleHQiLCBgJHtmb3JtYXRvKGFjdHVhbCl9IGRlICR7Zm9ybWF0byhkdXJhY2lvbil9YCk7CiAgICByZXByb2R1Y3Rvci5zdHlsZS5zZXRQcm9wZXJ0eSgiLS13YS1wcm9ncmVzcyIsIGAke3Byb2dyZXNvICogMTAwfSVgKTsKICAgIHBpbnRhckZvcm1hKHJlcHJvZHVjdG9yKTsKICAgIGNvbnN0IGFjdGl2byA9ICFhdWRpby5wYXVzZWQgJiYgIWF1ZGlvLmVuZGVkOwogICAgcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiLndhLWF1ZGlvLWN1cnJlbnQiKS50ZXh0Q29udGVudCA9IGZvcm1hdG8oYWN0aXZvID8gYWN0dWFsIDogZHVyYWNpb24pOwogICAgY29uc3QgdmVsb2NpZGFkID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiLndhLWF1ZGlvLXNwZWVkIik7CiAgICBpZiAodmVsb2NpZGFkKSB7CiAgICAgIHZlbG9jaWRhZC50ZXh0Q29udGVudCA9IFN0cmluZyhhdWRpby5wbGF5YmFja1JhdGUpOwogICAgICB2ZWxvY2lkYWQuc2V0QXR0cmlidXRlKCJhcmlhLWxhYmVsIiwgYFZlbG9jaWRhZCBkZSByZXByb2R1Y2Npw7NuOiAke2F1ZGlvLnBsYXliYWNrUmF0ZX3Dl2ApOwogICAgfQogICAgcmVwcm9kdWN0b3IuY2xhc3NMaXN0LnRvZ2dsZSgiaXMtcGxheWluZyIsIGFjdGl2byk7CiAgICByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCIud2EtYXVkaW8tcGxheSIpLnNldEF0dHJpYnV0ZSgiYXJpYS1sYWJlbCIsIGFjdGl2byA/ICJQYXVzYXIgYXVkaW8iIDogIlJlcHJvZHVjaXIgYXVkaW8iKTsKICB9OwogIGNvbnN0IGFjdHVhbGl6YXJJbnN0YWdyYW0gPSAocmVwcm9kdWN0b3IpID0+IHsKICAgIGNvbnN0IGF1ZGlvID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiYXVkaW8iKSwgYmFycmEgPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCIuaWctYXVkaW8tc2VlayIpOwogICAgY29uc3QgZHVyYWNpb25WaXN1YWwgPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCIuaWctYXVkaW8tZHVyYXRpb24iKSwgYm90b24gPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCIuaWctYXVkaW8tcGxheSIpOwogICAgaWYgKCFhdWRpbyB8fCAhYmFycmEgfHwgIWR1cmFjaW9uVmlzdWFsIHx8ICFib3RvbikgcmV0dXJuOwogICAgY29uc3QgZHVyYWNpb24gPSBOdW1iZXIuaXNGaW5pdGUoYXVkaW8uZHVyYXRpb24pICYmIGF1ZGlvLmR1cmF0aW9uID4gMCA/IGF1ZGlvLmR1cmF0aW9uIDogMDsKICAgIGNvbnN0IGFjdHVhbCA9IE51bWJlci5pc0Zpbml0ZShhdWRpby5jdXJyZW50VGltZSkgPyBhdWRpby5jdXJyZW50VGltZSA6IDA7CiAgICBjb25zdCBwcm9ncmVzbyA9IGR1cmFjaW9uID8gTWF0aC5tYXgoMCwgTWF0aC5taW4oMSwgYWN0dWFsIC8gZHVyYWNpb24pKSA6IDA7CiAgICBiYXJyYS52YWx1ZSA9IFN0cmluZyhNYXRoLnJvdW5kKHByb2dyZXNvICogMTAwMCkpOwogICAgYmFycmEuc2V0QXR0cmlidXRlKCJhcmlhLXZhbHVldGV4dCIsIGAke2Zvcm1hdG8oYWN0dWFsKX0gZGUgJHtmb3JtYXRvKGR1cmFjaW9uKX1gKTsKICAgIHBpbnRhckZvcm1hKHJlcHJvZHVjdG9yKTsKICAgIGR1cmFjaW9uVmlzdWFsLnRleHRDb250ZW50ID0gZm9ybWF0byhkdXJhY2lvbik7CiAgICBjb25zdCBhY3Rpdm8gPSAhYXVkaW8ucGF1c2VkICYmICFhdWRpby5lbmRlZDsKICAgIHJlcHJvZHVjdG9yLmNsYXNzTGlzdC50b2dnbGUoImlzLXBsYXlpbmciLCBhY3Rpdm8pOwogICAgYm90b24uc2V0QXR0cmlidXRlKCJhcmlhLWxhYmVsIiwgYWN0aXZvID8gIlBhdXNhciBhdWRpbyIgOiAiUmVwcm9kdWNpciBhdWRpbyIpOwogIH07CiAgY29uc3QgaW5pY2lhciA9IChyYWl6KSA9PiB7CiAgICBpZiAoIShyYWl6IGluc3RhbmNlb2YgRWxlbWVudCkpIHJldHVybjsKICAgIGNvbnN0IHJlcHJvZHVjdG9yZXMgPSBbLi4uKHJhaXoubWF0Y2hlcyhzZWxlY3RvcikgPyBbcmFpel0gOiBbXSksIC4uLnJhaXoucXVlcnlTZWxlY3RvckFsbChzZWxlY3RvcildOwogICAgcmVwcm9kdWN0b3Jlcy5mb3JFYWNoKChyZXByb2R1Y3RvcikgPT4gewogICAgICBpZiAoIXJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoImF1ZGlvIikgfHwgIXJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoIi53YS1hdWRpby1zZWVrIikgfHwgIXJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoIi53YS1hdWRpby1wbGF5IikpIHJldHVybjsKICAgICAgcmVwcm9kdWN0b3IuY2xhc3NMaXN0LmFkZCgiaXMtcmVhZHkiKTsgYWN0dWFsaXphcihyZXByb2R1Y3Rvcik7CiAgICAgIGNvbnN0IGxpZW56byA9IHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoIi53YS1hdWRpby13YXZlLCAuaWctYXVkaW8td2F2ZSIpOwogICAgICBpZiAobGllbnpvICYmICFsaWVuem9zT2JzZXJ2YWRvcy5oYXMobGllbnpvKSkgeyBsaWVuem9zT2JzZXJ2YWRvcy5hZGQobGllbnpvKTsgb2JzZXJ2YWRvck9uZGFzPy5vYnNlcnZlKGxpZW56byk7IH0KICAgICAgY29uc3QgYXVkaW8gPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCJhdWRpbyIpOwogICAgICBpZiAoYXVkaW8ucmVhZHlTdGF0ZSA+PSBIVE1MTWVkaWFFbGVtZW50LkhBVkVfTUVUQURBVEEpIHByZXBhcmFyQW5hbGlzaXNBdWRpbyhyZXByb2R1Y3Rvcik7CiAgICB9KTsKICAgIGNvbnN0IHJlcHJvZHVjdG9yZXNJbnN0YWdyYW0gPSBbLi4uKHJhaXoubWF0Y2hlcyhzZWxlY3Rvckluc3RhZ3JhbSkgPyBbcmFpel0gOiBbXSksIC4uLnJhaXoucXVlcnlTZWxlY3RvckFsbChzZWxlY3Rvckluc3RhZ3JhbSldOwogICAgcmVwcm9kdWN0b3Jlc0luc3RhZ3JhbS5mb3JFYWNoKChyZXByb2R1Y3RvcikgPT4gewogICAgICBpZiAoIXJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoImF1ZGlvIikgfHwgIXJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoIi5pZy1hdWRpby1zZWVrIikgfHwgIXJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoIi5pZy1hdWRpby1wbGF5IikgfHwgIXJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoIi5pZy1hdWRpby1kdXJhdGlvbiIpKSByZXR1cm47CiAgICAgIHJlcHJvZHVjdG9yLmNsYXNzTGlzdC5hZGQoImlzLXJlYWR5Iik7IGFjdHVhbGl6YXJJbnN0YWdyYW0ocmVwcm9kdWN0b3IpOwogICAgICBjb25zdCBsaWVuem8gPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCIuaWctYXVkaW8td2F2ZSIpOwogICAgICBpZiAobGllbnpvICYmICFsaWVuem9zT2JzZXJ2YWRvcy5oYXMobGllbnpvKSkgeyBsaWVuem9zT2JzZXJ2YWRvcy5hZGQobGllbnpvKTsgb2JzZXJ2YWRvck9uZGFzPy5vYnNlcnZlKGxpZW56byk7IH0KICAgICAgY29uc3QgYXVkaW8gPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCJhdWRpbyIpOwogICAgICBpZiAoYXVkaW8ucmVhZHlTdGF0ZSA+PSBIVE1MTWVkaWFFbGVtZW50LkhBVkVfTUVUQURBVEEpIHByZXBhcmFyQW5hbGlzaXNBdWRpbyhyZXByb2R1Y3Rvcik7CiAgICB9KTsKICB9OwogIGNvbnN0IGFycmFuY2FyID0gKCkgPT4gewogICAgY29uc3QgY29udGVuaWRvID0gZG9jdW1lbnQuZ2V0RWxlbWVudEJ5SWQoImNvbnRlbiIpOwogICAgaWYgKCFjb250ZW5pZG8pIHJldHVybjsKICAgIGluaWNpYXIoY29udGVuaWRvKTsKICAgIG5ldyBNdXRhdGlvbk9ic2VydmVyKChtdXRhY2lvbmVzKSA9PiBtdXRhY2lvbmVzLmZvckVhY2goKG11dGFjaW9uKSA9PiB7CiAgICAgIG11dGFjaW9uLmFkZGVkTm9kZXMuZm9yRWFjaChpbmljaWFyKTsKICAgICAgaWYgKCFvYnNlcnZhZG9yQXVkaW8pIHJldHVybjsKICAgICAgbXV0YWNpb24ucmVtb3ZlZE5vZGVzLmZvckVhY2goKG5vZG8pID0+IHsKICAgICAgICBpZiAoIShub2RvIGluc3RhbmNlb2YgRWxlbWVudCkgfHwgbm9kby5pc0Nvbm5lY3RlZCkgcmV0dXJuOwogICAgICAgIGlmIChub2RvLm1hdGNoZXMoIi53YS1hdWRpbywgLmlnLWF1ZGlvIikpIG9ic2VydmFkb3JBdWRpby51bm9ic2VydmUobm9kbyk7CiAgICAgICAgbm9kby5xdWVyeVNlbGVjdG9yQWxsKCIud2EtYXVkaW8sIC5pZy1hdWRpbyIpLmZvckVhY2goKHJlcHJvZHVjdG9yKSA9PiBvYnNlcnZhZG9yQXVkaW8udW5vYnNlcnZlKHJlcHJvZHVjdG9yKSk7CiAgICAgIH0pOwogICAgfSkpLm9ic2VydmUoY29udGVuaWRvLCB7IGNoaWxkTGlzdDogdHJ1ZSwgc3VidHJlZTogdHJ1ZSB9KTsKICB9OwogIGRvY3VtZW50LmFkZEV2ZW50TGlzdGVuZXIoImNsaWNrIiwgKGV2ZW50bykgPT4gewogICAgY29uc3QgYm90b25JbnN0YWdyYW0gPSBldmVudG8udGFyZ2V0LmNsb3Nlc3Q/LihgJHtzZWxlY3Rvckluc3RhZ3JhbX0gLmlnLWF1ZGlvLXBsYXlgKTsKICAgIGlmIChib3Rvbkluc3RhZ3JhbSkgewogICAgICBjb25zdCByZXByb2R1Y3RvciA9IGJvdG9uSW5zdGFncmFtLmNsb3Nlc3QoIi5pZy1hdWRpbyIpLCBhdWRpbyA9IHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoImF1ZGlvIik7CiAgICAgIGlmICghYXVkaW8pIHJldHVybjsKICAgICAgaWYgKGF1ZGlvLnBhdXNlZCkgYXVkaW8ucGxheSgpLmNhdGNoKCgpID0+IHsgaWYgKHR5cGVvZiBub3RpZmljYXJOZW9Eb2MgPT09ICJmdW5jdGlvbiIpIG5vdGlmaWNhck5lb0RvYygiTm8gc2UgcHVkbyByZXByb2R1Y2lyIGVzdGUgYXVkaW8uIik7IH0pOwogICAgICBlbHNlIHsgYXVkaW8ucGF1c2UoKTsgYWN0dWFsaXphckluc3RhZ3JhbShyZXByb2R1Y3Rvcik7IH0KICAgICAgcmV0dXJuOwogICAgfQogICAgY29uc3QgYm90b25WZWxvY2lkYWQgPSBldmVudG8udGFyZ2V0LmNsb3Nlc3Q/LihgJHtzZWxlY3Rvcn0gLndhLWF1ZGlvLXNwZWVkYCk7CiAgICBpZiAoYm90b25WZWxvY2lkYWQpIHsKICAgICAgY29uc3QgcmVwcm9kdWN0b3IgPSBib3RvblZlbG9jaWRhZC5jbG9zZXN0KCIud2EtYXVkaW8iKSwgYXVkaW8gPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCJhdWRpbyIpOwogICAgICBpZiAoIWF1ZGlvKSByZXR1cm47CiAgICAgIGNvbnN0IHZlbG9jaWRhZGVzID0gWzEsIDEuNSwgMl07CiAgICAgIGNvbnN0IGluZGljZSA9IHZlbG9jaWRhZGVzLmluZGV4T2YoYXVkaW8ucGxheWJhY2tSYXRlKTsKICAgICAgYXVkaW8ucGxheWJhY2tSYXRlID0gdmVsb2NpZGFkZXNbKGluZGljZSArIDEpICUgdmVsb2NpZGFkZXMubGVuZ3RoXTsKICAgICAgYWN0dWFsaXphcihyZXByb2R1Y3Rvcik7CiAgICAgIHJldHVybjsKICAgIH0KICAgIGNvbnN0IGJvdG9uID0gZXZlbnRvLnRhcmdldC5jbG9zZXN0Py4oYCR7c2VsZWN0b3J9IC53YS1hdWRpby1wbGF5YCk7CiAgICBpZiAoIWJvdG9uKSByZXR1cm47CiAgICBjb25zdCBhdWRpbyA9IGJvdG9uLmNsb3Nlc3QoIi53YS1hdWRpbyIpLnF1ZXJ5U2VsZWN0b3IoImF1ZGlvIik7CiAgICBpZiAoIWF1ZGlvKSByZXR1cm47CiAgICBpZiAoYXVkaW8ucGF1c2VkKSBhdWRpby5wbGF5KCkuY2F0Y2goKCkgPT4geyBpZiAodHlwZW9mIG5vdGlmaWNhck5lb0RvYyA9PT0gImZ1bmN0aW9uIikgbm90aWZpY2FyTmVvRG9jKCJObyBzZSBwdWRvIHJlcHJvZHVjaXIgZXN0ZSBhdWRpby4iKTsgfSk7CiAgICBlbHNlIHsgYXVkaW8ucGF1c2UoKTsgYWN0dWFsaXphcihib3Rvbi5jbG9zZXN0KCIud2EtYXVkaW8iKSk7IH0KICB9KTsKICBkb2N1bWVudC5hZGRFdmVudExpc3RlbmVyKCJpbnB1dCIsIChldmVudG8pID0+IHsKICAgIGNvbnN0IGJhcnJhSW5zdGFncmFtID0gZXZlbnRvLnRhcmdldC5jbG9zZXN0Py4oYCR7c2VsZWN0b3JJbnN0YWdyYW19IC5pZy1hdWRpby1zZWVrYCk7CiAgICBpZiAoYmFycmFJbnN0YWdyYW0pIHsKICAgICAgY29uc3QgcmVwcm9kdWN0b3IgPSBiYXJyYUluc3RhZ3JhbS5jbG9zZXN0KCIuaWctYXVkaW8iKSwgYXVkaW8gPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCJhdWRpbyIpOwogICAgICBpZiAoTnVtYmVyLmlzRmluaXRlKGF1ZGlvPy5kdXJhdGlvbikgJiYgYXVkaW8uZHVyYXRpb24gPiAwKSBhdWRpby5jdXJyZW50VGltZSA9IGF1ZGlvLmR1cmF0aW9uICogTnVtYmVyKGJhcnJhSW5zdGFncmFtLnZhbHVlKSAvIDEwMDA7CiAgICAgIGFjdHVhbGl6YXJJbnN0YWdyYW0ocmVwcm9kdWN0b3IpOwogICAgICByZXR1cm47CiAgICB9CiAgICBjb25zdCBiYXJyYSA9IGV2ZW50by50YXJnZXQuY2xvc2VzdD8uKGAke3NlbGVjdG9yfSAud2EtYXVkaW8tc2Vla2ApOwogICAgaWYgKCFiYXJyYSkgcmV0dXJuOwogICAgY29uc3QgcmVwcm9kdWN0b3IgPSBiYXJyYS5jbG9zZXN0KCIud2EtYXVkaW8iKSwgYXVkaW8gPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCJhdWRpbyIpOwogICAgaWYgKE51bWJlci5pc0Zpbml0ZShhdWRpbz8uZHVyYXRpb24pICYmIGF1ZGlvLmR1cmF0aW9uID4gMCkgYXVkaW8uY3VycmVudFRpbWUgPSBhdWRpby5kdXJhdGlvbiAqIE51bWJlcihiYXJyYS52YWx1ZSkgLyAxMDAwOwogICAgYWN0dWFsaXphcihyZXByb2R1Y3Rvcik7CiAgfSk7CiAgWyJsb2Fkc3RhcnQiLCAiZXJyb3IiLCAidGltZXVwZGF0ZSIsICJsb2FkZWRtZXRhZGF0YSIsICJkdXJhdGlvbmNoYW5nZSIsICJwbGF5IiwgInBhdXNlIiwgImVuZGVkIiwgImVtcHRpZWQiLCAicmF0ZWNoYW5nZSJdLmZvckVhY2goKHRpcG8pID0+IHsKICAgIGRvY3VtZW50LmFkZEV2ZW50TGlzdGVuZXIodGlwbywgKGV2ZW50bykgPT4gewogICAgICBjb25zdCBhdWRpbyA9IGV2ZW50by50YXJnZXQ7CiAgICAgIGNvbnN0IHJlcHJvZHVjdG9yID0gYXVkaW8uY2xvc2VzdD8uKGAke3NlbGVjdG9yfSwgJHtzZWxlY3Rvckluc3RhZ3JhbX1gKTsKICAgICAgaWYgKGF1ZGlvLm1hdGNoZXM/LigiYXVkaW8iKSAmJiByZXByb2R1Y3RvcikgewogICAgICAgIGlmICh0aXBvID09PSAibG9hZHN0YXJ0IiB8fCB0aXBvID09PSAiZXJyb3IiKSB7CiAgICAgICAgICBhbmFsaXNpcy5nZXQoYXVkaW8pPy5jb250cm9sLmFib3J0KCk7CiAgICAgICAgICBhbmFsaXNpcy5kZWxldGUoYXVkaW8pOwogICAgICAgICAgcGludGFyRm9ybWEocmVwcm9kdWN0b3IsIEFycmF5KG51bWVyb0JhcnJhcykuZmlsbCgwKSk7CiAgICAgICAgICBjb25zdCBwaXN0YSA9IHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoIi53YS1hdWRpby10cmFjaywgLmlnLWF1ZGlvLXRyYWNrIik7CiAgICAgICAgICBpZiAocGlzdGEpIHBpc3RhLnRpdGxlID0gdGlwbyA9PT0gImVycm9yIiA/ICJObyBzZSBwdWRvIGNhcmdhciBlbCBhdWRpbyIgOiAiQ2FyZ2FuZG8gYXVkaW8iOwogICAgICAgIH0KICAgICAgICBpZiAocmVwcm9kdWN0b3IubWF0Y2hlcyhzZWxlY3Rvckluc3RhZ3JhbSkpIGFjdHVhbGl6YXJJbnN0YWdyYW0ocmVwcm9kdWN0b3IpOwogICAgICAgIGVsc2UgYWN0dWFsaXphcihyZXByb2R1Y3Rvcik7CiAgICAgICAgaWYgKHRpcG8gPT09ICJsb2FkZWRtZXRhZGF0YSIpIHByZXBhcmFyQW5hbGlzaXNBdWRpbyhyZXByb2R1Y3Rvcik7CiAgICAgICAgaWYgKHRpcG8gPT09ICJwbGF5IikgYW5hbGl6YXJBdWRpbyhyZXByb2R1Y3Rvcik7CiAgICAgIH0KICAgIH0sIHRydWUpOwogIH0pOwogIGlmIChkb2N1bWVudC5yZWFkeVN0YXRlID09PSAibG9hZGluZyIpIGRvY3VtZW50LmFkZEV2ZW50TGlzdGVuZXIoIkRPTUNvbnRlbnRMb2FkZWQiLCBhcnJhbmNhciwgeyBvbmNlOiB0cnVlIH0pOwogIGVsc2UgYXJyYW5jYXIoKTsKfSkoKTsKKCgpID0+IHsKICBpZiAod2luZG93Ll9fbmVvQ2hhdEVkaXRvcikgcmV0dXJuOwogIHdpbmRvdy5fX25lb0NoYXRFZGl0b3IgPSB0cnVlOwogIGNvbnN0IHNlbGVjdG9yID0gJyNjb250ZW4gOmlzKC5DaGF0V2Fzc2FwLC5DaGF0SW5zdGEsLkNoYXRUd2l0dGVyKSc7CiAgY29uc3QgdG9vbHMgPSBuZXcgTWFwKCksIHRlbXBsYXRlcyA9IG5ldyBNYXAoKTsKICBjb25zdCB1aSA9IGRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2RpdicpOyB1aS5jbGFzc05hbWUgPSAnbmVvLWNoYXQtZWRpdG9yLXVpJzsgdWkuZGF0YXNldC5uZW9kb2NUZW1wb3JhbCA9ICcnOyBkb2N1bWVudC5ib2R5LmFwcGVuZCh1aSk7CiAgY29uc3QgbWVudSA9IGRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2RpdicpOyBtZW51LmNsYXNzTmFtZSA9ICduZW8tY2hhdC1tZW51JzsgbWVudS5oaWRkZW4gPSB0cnVlOwogIG1lbnUuaW5uZXJIVE1MID0gJzxidXR0b24gdHlwZT0iYnV0dG9uIiBkYXRhLWFjdGlvbj0iZWRpdCI+PGkgY2xhc3M9ImVkaXQiIGFyaWEtaGlkZGVuPSJ0cnVlIj48L2k+RWRpdGFyPC9idXR0b24+PGJ1dHRvbiB0eXBlPSJidXR0b24iIGRhdGEtYWN0aW9uPSJkZWxldGUiPjxpIGNsYXNzPSJuZW8tY2hhdC1kZWxldGUiIGFyaWEtaGlkZGVuPSJ0cnVlIj48L2k+RWxpbWluYXI8L2J1dHRvbj4nOwogIGNvbnN0IHRyaWdnZXIgPSBkb2N1bWVudC5jcmVhdGVFbGVtZW50KCdidXR0b24nKTsgdHJpZ2dlci50eXBlPSdidXR0b24nOyB0cmlnZ2VyLmNsYXNzTmFtZT0nbmVvLWNoYXQtdHJpZ2dlcic7IHRyaWdnZXIuaW5uZXJIVE1MPSc8c3BhbiBjbGFzcz0ibmQtaWNvbiBuZC1pY29uLWNoZXZyb24gYWJham8iIGFyaWEtaGlkZGVuPSJ0cnVlIj48L3NwYW4+JzsgdHJpZ2dlci5zZXRBdHRyaWJ1dGUoJ2FyaWEtbGFiZWwnLCdPcGNpb25lcyBkZWwgbWVuc2FqZScpOyB0cmlnZ2VyLmRhdGFzZXQubmVvZG9jVGVtcG9yYWw9Jyc7IHRyaWdnZXIuaGlkZGVuPXRydWU7CiAgdWkuYXBwZW5kKHRyaWdnZXIsbWVudSk7CiAgY29uc3QgbW9kYWwgPSBkb2N1bWVudC5jcmVhdGVFbGVtZW50KCdkaXYnKTsgbW9kYWwuY2xhc3NOYW1lPSduZW8tY2hhdC1kaWFsb2cnOyBtb2RhbC5oaWRkZW49dHJ1ZTsgbW9kYWwuc2V0QXR0cmlidXRlKCdyb2xlJywncmVnaW9uJyk7IG1vZGFsLnNldEF0dHJpYnV0ZSgnYXJpYS1sYWJlbCcsJ0VkaXRvciBkZSBtZW5zYWplJyk7CiAgbW9kYWwuaW5uZXJIVE1MID0gYDxmb3JtPjxoZWFkZXI+PHN0cm9uZz5NZW5zYWplPC9zdHJvbmc+PGJ1dHRvbiB0eXBlPSJidXR0b24iIGRhdGEtY2FuY2VsIGFyaWEtbGFiZWw9IkNlcnJhciI+w5c8L2J1dHRvbj48L2hlYWRlcj48bGFiZWw+UXVpw6luIGxvIGVudsOtYTxzZWxlY3QgbmFtZT0ic2VuZGVyIj48b3B0aW9uIHZhbHVlPSJVc2VyMSI+WW88L29wdGlvbj48b3B0aW9uIHZhbHVlPSJVc2VyMiI+VXN1YXJpbzwvb3B0aW9uPjwvc2VsZWN0PjwvbGFiZWw+PGRpdiBjbGFzcz0ibmVvLWNoYXQtZGF0ZXMiPjxsYWJlbD5GZWNoYTxpbnB1dCB0eXBlPSJkYXRlIiBuYW1lPSJkYXRlIiByZXF1aXJlZD48L2xhYmVsPjxsYWJlbD5Ib3JhPGlucHV0IHR5cGU9InRpbWUiIG5hbWU9InRpbWUiIHJlcXVpcmVkPjwvbGFiZWw+PC9kaXY+PGxhYmVsPlRleHRvPHRleHRhcmVhIG5hbWU9InRleHQiIHJvd3M9IjMiPjwvdGV4dGFyZWE+PC9sYWJlbD48ZGl2IGRhdGEtbWVkaWEgaGlkZGVuPjxkaXYgY2xhc3M9Im5lby1jaGF0LXNvdXJjZS1oZWFkaW5nIj48bGFiZWwgZm9yPSJuZW8tY2hhdC1zb3VyY2UiPlVSTCwgcnV0YSBvIGJhc2U2NDwvbGFiZWw+PGJ1dHRvbiB0eXBlPSJidXR0b24iIGRhdGEtZmlsZT5CYXNlNjQ8L2J1dHRvbj48L2Rpdj48aW5wdXQgaWQ9Im5lby1jaGF0LXNvdXJjZSIgbmFtZT0ic291cmNlIiB0eXBlPSJ0ZXh0IiBwbGFjZWhvbGRlcj0iUnV0YSwgVVJMIG8gYmFzZTY0IGRlbCBhcmNoaXZvIj48aW5wdXQgbmFtZT0iZmlsZSIgdHlwZT0iZmlsZSIgaGlkZGVuPjwvZGl2PjxwIGNsYXNzPSJuZW8tY2hhdC1lcnJvciIgcm9sZT0iYWxlcnQiPjwvcD48Zm9vdGVyPjxidXR0b24gdHlwZT0iYnV0dG9uIiBkYXRhLWNhbmNlbD5DYW5jZWxhcjwvYnV0dG9uPjxidXR0b24gdHlwZT0ic3VibWl0Ij5HdWFyZGFyPC9idXR0b24+PC9mb290ZXI+PC9mb3JtPmA7CiAgdWkuYXBwZW5kKG1vZGFsKTsKICBjb25zdCBmb3JtPW1vZGFsLnF1ZXJ5U2VsZWN0b3IoJ2Zvcm0nKSwgZmllbGQ9bmFtZT0+Zm9ybS5lbGVtZW50cy5uYW1lZEl0ZW0obmFtZSk7CiAgY29uc3QgcHJvZmlsZUZvcm09ZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgnZm9ybScpOyBwcm9maWxlRm9ybS5oaWRkZW49dHJ1ZTsKICBwcm9maWxlRm9ybS5pbm5lckhUTUw9JzxoZWFkZXI+PHN0cm9uZz5Gb3RvIGRlIHBlcmZpbDwvc3Ryb25nPjxidXR0b24gdHlwZT0iYnV0dG9uIiBkYXRhLWNhbmNlbC1wcm9maWxlIGFyaWEtbGFiZWw9IkNlcnJhciI+w5c8L2J1dHRvbj48L2hlYWRlcj48ZGl2IGNsYXNzPSJuZW8tY2hhdC1zb3VyY2UtaGVhZGluZyI+PGxhYmVsIGZvcj0ibmVvLWNoYXQtcHJvZmlsZS1zb3VyY2UiPlVSTCwgcnV0YSBvIGJhc2U2NDwvbGFiZWw+PGJ1dHRvbiB0eXBlPSJidXR0b24iIGRhdGEtcHJvZmlsZS1maWxlPkJhc2U2NDwvYnV0dG9uPjwvZGl2PjxpbnB1dCBpZD0ibmVvLWNoYXQtcHJvZmlsZS1zb3VyY2UiIG5hbWU9InByb2ZpbGVTb3VyY2UiIHR5cGU9InRleHQiIHBsYWNlaG9sZGVyPSJSdXRhLCBVUkwgbyBiYXNlNjQgZGUgbGEgaW1hZ2VuIj48aW5wdXQgbmFtZT0icHJvZmlsZUZpbGUiIHR5cGU9ImZpbGUiIGFjY2VwdD0iaW1hZ2UvKiIgaGlkZGVuPjxwIGNsYXNzPSJuZW8tY2hhdC1lcnJvciIgcm9sZT0iYWxlcnQiPjwvcD48Zm9vdGVyPjxidXR0b24gdHlwZT0iYnV0dG9uIiBkYXRhLWNhbmNlbC1wcm9maWxlPkNhbmNlbGFyPC9idXR0b24+PGJ1dHRvbiB0eXBlPSJzdWJtaXQiPkd1YXJkYXI8L2J1dHRvbj48L2Zvb3Rlcj4nOwogIG1vZGFsLmFwcGVuZChwcm9maWxlRm9ybSk7CiAgbGV0IHBlcmZpbEFjdGl2bz1mYWxzZTsgY29uc3QgcHJvZmlsZUJ1dHRvbnM9bmV3IE1hcCgpOwogIHByb2ZpbGVGb3JtLnF1ZXJ5U2VsZWN0b3JBbGwoJ1tkYXRhLWNhbmNlbC1wcm9maWxlXScpLmZvckVhY2goYj0+Yi5hZGRFdmVudExpc3RlbmVyKCdjbGljaycsKCk9Pnttb2RhbC5oaWRkZW49dHJ1ZTtsYXlvdXQoKTt9KSk7CiAgbGV0IGNoYXQ9bnVsbCwgbWVzc2FnZT1udWxsLCBhY3RpdmVNZXNzYWdlPW51bGwsIGtpbmQ9J3RleHRvJywgbGVjdG9yQXJjaGl2bz1udWxsOwogIGNvbnN0IGxpbWl0ZUJhc2U2ND0yKjEwMjQqMTAyNDsKICBjb25zdCBpc0VkaXQ9KCk9PmRvY3VtZW50LmJvZHkuY2xhc3NMaXN0LmNvbnRhaW5zKCdFZGl0Jyk7CiAgY29uc3QgbGF5b3V0PSgpPT57CiAgICBpZiAoIWlzRWRpdCgpKSB7IG1vZGFsLmhpZGRlbj10cnVlOyB0cmlnZ2VyLmhpZGRlbj10cnVlOyBtZW51LmhpZGRlbj10cnVlOyByZXR1cm47IH0KICAgIGZvciAoY29uc3QgW2MsYmFyXSBvZiB0b29scykgewogICAgICBpZighYy5pc0Nvbm5lY3RlZCl7YmFyLnJlbW92ZSgpO3Byb2ZpbGVCdXR0b25zLmdldChjKT8ucmVtb3ZlKCk7cHJvZmlsZUJ1dHRvbnMuZGVsZXRlKGMpO3Rvb2xzLmRlbGV0ZShjKTtpZihjaGF0PT09Yyltb2RhbC5oaWRkZW49dHJ1ZTtjb250aW51ZTt9CiAgICAgIGNvbnN0IHI9Yy5nZXRCb3VuZGluZ0NsaWVudFJlY3QoKSwgY2xpcD1jLmNsb3Nlc3QoJy5jdWVycG8nKT8uZ2V0Qm91bmRpbmdDbGllbnRSZWN0KCksIGNsaXBUb3A9TWF0aC5tYXgoMCxjbGlwPy50b3AgPz8gMCksIGNsaXBCb3R0b209TWF0aC5taW4oaW5uZXJIZWlnaHQsY2xpcD8uYm90dG9tID8/IGlubmVySGVpZ2h0KSwgdmlzaWJsZT1pc0VkaXQoKSAmJiByLmJvdHRvbT5jbGlwVG9wICYmIHIudG9wPGNsaXBCb3R0b207CiAgICAgIGNvbnN0IGF2YXRhcj1jLnF1ZXJ5U2VsZWN0b3IoJy5IZWFkIC5jaGF0LWF2YXRhcicpLHBiPXByb2ZpbGVCdXR0b25zLmdldChjKTtpZihwYil7Y29uc3QgYXI9YXZhdGFyPy5nZXRCb3VuZGluZ0NsaWVudFJlY3QoKTtwYi5oaWRkZW49IXZpc2libGV8fCFhcnx8YXIuYm90dG9tPDB8fGFyLnRvcD5pbm5lckhlaWdodDtpZighcGIuaGlkZGVuKXtwYi5zdHlsZS5sZWZ0PWFyLmxlZnQrJ3B4JztwYi5zdHlsZS50b3A9YXIudG9wKydweCc7cGIuc3R5bGUud2lkdGg9YXIud2lkdGgrJ3B4JztwYi5zdHlsZS5oZWlnaHQ9YXIuaGVpZ2h0KydweCc7fX0KICAgICAgaWYoIXZpc2libGUpe2lmKGNoYXQ9PT1jICYmICFwZXJmaWxBY3Rpdm8pbW9kYWwuc3R5bGUudmlzaWJpbGl0eT0naGlkZGVuJztjb250aW51ZTt9CiAgICAgIGNvbnN0IGVkaXRpbmc9Y2hhdD09PWMgJiYgIW1vZGFsLmhpZGRlbiAmJiAhcGVyZmlsQWN0aXZvOwogICAgICBpZihlZGl0aW5nKW1vZGFsLnN0eWxlLnZpc2liaWxpdHk9J3Zpc2libGUnOwogICAgfQogICAgaWYocGVyZmlsQWN0aXZvICYmICFtb2RhbC5oaWRkZW4gJiYgY2hhdD8uaXNDb25uZWN0ZWQpe2NvbnN0IGE9Y2hhdC5xdWVyeVNlbGVjdG9yKCcuSGVhZCAuY2hhdC1hdmF0YXInKT8uZ2V0Qm91bmRpbmdDbGllbnRSZWN0KCk7aWYoYSl7bW9kYWwuc3R5bGUudmlzaWJpbGl0eT0oaXNFZGl0KCkmJmEuYm90dG9tPjAmJmEudG9wPGlubmVySGVpZ2h0KT8ndmlzaWJsZSc6J2hpZGRlbic7bW9kYWwuc3R5bGUud2lkdGg9TWF0aC5tYXgoMTYwLE1hdGgubWluKDM5MCxjaGF0LmdldEJvdW5kaW5nQ2xpZW50UmVjdCgpLndpZHRoLTEyLGlubmVyV2lkdGgtMTYpKSsncHgnO21vZGFsLnN0eWxlLm1heEhlaWdodD1NYXRoLm1heCgxMDAsaW5uZXJIZWlnaHQtYS5ib3R0b20tMTIpKydweCc7bW9kYWwuc3R5bGUubGVmdD1NYXRoLm1heCg0LE1hdGgubWluKGlubmVyV2lkdGgtbW9kYWwub2Zmc2V0V2lkdGgtNCxhLmxlZnQpKSsncHgnO21vZGFsLnN0eWxlLnRvcD1NYXRoLm1pbihpbm5lckhlaWdodC00MCxhLmJvdHRvbSs2KSsncHgnO319CiAgICBpZihhY3RpdmVNZXNzYWdlICYmICF0cmlnZ2VyLmhpZGRlbil7CiAgICAgIGlmKCFhY3RpdmVNZXNzYWdlLmlzQ29ubmVjdGVkIHx8ICFpc0VkaXQoKSl7dHJpZ2dlci5oaWRkZW49dHJ1ZTttZW51LmhpZGRlbj10cnVlO30KICAgICAgZWxzZSB7bGV0IHI9YWN0aXZlTWVzc2FnZS5nZXRCb3VuZGluZ0NsaWVudFJlY3QoKTtjb25zdCBhcmVhPWFjdGl2ZU1lc3NhZ2UuY2xvc2VzdCgnLkNvbnRlbnQnKT8uZ2V0Qm91bmRpbmdDbGllbnRSZWN0KCksY2xpcD1hY3RpdmVNZXNzYWdlLmNsb3Nlc3QoJy5jdWVycG8nKT8uZ2V0Qm91bmRpbmdDbGllbnRSZWN0KCk7Y29uc3QgYXJyaWJhPU1hdGgubWF4KDAsYXJlYT8udG9wID8/IDAsY2xpcD8udG9wID8/IDApLGFiYWpvPU1hdGgubWluKGlubmVySGVpZ2h0LGFyZWE/LmJvdHRvbSA/PyBpbm5lckhlaWdodCxjbGlwPy5ib3R0b20gPz8gaW5uZXJIZWlnaHQpO2lmKCFhcmVhIHx8IHIudG9wKzE8YXJyaWJhIHx8IHIudG9wKzMzPmFiYWpvKXt0cmlnZ2VyLmhpZGRlbj10cnVlO21lbnUuaGlkZGVuPXRydWU7YWN0aXZlTWVzc2FnZT1udWxsO3JldHVybjt9Y29uc3QgZXN0aWxvTWVuc2FqZT1nZXRDb21wdXRlZFN0eWxlKGFjdGl2ZU1lc3NhZ2UpO2NvbnN0IGluc2V0VG9wPU1hdGgubWF4KDAscGFyc2VGbG9hdChlc3RpbG9NZW5zYWplLmJvcmRlclRvcFdpZHRoKXx8MCksaW5zZXRSaWdodD1NYXRoLm1heCgwLHBhcnNlRmxvYXQoZXN0aWxvTWVuc2FqZS5ib3JkZXJSaWdodFdpZHRoKXx8MCksaW5zZXRCb3R0b209TWF0aC5tYXgoMCxwYXJzZUZsb2F0KGVzdGlsb01lbnNhamUuYm9yZGVyQm90dG9tV2lkdGgpfHwwKTtjb25zdCBncmFkQWx0bz1NYXRoLm1heCgwLE1hdGgubWluKHIuaGVpZ2h0LWluc2V0VG9wLWluc2V0Qm90dG9tLGFiYWpvLXIudG9wLWluc2V0VG9wKSk7dHJpZ2dlci5zdHlsZS5zZXRQcm9wZXJ0eSgnLS1uZW8tY2hhdC1ncmFkLWFsdG8nLGdyYWRBbHRvKydweCcpO3RyaWdnZXIuc3R5bGUuc2V0UHJvcGVydHkoJy0tbmVvLWNoYXQtZ3JhZC1hbmNobycsTWF0aC5tYXgoMCxyLndpZHRoLWluc2V0UmlnaHQtMSkrJ3B4Jyk7Y29uc3QgdGFtYW5vR3JhZD0zLjIqKHBhcnNlRmxvYXQoZ2V0Q29tcHV0ZWRTdHlsZSh0cmlnZ2VyKS5mb250U2l6ZSl8fDIwKTt0cmlnZ2VyLnN0eWxlLnNldFByb3BlcnR5KCctLW5lby1jaGF0LWdyYWQtcmFkaW8taW5mZXJpb3InLGdyYWRBbHRvPHRhbWFub0dyYWQ/TWF0aC5tYXgoMCwocGFyc2VGbG9hdChlc3RpbG9NZW5zYWplLmJvcmRlckJvdHRvbVJpZ2h0UmFkaXVzKXx8MCktTWF0aC5tYXgoaW5zZXRCb3R0b20saW5zZXRSaWdodCkpKydweCc6JzBweCcpO3RyaWdnZXIuc3R5bGUuYm9yZGVyVG9wUmlnaHRSYWRpdXM9ZXN0aWxvTWVuc2FqZS5ib3JkZXJUb3BSaWdodFJhZGl1czt0cmlnZ2VyLnN0eWxlLnNldFByb3BlcnR5KCctLW5lby1jaGF0LWdyYWQtcmFkaW8tc3VwZXJpb3InLE1hdGgubWF4KDAsKHBhcnNlRmxvYXQoZXN0aWxvTWVuc2FqZS5ib3JkZXJUb3BSaWdodFJhZGl1cyl8fDApLU1hdGgubWF4KGluc2V0VG9wLGluc2V0UmlnaHQpKSsncHgnKTt0cmlnZ2VyLnN0eWxlLnBhZGRpbmdSaWdodD1NYXRoLm1pbigxMixNYXRoLm1heCg2LChwYXJzZUZsb2F0KGVzdGlsb01lbnNhamUuYm9yZGVyVG9wUmlnaHRSYWRpdXMpfHwwKSouNikpKydweCc7bGV0IGZvbmRvPWVzdGlsb01lbnNhamUuYmFja2dyb3VuZENvbG9yO2lmKGZvbmRvPT09J3JnYmEoMCwgMCwgMCwgMCknfHxmb25kbz09PSd0cmFuc3BhcmVudCcpZm9uZG89Z2V0Q29tcHV0ZWRTdHlsZShhY3RpdmVNZXNzYWdlLmNsb3Nlc3QoJy5DaGF0V2Fzc2FwLC5DaGF0SW5zdGEsLkNoYXRUd2l0dGVyJykpLmJhY2tncm91bmRDb2xvcjt0cmlnZ2VyLnN0eWxlLnNldFByb3BlcnR5KCctLW5lby1jaGF0LWZvbmRvLW1lbnNhamUnLGZvbmRvKTtjb25zdCBlc0luc3RhZ3JhbT0hIWFjdGl2ZU1lc3NhZ2UuY2xvc2VzdCgnLkNoYXRJbnN0YSwuQ2hhdFR3aXR0ZXInKTt0cmlnZ2VyLmRhdGFzZXQuY2hhdFRpcG89ZXNJbnN0YWdyYW0/J2luc3RhZ3JhbSc6J3doYXRzYXBwJzt0cmlnZ2VyLmRhdGFzZXQuY2hhdEVtaXNvcj1hY3RpdmVNZXNzYWdlLmNsYXNzTGlzdC5jb250YWlucygnVXNlcjEnKT8neW8nOidvdHJvJzt0cmlnZ2VyLnN0eWxlLmxlZnQ9KHIucmlnaHQtaW5zZXRSaWdodC0oZXNJbnN0YWdyYW0/NTI6NDQpKSsncHgnO3RyaWdnZXIuc3R5bGUudG9wPShyLnRvcCtpbnNldFRvcCkrJ3B4JztpZighbWVudS5oaWRkZW4pe21lbnUuc3R5bGUubGVmdD1NYXRoLm1heCg0LE1hdGgubWluKGlubmVyV2lkdGgtMTUwLHIucmlnaHQtMTQ1KSkrJ3B4JzttZW51LnN0eWxlLnRvcD0oci50b3ArMjQpKydweCc7fX0KICAgIH0KICB9OwogIGNvbnN0IGljb249e3RleHRvOic8cGF0aCBkPSJNNCA1aDE2TTEyIDV2MTRNOCAxOWg4Ii8+JyxpbWFnZW46JzxyZWN0IHg9IjMiIHk9IjQiIHdpZHRoPSIxOCIgaGVpZ2h0PSIxNiIgcng9IjIiLz48Y2lyY2xlIGN4PSI4IiBjeT0iOSIgcj0iMS41Ii8+PHBhdGggZD0ibTQgMTggNS01IDMgMyAzLTQgNSA2Ii8+Jyx2aWRlbzonPHJlY3QgeD0iMyIgeT0iNiIgd2lkdGg9IjEzIiBoZWlnaHQ9IjEyIiByeD0iMiIvPjxwYXRoIGQ9Im0xNiAxMCA1LTN2MTBsLTUtM3oiLz4nLGF1ZGlvOic8cGF0aCBkPSJNOSAxOFY1bDEwLTJ2MTNNOSAxOGMwIDMtNSAzLTUgMHM1LTMgNSAwWm0xMC0yYzAgMy01IDMtNSAwczUtMyA1IDBaIi8+J307CiAgY29uc3QgYWRkQ2hhdD1jPT57aWYodG9vbHMuaGFzKGMpKXJldHVybjtjLnF1ZXJ5U2VsZWN0b3JBbGwoJzpzY29wZSA+IC5uZW8tY2hhdC1kb2NrW2RhdGEtbmVvZG9jLXRlbXBvcmFsXSwgOnNjb3BlID4gLm5lby1jaGF0LXRvb2xiYXJbZGF0YS1uZW9kb2MtdGVtcG9yYWxdJykuZm9yRWFjaChuPT5uLnJlbW92ZSgpKTtsZXQgZG9jaz1kb2N1bWVudC5jcmVhdGVFbGVtZW50KCdkaXYnKTtkb2NrLmNsYXNzTmFtZT0nbmVvLWNoYXQtZG9jayc7ZG9jay5kYXRhc2V0Lm5lb2RvY1RlbXBvcmFsPScnO2xldCBiYXI9ZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgnZGl2Jyk7YmFyLmNsYXNzTmFtZT0nbmVvLWNoYXQtdG9vbGJhcic7YmFyLmRhdGFzZXQubmVvZG9jVGVtcG9yYWw9Jyc7Zm9yKGNvbnN0IHR5cGUgb2YgWyd0ZXh0bycsJ2F1ZGlvJywnaW1hZ2VuJywndmlkZW8nXSl7Y29uc3QgYj1kb2N1bWVudC5jcmVhdGVFbGVtZW50KCdidXR0b24nKTtiLnR5cGU9J2J1dHRvbic7Yi50aXRsZT0nQcOxYWRpciAnK3R5cGU7Yi5zZXRBdHRyaWJ1dGUoJ2FyaWEtbGFiZWwnLGIudGl0bGUpO2lmKHR5cGU9PT0nYXVkaW8nKXtiLmlubmVySFRNTD1gPHN2ZyB2aWV3Qm94PSIwIDAgMjQgMjQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2Utd2lkdGg9IjEuOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj4ke2ljb24uYXVkaW99PC9zdmc+YDt9ZWxzZXtjb25zdCBpPWRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2knKTtjb25zdCBvcmlnaW5hbD1kb2N1bWVudC5xdWVyeVNlbGVjdG9yKCcjbWVudVRhcCAuaW5mbyBpLicrKHt0ZXh0bzondGV4dG8nLHZpZGVvOidtdWx0aW1lZGlhJyxpbWFnZW46J2ltYWdlbid9W3R5cGVdKSk7aWYob3JpZ2luYWwpaS5zdHlsZS5iYWNrZ3JvdW5kSW1hZ2U9Z2V0Q29tcHV0ZWRTdHlsZShvcmlnaW5hbCkuYmFja2dyb3VuZEltYWdlO2IuYXBwZW5kKGkpO31iLmFkZEV2ZW50TGlzdGVuZXIoJ2NsaWNrJywoKT0+b3BlbihjLHR5cGUpKTtiYXIuYXBwZW5kKGIpO31kb2NrLmFwcGVuZChiYXIpO2MuYXBwZW5kKGRvY2spO3Rvb2xzLnNldChjLGJhcik7aWYoYy5xdWVyeVNlbGVjdG9yKCcuSGVhZCAuY2hhdC1hdmF0YXInKSl7Y29uc3QgcGI9ZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgnYnV0dG9uJyk7cGIudHlwZT0nYnV0dG9uJztwYi5jbGFzc05hbWU9J25lby1jaGF0LXByb2ZpbGUtdHJpZ2dlcic7cGIuaGlkZGVuPXRydWU7cGIuc2V0QXR0cmlidXRlKCdhcmlhLWxhYmVsJywnQ2FtYmlhciBmb3RvIGRlIHBlcmZpbCcpO3BiLmFkZEV2ZW50TGlzdGVuZXIoJ2NsaWNrJywoKT0+e2lmKCFpc0VkaXQoKSlyZXR1cm47Y2hhdD1jO2lmKGxlY3RvckFyY2hpdm8pe2xlY3RvckFyY2hpdm8uYWJvcnQoKTtsZWN0b3JBcmNoaXZvPW51bGw7fXByb2ZpbGVGb3JtLmVsZW1lbnRzLnByb2ZpbGVGaWxlLnZhbHVlPScnO3BlcmZpbEFjdGl2bz10cnVlO3VpLmFwcGVuZChtb2RhbCk7Zm9ybS5oaWRkZW49dHJ1ZTtwcm9maWxlRm9ybS5oaWRkZW49ZmFsc2U7cHJvZmlsZUZvcm0uZWxlbWVudHMucHJvZmlsZVNvdXJjZS52YWx1ZT1jLnF1ZXJ5U2VsZWN0b3IoJy5IZWFkIC5jaGF0LWF2YXRhciBpbWcnKT8uZ2V0QXR0cmlidXRlKCdzcmMnKXx8Jyc7cHJvZmlsZUZvcm0ucXVlcnlTZWxlY3RvcignLm5lby1jaGF0LWVycm9yJykudGV4dENvbnRlbnQ9Jyc7bWVudS5oaWRkZW49dHJ1ZTt0cmlnZ2VyLmhpZGRlbj10cnVlO21vZGFsLmhpZGRlbj1mYWxzZTtsYXlvdXQoKTtwcm9maWxlRm9ybS5lbGVtZW50cy5wcm9maWxlU291cmNlLmZvY3VzKCk7fSk7dWkuYXBwZW5kKHBiKTtwcm9maWxlQnV0dG9ucy5zZXQoYyxwYik7fWNvbnN0IGE9Yy5xdWVyeVNlbGVjdG9yKCcud2EtYXVkaW8sIC5pZy1hdWRpbycpO2lmKGEpe2NvbnN0IHBsYW50aWxsYT1kb2N1bWVudC5jcmVhdGVFbGVtZW50KCd0ZW1wbGF0ZScpO3BsYW50aWxsYS5pbm5lckhUTUw9YS5vdXRlckhUTUw7Y29uc3QgY29waWE9cGxhbnRpbGxhLmNvbnRlbnQuZmlyc3RFbGVtZW50Q2hpbGQ7Y29uc3QgYXVkaW89Y29waWE/LnF1ZXJ5U2VsZWN0b3IoJ2F1ZGlvJyk7aWYoYXVkaW8pe2F1ZGlvLnJlbW92ZUF0dHJpYnV0ZSgnc3JjJyk7YXVkaW8ucXVlcnlTZWxlY3RvckFsbCgnc291cmNlJykuZm9yRWFjaChmdWVudGU9PmZ1ZW50ZS5yZW1vdmUoKSk7fWlmKGNvcGlhKXRlbXBsYXRlcy5zZXQoYy5jbGFzc0xpc3QuY29udGFpbnMoJ0NoYXRXYXNzYXAnKT8nd2EnOidpZycsY29waWEpO319OwogIGNvbnN0IHNjYW49KCk9Pntkb2N1bWVudC5xdWVyeVNlbGVjdG9yQWxsKHNlbGVjdG9yKS5mb3JFYWNoKGFkZENoYXQpO2xheW91dCgpO307CiAgbGV0IHNjaGVkdWxlZD1mYWxzZTtjb25zdCBzY2hlZHVsZT0oKT0+e2lmKHNjaGVkdWxlZClyZXR1cm47c2NoZWR1bGVkPXRydWU7cmVxdWVzdEFuaW1hdGlvbkZyYW1lKCgpPT57c2NoZWR1bGVkPWZhbHNlO3NjYW4oKTt9KTt9OwogIG5ldyBNdXRhdGlvbk9ic2VydmVyKHNjaGVkdWxlKS5vYnNlcnZlKGRvY3VtZW50LmdldEVsZW1lbnRCeUlkKCdjb250ZW4nKSx7Y2hpbGRMaXN0OnRydWUsc3VidHJlZTp0cnVlfSk7bmV3IE11dGF0aW9uT2JzZXJ2ZXIoc2NoZWR1bGUpLm9ic2VydmUoZG9jdW1lbnQuYm9keSx7YXR0cmlidXRlczp0cnVlLGF0dHJpYnV0ZUZpbHRlcjpbJ2NsYXNzJ119KTsKICBsZXQgZnJhbWVMYXlvdXQ9MCwgcG9zaWNpb25QdW50ZXJvPW51bGwsIHJlcG9zaWNpb25hcj1mYWxzZTsKICBjb25zdCBzaW5jcm9uaXphck1lbnNhamVCYWpvUHVudGVybz0oKT0+ewogICAgaWYoIWlzRWRpdCgpIHx8ICFtZW51LmhpZGRlbiB8fCAhcG9zaWNpb25QdW50ZXJvKXJldHVybiBmYWxzZTsKICAgIGNvbnN0IGVsZW1lbnRvcz1kb2N1bWVudC5lbGVtZW50c0Zyb21Qb2ludChwb3NpY2lvblB1bnRlcm8ueCxwb3NpY2lvblB1bnRlcm8ueSk7CiAgICBjb25zdCBwcmltZXJvPWVsZW1lbnRvcy5maW5kKGVsPT5lbCE9PXRyaWdnZXIgJiYgIXRyaWdnZXIuY29udGFpbnMoZWwpKTsKICAgIGNvbnN0IHNvYnJlQ29udHJvbD1wcmltZXJvPy5jbG9zZXN0Py4oJy5uZW8tY2hhdC1kb2NrLCAubmVvLWNoYXQtZGlhbG9nLCAubmVvLWNoYXQtbWVudSwgLm5lby1jaGF0LXByb2ZpbGUtdHJpZ2dlcicpOwogICAgY29uc3QgbWVuc2FqZT1zb2JyZUNvbnRyb2w/bnVsbDpwcmltZXJvPy5jbG9zZXN0Py4oYCR7c2VsZWN0b3J9IC5Db250ZW50ID4gLlVzZXIxLCAke3NlbGVjdG9yfSAuQ29udGVudCA+IC5Vc2VyMmApOwogICAgY29uc3QgY2FtYmlvPW1lbnNhamUhPT1hY3RpdmVNZXNzYWdlIHx8IHRyaWdnZXIuaGlkZGVuPT09Qm9vbGVhbihtZW5zYWplKTsKICAgIGFjdGl2ZU1lc3NhZ2U9bWVuc2FqZXx8bnVsbDtjb25zdCBkZXN0aW5vPW1lbnNhamU/LmNsb3Nlc3QoJy5Db250ZW50Jyl8fHVpO2lmKHRyaWdnZXIucGFyZW50RWxlbWVudCE9PWRlc3Rpbm8pZGVzdGluby5hcHBlbmQodHJpZ2dlcik7dHJpZ2dlci5oaWRkZW49IW1lbnNhamU7cmV0dXJuIGNhbWJpbzsKICB9OwogIGNvbnN0IHBlZGlyTGF5b3V0PShmb3J6YXI9dHJ1ZSk9PntyZXBvc2ljaW9uYXIgfHw9IGZvcnphcjtpZighZnJhbWVMYXlvdXQpZnJhbWVMYXlvdXQ9cmVxdWVzdEFuaW1hdGlvbkZyYW1lKCgpPT57ZnJhbWVMYXlvdXQ9MDtjb25zdCBjYW1iaW89c2luY3Jvbml6YXJNZW5zYWplQmFqb1B1bnRlcm8oKTtpZihyZXBvc2ljaW9uYXIgfHwgY2FtYmlvKWxheW91dCgpO3JlcG9zaWNpb25hcj1mYWxzZTt9KTt9OwogIGRvY3VtZW50LmFkZEV2ZW50TGlzdGVuZXIoJ3Njcm9sbCcsKCk9PnBlZGlyTGF5b3V0KCksdHJ1ZSk7d2luZG93LmFkZEV2ZW50TGlzdGVuZXIoJ3Jlc2l6ZScsKCk9PnBlZGlyTGF5b3V0KCkpOwogIGNvbnN0IHJlZ2lzdHJhclB1bnRlcm89ZT0+e3Bvc2ljaW9uUHVudGVybz17eDplLmNsaWVudFgseTplLmNsaWVudFl9O3BlZGlyTGF5b3V0KGZhbHNlKTt9OwogIGRvY3VtZW50LmFkZEV2ZW50TGlzdGVuZXIoJ3BvaW50ZXJtb3ZlJyxyZWdpc3RyYXJQdW50ZXJvLHtwYXNzaXZlOnRydWV9KTtkb2N1bWVudC5hZGRFdmVudExpc3RlbmVyKCdwb2ludGVyb3ZlcicscmVnaXN0cmFyUHVudGVybyx7cGFzc2l2ZTp0cnVlfSk7CiAgdHJpZ2dlci5hZGRFdmVudExpc3RlbmVyKCdjbGljaycsKCk9PnttZW51LmhpZGRlbj0hbWVudS5oaWRkZW47bGF5b3V0KCk7fSk7CiAgY29uc3QgZ2V0VGV4dD1tPT57Y29uc3QgcHM9Wy4uLm0ucXVlcnlTZWxlY3RvckFsbCgnOnNjb3BlID4gcCcpXTtyZXR1cm4gcHMubWFwKHA9PntsZXQgeD1wLmNsb25lTm9kZSh0cnVlKTt4LnF1ZXJ5U2VsZWN0b3JBbGwoJy5jaGF0LWhvcmEnKS5mb3JFYWNoKG49Pm4ucmVtb3ZlKCkpO3JldHVybiB4LnRleHRDb250ZW50LnRyaW0oKTt9KS5qb2luKCdcbicpO307CiAgZnVuY3Rpb24gZmVjaGFTZXBhcmFkb3IodGV4dG8pIHsKICAgIGNvbnN0IHQ9dGV4dG8udHJpbSgpOyBsZXQgbT10Lm1hdGNoKC9eKFxkezEsMn0pXC8oXGR7MSwyfSlcLyhcZHs0fSkoPzpcc3wkKS8pOwogICAgaWYobSlyZXR1cm4gYCR7bVszXX0tJHttWzJdLnBhZFN0YXJ0KDIsJzAnKX0tJHttWzFdLnBhZFN0YXJ0KDIsJzAnKX1gOwogICAgbT10LnRvTG93ZXJDYXNlKCkubWF0Y2goL14oXGR7MSwyfSkgZGUgKGVuZXJvfGZlYnJlcm98bWFyem98YWJyaWx8bWF5b3xqdW5pb3xqdWxpb3xhZ29zdG98c2VwdGllbWJyZXxvY3R1YnJlfG5vdmllbWJyZXxkaWNpZW1icmUpIGRlIChcZHs0fSkoPzpcc3wkKS8pOwogICAgaWYobSl7Y29uc3QgbWVzZXM9WydlbmVybycsJ2ZlYnJlcm8nLCdtYXJ6bycsJ2FicmlsJywnbWF5bycsJ2p1bmlvJywnanVsaW8nLCdhZ29zdG8nLCdzZXB0aWVtYnJlJywnb2N0dWJyZScsJ25vdmllbWJyZScsJ2RpY2llbWJyZSddO3JldHVybiBgJHttWzNdfS0ke1N0cmluZyhtZXNlcy5pbmRleE9mKG1bMl0pKzEpLnBhZFN0YXJ0KDIsJzAnKX0tJHttWzFdLnBhZFN0YXJ0KDIsJzAnKX1gO30KICAgIHJldHVybiAnJzsKICB9CiAgZnVuY3Rpb24gcHJlcGFyYXJGZWNoYXMoYykgewogICAgY29uc3QgYXJlYT1jLnF1ZXJ5U2VsZWN0b3IoJy5Db250ZW50Jyk7aWYoIWFyZWEpcmV0dXJuOwogICAgLy8gTG9zIGVqZW1wbG9zIGFudGlndW9zIGd1YXJkYWJhbiBtZW5zYWplcyBjb25zZWN1dGl2b3MgZW4gdW4gc29sbyBibG9xdWUuCiAgICBmb3IoY29uc3QgYmxvcXVlIG9mIFsuLi5hcmVhLmNoaWxkcmVuXSkgewogICAgICBpZighYmxvcXVlLm1hdGNoZXMoJy5Vc2VyMSwuVXNlcjInKSljb250aW51ZTsKICAgICAgY29uc3QgcGFydGVzPVsuLi5ibG9xdWUuY2hpbGRyZW5dOwogICAgICBpZihwYXJ0ZXMubGVuZ3RoPDIgfHwgIXBhcnRlcy5ldmVyeShwYXJ0ZT0+cGFydGUudGFnTmFtZT09PSdQJykgfHwgWy4uLmJsb3F1ZS5jaGlsZE5vZGVzXS5zb21lKG49Pm4ubm9kZVR5cGU9PT1Ob2RlLlRFWFRfTk9ERSAmJiBuLnRleHRDb250ZW50LnRyaW0oKSkpY29udGludWU7CiAgICAgIGNvbnN0IGZyYWdtZW50PWRvY3VtZW50LmNyZWF0ZURvY3VtZW50RnJhZ21lbnQoKTsKICAgICAgcGFydGVzLmZvckVhY2goKHBhcnRlLGluZGljZSk9PnsKICAgICAgICBjb25zdCBtZW5zYWplPWJsb3F1ZS5jbG9uZU5vZGUoZmFsc2UpOwogICAgICAgIGlmKGluZGljZSltZW5zYWplLnJlbW92ZUF0dHJpYnV0ZSgnaWQnKTsKICAgICAgICBjb25zdCBob3JhUGFydGU9cGFydGUucXVlcnlTZWxlY3RvcignLmNoYXQtaG9yYScpPy50ZXh0Q29udGVudC5tYXRjaCgvXGIoXGR7MSwyfTpcZHsyfSlcYi8pPy5bMV07CiAgICAgICAgaWYoaG9yYVBhcnRlKXtjb25zdCBbaCxtaW5dPWhvcmFQYXJ0ZS5zcGxpdCgnOicpO21lbnNhamUuZGF0YXNldC5jaGF0SG9yYT1gJHtoLnBhZFN0YXJ0KDIsJzAnKX06JHttaW59YDt9CiAgICAgICAgbWVuc2FqZS5hcHBlbmQocGFydGUpO2ZyYWdtZW50LmFwcGVuZChtZW5zYWplKTsKICAgICAgfSk7CiAgICAgIGJsb3F1ZS5yZXBsYWNlV2l0aChmcmFnbWVudCk7CiAgICB9CiAgICBsZXQgZmVjaGE9JycsaG9yYT0nJzsKICAgIGZvcihjb25zdCBub2RlIG9mIGFyZWEuY2hpbGRyZW4pewogICAgICBpZihub2RlLmNsYXNzTGlzdC5jb250YWlucygnY2hhdC1mZWNoYScpKXtmZWNoYT1ub2RlLmRhdGFzZXQuY2hhdEZlY2hhfHxmZWNoYVNlcGFyYWRvcihub2RlLnRleHRDb250ZW50KTtob3JhPW5vZGUudGV4dENvbnRlbnQubWF0Y2goL1xiKFxkezEsMn06XGR7Mn0pXGIvKT8uWzFdfHwnJztjb250aW51ZTt9CiAgICAgIGlmKCFub2RlLm1hdGNoZXMoJy5Vc2VyMSwuVXNlcjInKSljb250aW51ZTsKICAgICAgaWYoIW5vZGUuZGF0YXNldC5jaGF0RmVjaGEmJmZlY2hhKW5vZGUuZGF0YXNldC5jaGF0RmVjaGE9ZmVjaGE7CiAgICAgIGNvbnN0IHZhbG9yPW5vZGUucXVlcnlTZWxlY3RvcignLmNoYXQtaG9yYSwud2EtYXVkaW8tbWVzc2FnZS10aW1lLC5uZW8tY2hhdC1tZXRhJyk/LnRleHRDb250ZW50Lm1hdGNoKC9cYihcZHsxLDJ9OlxkezJ9KVxiLyk/LlsxXXx8aG9yYTsKICAgICAgaWYoIW5vZGUuZGF0YXNldC5jaGF0SG9yYSYmdmFsb3Ipe2NvbnN0IFtoLG1pbl09dmFsb3Iuc3BsaXQoJzonKTtub2RlLmRhdGFzZXQuY2hhdEhvcmE9YCR7aC5wYWRTdGFydCgyLCcwJyl9OiR7bWlufWA7fQogICAgfQogIH0KICBmdW5jdGlvbiBvcmRlbmFyTWVuc2FqZXMoYykgewogICAgY29uc3QgYXJlYT1jLnF1ZXJ5U2VsZWN0b3IoJy5Db250ZW50Jyk7aWYoIWFyZWEpcmV0dXJuOwogICAgY29uc3Qgc2luRmVjaGE9W10sb3JkZW5hZG9zPVtdO2xldCBtYXJjYWRvckRlc2Nvbm9jaWRvPW51bGw7CiAgICBmb3IoY29uc3Qgbm9kZSBvZiBbLi4uYXJlYS5jaGlsZHJlbl0pewogICAgICBpZihub2RlLmNsYXNzTGlzdC5jb250YWlucygnY2hhdC1mZWNoYScpKXtpZighbm9kZS5kYXRhc2V0LmNoYXRGZWNoYSYmIWZlY2hhU2VwYXJhZG9yKG5vZGUudGV4dENvbnRlbnQpKW1hcmNhZG9yRGVzY29ub2NpZG89bm9kZTtlbHNlIG1hcmNhZG9yRGVzY29ub2NpZG89bnVsbDtjb250aW51ZTt9CiAgICAgIGlmKG5vZGUubWF0Y2hlcygnLlVzZXIxLC5Vc2VyMicpICYmIC9eXGR7NH0tXGR7Mn0tXGR7Mn0kLy50ZXN0KG5vZGUuZGF0YXNldC5jaGF0RmVjaGF8fCcnKSl7b3JkZW5hZG9zLnB1c2gobm9kZSk7Y29udGludWU7fQogICAgICBpZihtYXJjYWRvckRlc2Nvbm9jaWRvKXtzaW5GZWNoYS5wdXNoKG1hcmNhZG9yRGVzY29ub2NpZG8pO21hcmNhZG9yRGVzY29ub2NpZG89bnVsbDt9c2luRmVjaGEucHVzaChub2RlKTsKICAgIH0KICAgIG9yZGVuYWRvcy5zb3J0KChhLGIpPT4oYS5kYXRhc2V0LmNoYXRGZWNoYSsnVCcrKGEuZGF0YXNldC5jaGF0SG9yYXx8JzAwOjAwJykpLmxvY2FsZUNvbXBhcmUoYi5kYXRhc2V0LmNoYXRGZWNoYSsnVCcrKGIuZGF0YXNldC5jaGF0SG9yYXx8JzAwOjAwJykpKTsKICAgIGNvbnN0IGZyYWdtZW50PWRvY3VtZW50LmNyZWF0ZURvY3VtZW50RnJhZ21lbnQoKTtzaW5GZWNoYS5mb3JFYWNoKG5vZGU9PmZyYWdtZW50LmFwcGVuZChub2RlKSk7bGV0IGRpYT0nJzsKICAgIG9yZGVuYWRvcy5mb3JFYWNoKG5vZGU9PntpZihub2RlLmRhdGFzZXQuY2hhdEZlY2hhIT09ZGlhKXtkaWE9bm9kZS5kYXRhc2V0LmNoYXRGZWNoYTtjb25zdCBzZXA9ZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgncCcpO3NlcC5jbGFzc05hbWU9J2NoYXQtZmVjaGEnO3NlcC5kYXRhc2V0LmNoYXRGZWNoYT1kaWE7c2VwLmRhdGFzZXQuY2hhdE93bmVkPScxJztzZXAudGV4dENvbnRlbnQ9ZGlhLnNwbGl0KCctJykucmV2ZXJzZSgpLmpvaW4oJy8nKTtmcmFnbWVudC5hcHBlbmQoc2VwKTt9ZnJhZ21lbnQuYXBwZW5kKG5vZGUpO30pOwogICAgYXJlYS5yZXBsYWNlQ2hpbGRyZW4oZnJhZ21lbnQpOwogIH0KICBmdW5jdGlvbiBvcGVuKGMsdHlwZSxtPW51bGwpeyBpZighaXNFZGl0KCkpcmV0dXJuO2NoYXQ9YzttZXNzYWdlPW07a2luZD10eXBlO2lmKGxlY3RvckFyY2hpdm8pe2xlY3RvckFyY2hpdm8uYWJvcnQoKTtsZWN0b3JBcmNoaXZvPW51bGw7fWZpZWxkKCd0ZXh0JykuY2xvc2VzdCgnbGFiZWwnKS5oaWRkZW49dHlwZT09PSdhdWRpbyc7cGVyZmlsQWN0aXZvPWZhbHNlO2NvbnN0IGRvY2s9dG9vbHMuZ2V0KGMpPy5wYXJlbnRFbGVtZW50O2lmKCFkb2NrKXJldHVybjtkb2NrLmFwcGVuZChtb2RhbCk7Zm9yKGNvbnN0IHByb3BpZWRhZCBvZiBbJ3dpZHRoJywnbWF4LWhlaWdodCcsJ2xlZnQnLCd0b3AnLCd2aXNpYmlsaXR5J10pbW9kYWwuc3R5bGUucmVtb3ZlUHJvcGVydHkocHJvcGllZGFkKTtwcm9maWxlRm9ybS5oaWRkZW49dHJ1ZTtmb3JtLmhpZGRlbj1mYWxzZTtmb3JtLnJlc2V0KCk7Zm9ybS5xdWVyeVNlbGVjdG9yKCcubmVvLWNoYXQtZXJyb3InKS50ZXh0Q29udGVudD0nJztmaWVsZCgnc2VuZGVyJykudmFsdWU9bT8uY2xhc3NMaXN0LmNvbnRhaW5zKCdVc2VyMicpPydVc2VyMic6J1VzZXIxJztmaWVsZCgndGV4dCcpLnZhbHVlPW0/Z2V0VGV4dChtKTonJztjb25zdCBkYXRlPW5ldyBEYXRlKCk7bGV0IHByZXZpb3VzPW0/LnByZXZpb3VzRWxlbWVudFNpYmxpbmc7d2hpbGUocHJldmlvdXMmJiFwcmV2aW91cy5jbGFzc0xpc3QuY29udGFpbnMoJ2NoYXQtZmVjaGEnKSlwcmV2aW91cz1wcmV2aW91cy5wcmV2aW91c0VsZW1lbnRTaWJsaW5nO2NvbnN0IHBhcnRzPXByZXZpb3VzPy50ZXh0Q29udGVudC50cmltKCkubWF0Y2goL14oXGR7MSwyfSlcLyhcZHsxLDJ9KVwvKFxkezR9KSQvKTtjb25zdCBwcmlvcj1wYXJ0cz9gJHtwYXJ0c1szXX0tJHtwYXJ0c1syXS5wYWRTdGFydCgyLCcwJyl9LSR7cGFydHNbMV0ucGFkU3RhcnQoMiwnMCcpfWA6Jyc7ZmllbGQoJ2RhdGUnKS52YWx1ZT1tPy5kYXRhc2V0LmNoYXRGZWNoYXx8cHJpb3J8fGAke2RhdGUuZ2V0RnVsbFllYXIoKX0tJHtTdHJpbmcoZGF0ZS5nZXRNb250aCgpKzEpLnBhZFN0YXJ0KDIsJzAnKX0tJHtTdHJpbmcoZGF0ZS5nZXREYXRlKCkpLnBhZFN0YXJ0KDIsJzAnKX1gO2ZpZWxkKCd0aW1lJykudmFsdWU9bT8uZGF0YXNldC5jaGF0SG9yYXx8bT8ucXVlcnlTZWxlY3RvcignLmNoYXQtaG9yYSwud2EtYXVkaW8tbWVzc2FnZS10aW1lJyk/LnRleHRDb250ZW50LnRyaW0oKS5tYXRjaCgvXGR7MSwyfTpcZHsyfS8pPy5bMF18fGAke1N0cmluZyhkYXRlLmdldEhvdXJzKCkpLnBhZFN0YXJ0KDIsJzAnKX06JHtTdHJpbmcoZGF0ZS5nZXRNaW51dGVzKCkpLnBhZFN0YXJ0KDIsJzAnKX1gO2NvbnN0IHNvdXJjZT1tPy5xdWVyeVNlbGVjdG9yKCdpbWcsdmlkZW8sYXVkaW8nKTtmaWVsZCgnc291cmNlJykudmFsdWU9c291cmNlPy5nZXRBdHRyaWJ1dGUoJ3NyYycpfHxzb3VyY2U/LnF1ZXJ5U2VsZWN0b3IoJ3NvdXJjZVtzcmNdJyk/LmdldEF0dHJpYnV0ZSgnc3JjJyl8fCcnO2NvbnN0IG1lZGlhPWZvcm0ucXVlcnlTZWxlY3RvcignW2RhdGEtbWVkaWFdJyk7bWVkaWEuaGlkZGVuPXR5cGU9PT0ndGV4dG8nO2ZpZWxkKCdmaWxlJykuYWNjZXB0PSh7aW1hZ2VuOidpbWFnZS8qJyx2aWRlbzondmlkZW8vKicsYXVkaW86J2F1ZGlvLyonfSlbdHlwZV18fCcnO21vZGFsLnF1ZXJ5U2VsZWN0b3IoJ2hlYWRlciBzdHJvbmcnKS50ZXh0Q29udGVudD0obT8nRWRpdGFyICc6J0HDsWFkaXIgJykrdHlwZTttZW51LmhpZGRlbj10cnVlO21vZGFsLmhpZGRlbj1mYWxzZTtsYXlvdXQoKTtmaWVsZCgndGV4dCcpLmZvY3VzKCk7IH0KICBtZW51LmFkZEV2ZW50TGlzdGVuZXIoJ2NsaWNrJyxlPT57Y29uc3QgYT1lLnRhcmdldC5jbG9zZXN0KCdbZGF0YS1hY3Rpb25dJyk/LmRhdGFzZXQuYWN0aW9uO2lmKCFhfHwhYWN0aXZlTWVzc2FnZSlyZXR1cm47bGV0IG09YWN0aXZlTWVzc2FnZSxjPW0uY2xvc2VzdChzZWxlY3Rvcik7bWVudS5oaWRkZW49dHJ1ZTtpZihhPT09J2RlbGV0ZScpe3ByZXBhcmFyRmVjaGFzKGMpO20ucmVtb3ZlKCk7b3JkZW5hck1lbnNhamVzKGMpO3RyaWdnZXIuaGlkZGVuPXRydWU7YWN0aXZlTWVzc2FnZT1udWxsO3JldHVybjt9bGV0IHR5cGU9bS5xdWVyeVNlbGVjdG9yKCdhdWRpbycpPydhdWRpbyc6bS5xdWVyeVNlbGVjdG9yKCd2aWRlbycpPyd2aWRlbyc6bS5xdWVyeVNlbGVjdG9yKCdpbWcnKT8naW1hZ2VuJzondGV4dG8nO29wZW4oYyx0eXBlLG0pO30pOwogIG1vZGFsLnF1ZXJ5U2VsZWN0b3JBbGwoJ1tkYXRhLWNhbmNlbF0nKS5mb3JFYWNoKGI9PmIuYWRkRXZlbnRMaXN0ZW5lcignY2xpY2snLCgpPT57bW9kYWwuaGlkZGVuPXRydWU7bGF5b3V0KCk7fSkpOwogIGNvbnN0IGNvbnZlcnRpckFyY2hpdm89KGlucHV0LGRlc3Rpbm8sdGlwbyxlcnJvcik9PnsKICAgIGNvbnN0IGFyY2hpdm89aW5wdXQuZmlsZXNbMF07aWYoIWFyY2hpdm8pcmV0dXJuOwogICAgaWYobGVjdG9yQXJjaGl2byl7bGVjdG9yQXJjaGl2by5hYm9ydCgpO2xlY3RvckFyY2hpdm89bnVsbDt9CiAgICBpZighYXJjaGl2by50eXBlLnN0YXJ0c1dpdGgodGlwbz09PSdpbWFnZW4nPydpbWFnZS8nOnRpcG8rJy8nKSl7ZXJyb3IudGV4dENvbnRlbnQ9J0VsIGFyY2hpdm8gbm8gY29ycmVzcG9uZGUgYWwgdGlwbyBlbGVnaWRvLic7aW5wdXQudmFsdWU9Jyc7cmV0dXJuO30KICAgIGlmKGFyY2hpdm8uc2l6ZT5saW1pdGVCYXNlNjQpe2Vycm9yLnRleHRDb250ZW50PSdFbCBhcmNoaXZvIHN1cGVyYSBlbCBsw61taXRlIGRlIDIgTUIgcGFyYSBiYXNlNjQuIFVzYSB1bmEgVVJMIG8gcnV0YS4nO2lucHV0LnZhbHVlPScnO3JldHVybjt9CiAgICBjb25zdCBsZWN0b3I9bmV3IEZpbGVSZWFkZXIoKTtsZWN0b3JBcmNoaXZvPWxlY3RvcjtlcnJvci50ZXh0Q29udGVudD0nQ29udmlydGllbmRvIGFyY2hpdm/igKYnOwogICAgbGVjdG9yLm9ubG9hZD0oKT0+e2lmKGxlY3RvckFyY2hpdm8hPT1sZWN0b3IpcmV0dXJuO2Rlc3Rpbm8udmFsdWU9bGVjdG9yLnJlc3VsdDtsZWN0b3JBcmNoaXZvPW51bGw7aW5wdXQudmFsdWU9Jyc7ZXJyb3IudGV4dENvbnRlbnQ9Jyc7fTsKICAgIGxlY3Rvci5vbmVycm9yPSgpPT57aWYobGVjdG9yQXJjaGl2byE9PWxlY3RvcilyZXR1cm47bGVjdG9yQXJjaGl2bz1udWxsO2lucHV0LnZhbHVlPScnO2Vycm9yLnRleHRDb250ZW50PSdObyBzZSBwdWRvIGxlZXIgZWwgYXJjaGl2by4nO307CiAgICBsZWN0b3IucmVhZEFzRGF0YVVSTChhcmNoaXZvKTsKICB9OwogIGZvcm0ucXVlcnlTZWxlY3RvcignW2RhdGEtZmlsZV0nKS5hZGRFdmVudExpc3RlbmVyKCdjbGljaycsKCk9PmZpZWxkKCdmaWxlJykuY2xpY2soKSk7CiAgZmllbGQoJ2ZpbGUnKS5hZGRFdmVudExpc3RlbmVyKCdjaGFuZ2UnLCgpPT5jb252ZXJ0aXJBcmNoaXZvKGZpZWxkKCdmaWxlJyksZmllbGQoJ3NvdXJjZScpLGtpbmQsZm9ybS5xdWVyeVNlbGVjdG9yKCcubmVvLWNoYXQtZXJyb3InKSkpOwogIHByb2ZpbGVGb3JtLnF1ZXJ5U2VsZWN0b3IoJ1tkYXRhLXByb2ZpbGUtZmlsZV0nKS5hZGRFdmVudExpc3RlbmVyKCdjbGljaycsKCk9PnByb2ZpbGVGb3JtLmVsZW1lbnRzLnByb2ZpbGVGaWxlLmNsaWNrKCkpOwogIHByb2ZpbGVGb3JtLmVsZW1lbnRzLnByb2ZpbGVGaWxlLmFkZEV2ZW50TGlzdGVuZXIoJ2NoYW5nZScsKCk9PmNvbnZlcnRpckFyY2hpdm8ocHJvZmlsZUZvcm0uZWxlbWVudHMucHJvZmlsZUZpbGUscHJvZmlsZUZvcm0uZWxlbWVudHMucHJvZmlsZVNvdXJjZSwnaW1hZ2VuJyxwcm9maWxlRm9ybS5xdWVyeVNlbGVjdG9yKCcubmVvLWNoYXQtZXJyb3InKSkpOwogIGNvbnN0IGxpbmtUZXh0PShwLHZhbHVlKT0+e2NvbnN0IHJlPS9odHRwcz86XC9cL1teXHM8Pl0rL2dpO2xldCBwb3M9MDtmb3IoY29uc3QgbWF0Y2ggb2YgdmFsdWUubWF0Y2hBbGwocmUpKXtwLmFwcGVuZChkb2N1bWVudC5jcmVhdGVUZXh0Tm9kZSh2YWx1ZS5zbGljZShwb3MsbWF0Y2guaW5kZXgpKSk7bGV0IGE9ZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgnYScpO2EuaHJlZj1tYXRjaFswXTthLnRleHRDb250ZW50PW1hdGNoWzBdO2EudGFyZ2V0PSdfYmxhbmsnO2EucmVsPSdub29wZW5lciBub3JlZmVycmVyJztwLmFwcGVuZChhKTtwb3M9bWF0Y2guaW5kZXgrbWF0Y2hbMF0ubGVuZ3RoO31wLmFwcGVuZChkb2N1bWVudC5jcmVhdGVUZXh0Tm9kZSh2YWx1ZS5zbGljZShwb3MpKSk7fTsKICBjb25zdCBzYWZlU291cmNlPShzb3VyY2UsdHlwZSk9PntpZighc291cmNlKXJldHVybiBmYWxzZTtpZigvXmRhdGE6L2kudGVzdChzb3VyY2UpKXtjb25zdCBtPXNvdXJjZS5tYXRjaChuZXcgUmVnRXhwKCdeZGF0YTonKyh0eXBlPT09J2ltYWdlbic/J2ltYWdlJzp0eXBlKSsnL1thLXowLTkuKy1dKztiYXNlNjQsKFthLXowLTkrL10qPXswLDJ9KSQnLCdpJykpO2lmKCFtIHx8ICFtWzFdLmxlbmd0aCB8fCBtWzFdLmxlbmd0aCU0IT09MClyZXR1cm4gZmFsc2U7Y29uc3QgcGFkZGluZz0obVsxXS5tYXRjaCgvPSskLyl8fFsnJ10pWzBdLmxlbmd0aDtyZXR1cm4gbVsxXS5sZW5ndGgvNCozLXBhZGRpbmc8PWxpbWl0ZUJhc2U2NDt9aWYoL15bYS16XVthLXpcZCsuLV0qOi9pLnRlc3Qoc291cmNlKSlyZXR1cm4gL15odHRwcz86L2kudGVzdChzb3VyY2UpO3JldHVybiAhc291cmNlLnN0YXJ0c1dpdGgoJy8vJykgJiYgIS9bXHgwMC1ceDFmXS8udGVzdChzb3VyY2UpO307CiAgcHJvZmlsZUZvcm0uYWRkRXZlbnRMaXN0ZW5lcignc3VibWl0JyxlPT57ZS5wcmV2ZW50RGVmYXVsdCgpO2lmKGxlY3RvckFyY2hpdm8pe3Byb2ZpbGVGb3JtLnF1ZXJ5U2VsZWN0b3IoJy5uZW8tY2hhdC1lcnJvcicpLnRleHRDb250ZW50PSdFc3BlcmEgYSBxdWUgdGVybWluZSBkZSBjb252ZXJ0aXIgZWwgYXJjaGl2by4nO3JldHVybjt9Y29uc3Qgc291cmNlPXByb2ZpbGVGb3JtLmVsZW1lbnRzLnByb2ZpbGVTb3VyY2UudmFsdWUudHJpbSgpLGF2YXRhcj1jaGF0Py5xdWVyeVNlbGVjdG9yKCcuSGVhZCAuY2hhdC1hdmF0YXInKTtpZighYXZhdGFyKXJldHVybjtpZihzb3VyY2UmJiFzYWZlU291cmNlKHNvdXJjZSwnaW1hZ2VuJykpe3Byb2ZpbGVGb3JtLnF1ZXJ5U2VsZWN0b3IoJy5uZW8tY2hhdC1lcnJvcicpLnRleHRDb250ZW50PSdJbnRyb2R1Y2UgdW5hIHJ1dGEsIFVSTCBvIGltYWdlbiBiYXNlNjQgdsOhbGlkYSBkZSBoYXN0YSAyIE1CLic7cmV0dXJuO31sZXQgaW1hZ2U9YXZhdGFyLnF1ZXJ5U2VsZWN0b3IoJ2ltZycpO2lmKCFzb3VyY2Upe2ltYWdlPy5yZW1vdmUoKTt9ZWxzZXtpZighaW1hZ2Upe2ltYWdlPWRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2ltZycpO2ltYWdlLmFsdD0nRm90byBkZSBwZXJmaWwnO2F2YXRhci5hcHBlbmQoaW1hZ2UpO31pbWFnZS5zZXRBdHRyaWJ1dGUoJ3NyYycsc291cmNlKTt9bW9kYWwuaGlkZGVuPXRydWU7bGF5b3V0KCk7fSk7CiAgZG9jdW1lbnQuYWRkRXZlbnRMaXN0ZW5lcignY2xpY2snLGU9PntpZighaXNFZGl0KCkpcmV0dXJuO2NvbnN0IG5hbWU9ZS50YXJnZXQuY2xvc2VzdD8uKGAke3NlbGVjdG9yfSAuSGVhZCAuY2hhdC1oZWFkLW5hbWUgc3Ryb25nLCAke3NlbGVjdG9yfSAuSGVhZCA+IHBgKTtpZighbmFtZXx8bmFtZS5pc0NvbnRlbnRFZGl0YWJsZSlyZXR1cm47ZS5zdG9wUHJvcGFnYXRpb24oKTtjb25zdCBwcmV2aW91cz1uYW1lLnRleHRDb250ZW50LG9yaWdpbmFsPW5hbWUuZ2V0QXR0cmlidXRlKCdjb250ZW50ZWRpdGFibGUnKTtuYW1lLnNldEF0dHJpYnV0ZSgnY29udGVudGVkaXRhYmxlJywndHJ1ZScpO25hbWUuZm9jdXMoKTtjb25zdCBmaW5pc2g9KCk9PntuYW1lLnRleHRDb250ZW50PW5hbWUudGV4dENvbnRlbnQudHJpbSgpfHxwcmV2aW91cztpZihvcmlnaW5hbD09PW51bGwpbmFtZS5yZW1vdmVBdHRyaWJ1dGUoJ2NvbnRlbnRlZGl0YWJsZScpO2Vsc2UgbmFtZS5zZXRBdHRyaWJ1dGUoJ2NvbnRlbnRlZGl0YWJsZScsb3JpZ2luYWwpO307bmFtZS5hZGRFdmVudExpc3RlbmVyKCdibHVyJyxmaW5pc2gse29uY2U6dHJ1ZX0pO30sdHJ1ZSk7CiAgZG9jdW1lbnQuYWRkRXZlbnRMaXN0ZW5lcigna2V5ZG93bicsZT0+e2NvbnN0IG5hbWU9ZS50YXJnZXQuY2xvc2VzdD8uKGAke3NlbGVjdG9yfSAuSGVhZCAuY2hhdC1oZWFkLW5hbWUgc3Ryb25nLCAke3NlbGVjdG9yfSAuSGVhZCA+IHBgKTtpZihuYW1lPy5pc0NvbnRlbnRFZGl0YWJsZSAmJiBlLmtleT09PSdFbnRlcicpe2UucHJldmVudERlZmF1bHQoKTtuYW1lLmJsdXIoKTt9fSk7CiAgZG9jdW1lbnQuYWRkRXZlbnRMaXN0ZW5lcigncGFzdGUnLGU9Pntjb25zdCBuYW1lPWUudGFyZ2V0LmNsb3Nlc3Q/LihgJHtzZWxlY3Rvcn0gLkhlYWQgLmNoYXQtaGVhZC1uYW1lIHN0cm9uZywgJHtzZWxlY3Rvcn0gLkhlYWQgPiBwYCk7aWYoIW5hbWU/LmlzQ29udGVudEVkaXRhYmxlKXJldHVybjtlLnByZXZlbnREZWZhdWx0KCk7ZG9jdW1lbnQuZXhlY0NvbW1hbmQoJ2luc2VydFRleHQnLGZhbHNlLGUuY2xpcGJvYXJkRGF0YT8uZ2V0RGF0YSgndGV4dC9wbGFpbicpfHwnJyk7fSk7CiAgZm9ybS5hZGRFdmVudExpc3RlbmVyKCdzdWJtaXQnLGU9PntlLnByZXZlbnREZWZhdWx0KCk7bGV0IHNvdXJjZT1maWVsZCgnc291cmNlJykudmFsdWUudHJpbSgpLHRleHQ9a2luZD09PSdhdWRpbyc/Jyc6ZmllbGQoJ3RleHQnKS52YWx1ZSx3aG89ZmllbGQoJ3NlbmRlcicpLnZhbHVlLGRhdGU9ZmllbGQoJ2RhdGUnKS52YWx1ZSx0aW1lPWZpZWxkKCd0aW1lJykudmFsdWU7aWYoa2luZCE9PSd0ZXh0bycmJiFzYWZlU291cmNlKHNvdXJjZSxraW5kKSl7Zm9ybS5xdWVyeVNlbGVjdG9yKCcubmVvLWNoYXQtZXJyb3InKS50ZXh0Q29udGVudD0nSW50cm9kdWNlIHVuYSBydXRhLCBVUkwgbyBiYXNlNjQgdsOhbGlkbyBkZSBoYXN0YSAyIE1CLic7cmV0dXJuO31pZihraW5kPT09J3RleHRvJyYmIXRleHQudHJpbSgpKXtmb3JtLnF1ZXJ5U2VsZWN0b3IoJy5uZW8tY2hhdC1lcnJvcicpLnRleHRDb250ZW50PSdFc2NyaWJlIHVuIG1lbnNhamUuJztyZXR1cm47fWlmKGxlY3RvckFyY2hpdm8pe2Zvcm0ucXVlcnlTZWxlY3RvcignLm5lby1jaGF0LWVycm9yJykudGV4dENvbnRlbnQ9J0VzcGVyYSBhIHF1ZSB0ZXJtaW5lIGRlIGNvbnZlcnRpciBlbCBhcmNoaXZvLic7cmV0dXJuO31sZXQgbT1kb2N1bWVudC5jcmVhdGVFbGVtZW50KCdkaXYnKTttLmNsYXNzTmFtZT13aG87bS5kYXRhc2V0LmNoYXRGZWNoYT1kYXRlO20uZGF0YXNldC5jaGF0SG9yYT10aW1lO2NvbnN0IHdhPWNoYXQuY2xhc3NMaXN0LmNvbnRhaW5zKCdDaGF0V2Fzc2FwJyk7aWYoa2luZD09PSdpbWFnZW4nKXtsZXQgaW1nPW1lc3NhZ2U/LnF1ZXJ5U2VsZWN0b3IoJzpzY29wZSA+IGltZycpPy5jbG9uZU5vZGUodHJ1ZSl8fGRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2ltZycpO2ltZy5zcmM9c291cmNlO2lmKCFpbWcuaGFzQXR0cmlidXRlKCdhbHQnKSlpbWcuYWx0PSdJbWFnZW4gZGVsIG1lbnNhamUnO2ltZy5sb2FkaW5nPSdsYXp5JztpbWcuZGF0YXNldC5uZW9kb2NWaXNvcj0nJzttLmFwcGVuZChpbWcpO31lbHNlIGlmKGtpbmQ9PT0ndmlkZW8nKXtsZXQgdj1kb2N1bWVudC5jcmVhdGVFbGVtZW50KCd2aWRlbycpO3Yuc3JjPXNvdXJjZTt2LmNvbnRyb2xzPXRydWU7di5wcmVsb2FkPSdub25lJzttLmFwcGVuZCh2KTt9ZWxzZSBpZihraW5kPT09J2F1ZGlvJyl7bGV0IHQ9dGVtcGxhdGVzLmdldCh3YT8nd2EnOidpZycpO2lmKHQpe2xldCBjbG9uZT10LmNsb25lTm9kZSh0cnVlKSxhPWNsb25lLnF1ZXJ5U2VsZWN0b3IoJ2F1ZGlvJyk7YS5yZW1vdmVBdHRyaWJ1dGUoJ3NyYycpO2EucXVlcnlTZWxlY3RvckFsbCgnc291cmNlJykuZm9yRWFjaCh4PT54LnJlbW92ZSgpKTthLnNyYz1zb3VyY2U7Y2xvbmUuY2xhc3NMaXN0LnJlbW92ZSgnaXMtcGxheWluZycsJ2lzLXJlYWR5Jyk7Y2xvbmUuc3R5bGUucmVtb3ZlUHJvcGVydHkoJy0td2EtcHJvZ3Jlc3MnKTtsZXQgaD1jbG9uZS5xdWVyeVNlbGVjdG9yKCcud2EtYXVkaW8tbWVzc2FnZS10aW1lJyk7aWYoaCl7aC5yZXBsYWNlQ2hpbGRyZW4oZG9jdW1lbnQuY3JlYXRlVGV4dE5vZGUodGltZSkpO2lmKHdobz09PSdVc2VyMScmJndhKXtsZXQgb3JpZ2luYWw9Y2hhdC5xdWVyeVNlbGVjdG9yKCcuVXNlcjEgLmNoYXQtdmlzdG8nKTtpZihvcmlnaW5hbCloLmFwcGVuZCgnICcsb3JpZ2luYWwuY2xvbmVOb2RlKHRydWUpKTt9aC5zZXRBdHRyaWJ1dGUoJ2FyaWEtbGFiZWwnLCdIb3JhOiAnK3RpbWUpO31tLmFwcGVuZChjbG9uZSk7fWVsc2V7bGV0IGE9ZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgnYXVkaW8nKTthLmNvbnRyb2xzPXRydWU7YS5zcmM9c291cmNlO20uYXBwZW5kKGEpO319CiAgaWYoa2luZCE9PSdhdWRpbyd8fHRleHQudHJpbSgpKXtsZXQgcD1kb2N1bWVudC5jcmVhdGVFbGVtZW50KCdwJyk7cC5jbGFzc05hbWU9J25lby1jaGF0LW1lc3NhZ2UtdGV4dCc7bGlua1RleHQocCx0ZXh0KTtpZih3YSl7bGV0IGg9ZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgnc3BhbicpO2guY2xhc3NOYW1lPSdjaGF0LWhvcmEnO2gudGV4dENvbnRlbnQ9dGltZTtpZih3aG89PT0nVXNlcjEnKXtsZXQgb3JpZ2luYWw9Y2hhdC5xdWVyeVNlbGVjdG9yKCcuVXNlcjEgLmNoYXQtdmlzdG8nKTtpZihvcmlnaW5hbCloLmFwcGVuZCgnICcsb3JpZ2luYWwuY2xvbmVOb2RlKHRydWUpKTt9cC5hcHBlbmQoaCk7fW0uYXBwZW5kKHApO31pZighd2Epe2xldCBtZXRhPWRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ3NwYW4nKTttZXRhLmNsYXNzTmFtZT0nbmVvLWNoYXQtbWV0YSc7bWV0YS50ZXh0Q29udGVudD10aW1lO20uYXBwZW5kKG1ldGEpO31wcmVwYXJhckZlY2hhcyhjaGF0KTtjb25zdCBjb250YWluZXI9Y2hhdC5xdWVyeVNlbGVjdG9yKCcuQ29udGVudCcpO2lmKG1lc3NhZ2UpbWVzc2FnZS5yZXBsYWNlV2l0aChtKTtlbHNlIGNvbnRhaW5lci5hcHBlbmQobSk7b3JkZW5hck1lbnNhamVzKGNoYXQpO2lmKCFtZXNzYWdlKWNvbnRhaW5lci5zY3JvbGxUb3A9Y29udGFpbmVyLnNjcm9sbEhlaWdodDttb2RhbC5oaWRkZW49dHJ1ZTtsYXlvdXQoKTt0cmlnZ2VyLmhpZGRlbj10cnVlO2FjdGl2ZU1lc3NhZ2U9bnVsbDt9KTsKICBkb2N1bWVudC5hZGRFdmVudExpc3RlbmVyKCdjbGljaycsZT0+e2lmKCF1aS5jb250YWlucyhlLnRhcmdldCkpbWVudS5oaWRkZW49dHJ1ZTt9KTtzY2FuKCk7Cn0pKCk7Cg==</script>
 
-<!-- DOMPurify 3.5.0. Licencia Apache 2.0.
-Apache License
-                           Version 2.0, January 2004
-                        http://www.apache.org/licenses/
-
-   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
-
-   1. Definitions.
-
-      "License" shall mean the terms and conditions for use, reproduction,
-      and distribution as defined by Sections 1 through 9 of this document.
-
-      "Licensor" shall mean the copyright owner or entity authorized by
-      the copyright owner that is granting the License.
-
-      "Legal Entity" shall mean the union of the acting entity and all
-      other entities that control, are controlled by, or are under common
-      control with that entity. For the purposes of this definition,
-      "control" means (i) the power, direct or indirect, to cause the
-      direction or management of such entity, whether by contract or
-      otherwise, or (ii) ownership of fifty percent (50%) or more of the
-      outstanding shares, or (iii) beneficial ownership of such entity.
-
-      "You" (or "Your") shall mean an individual or Legal Entity
-      exercising permissions granted by this License.
-
-      "Source" form shall mean the preferred form for making modifications,
-      including but not limited to software source code, documentation
-      source, and configuration files.
-
-      "Object" form shall mean any form resulting from mechanical
-      transformation or translation of a Source form, including but
-      not limited to compiled object code, generated documentation,
-      and conversions to other media types.
-
-      "Work" shall mean the work of authorship, whether in Source or
-      Object form, made available under the License, as indicated by a
-      copyright notice that is included in or attached to the work
-      (an example is provided in the Appendix below).
-
-      "Derivative Works" shall mean any work, whether in Source or Object
-      form, that is based on (or derived from) the Work and for which the
-      editorial revisions, annotations, elaborations, or other modifications
-      represent, as a whole, an original work of authorship. For the purposes
-      of this License, Derivative Works shall not include works that remain
-      separable from, or merely link (or bind by name) to the interfaces of,
-      the Work and Derivative Works thereof.
-
-      "Contribution" shall mean any work of authorship, including
-      the original version of the Work and any modifications or additions
-      to that Work or Derivative Works thereof, that is intentionally
-      submitted to Licensor for inclusion in the Work by the copyright owner
-      or by an individual or Legal Entity authorized to submit on behalf of
-      the copyright owner. For the purposes of this definition, "submitted"
-      means any form of electronic, verbal, or written communication sent
-      to the Licensor or its representatives, including but not limited to
-      communication on electronic mailing lists, source code control systems,
-      and issue tracking systems that are managed by, or on behalf of, the
-      Licensor for the purpose of discussing and improving the Work, but
-      excluding communication that is conspicuously marked or otherwise
-      designated in writing by the copyright owner as "Not a Contribution."
-
-      "Contributor" shall mean Licensor and any individual or Legal Entity
-      on behalf of whom a Contribution has been received by Licensor and
-      subsequently incorporated within the Work.
-
-   2. Grant of Copyright License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      copyright license to reproduce, prepare Derivative Works of,
-      publicly display, publicly perform, sublicense, and distribute the
-      Work and such Derivative Works in Source or Object form.
-
-   3. Grant of Patent License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      (except as stated in this section) patent license to make, have made,
-      use, offer to sell, sell, import, and otherwise transfer the Work,
-      where such license applies only to those patent claims licensable
-      by such Contributor that are necessarily infringed by their
-      Contribution(s) alone or by combination of their Contribution(s)
-      with the Work to which such Contribution(s) was submitted. If You
-      institute patent litigation against any entity (including a
-      cross-claim or counterclaim in a lawsuit) alleging that the Work
-      or a Contribution incorporated within the Work constitutes direct
-      or contributory patent infringement, then any patent licenses
-      granted to You under this License for that Work shall terminate
-      as of the date such litigation is filed.
-
-   4. Redistribution. You may reproduce and distribute copies of the
-      Work or Derivative Works thereof in any medium, with or without
-      modifications, and in Source or Object form, provided that You
-      meet the following conditions:
-
-      (a) You must give any other recipients of the Work or
-          Derivative Works a copy of this License; and
-
-      (b) You must cause any modified files to carry prominent notices
-          stating that You changed the files; and
-
-      (c) You must retain, in the Source form of any Derivative Works
-          that You distribute, all copyright, patent, trademark, and
-          attribution notices from the Source form of the Work,
-          excluding those notices that do not pertain to any part of
-          the Derivative Works; and
-
-      (d) If the Work includes a "NOTICE" text file as part of its
-          distribution, then any Derivative Works that You distribute must
-          include a readable copy of the attribution notices contained
-          within such NOTICE file, excluding those notices that do not
-          pertain to any part of the Derivative Works, in at least one
-          of the following places: within a NOTICE text file distributed
-          as part of the Derivative Works; within the Source form or
-          documentation, if provided along with the Derivative Works; or,
-          within a display generated by the Derivative Works, if and
-          wherever such third-party notices normally appear. The contents
-          of the NOTICE file are for informational purposes only and
-          do not modify the License. You may add Your own attribution
-          notices within Derivative Works that You distribute, alongside
-          or as an addendum to the NOTICE text from the Work, provided
-          that such additional attribution notices cannot be construed
-          as modifying the License.
-
-      You may add Your own copyright statement to Your modifications and
-      may provide additional or different license terms and conditions
-      for use, reproduction, or distribution of Your modifications, or
-      for any such Derivative Works as a whole, provided Your use,
-      reproduction, and distribution of the Work otherwise complies with
-      the conditions stated in this License.
-
-   5. Submission of Contributions. Unless You explicitly state otherwise,
-      any Contribution intentionally submitted for inclusion in the Work
-      by You to the Licensor shall be under the terms and conditions of
-      this License, without any additional terms or conditions.
-      Notwithstanding the above, nothing herein shall supersede or modify
-      the terms of any separate license agreement you may have executed
-      with Licensor regarding such Contributions.
-
-   6. Trademarks. This License does not grant permission to use the trade
-      names, trademarks, service marks, or product names of the Licensor,
-      except as required for reasonable and customary use in describing the
-      origin of the Work and reproducing the content of the NOTICE file.
-
-   7. Disclaimer of Warranty. Unless required by applicable law or
-      agreed to in writing, Licensor provides the Work (and each
-      Contributor provides its Contributions) on an "AS IS" BASIS,
-      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
-      implied, including, without limitation, any warranties or conditions
-      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
-      PARTICULAR PURPOSE. You are solely responsible for determining the
-      appropriateness of using or redistributing the Work and assume any
-      risks associated with Your exercise of permissions under this License.
-
-   8. Limitation of Liability. In no event and under no legal theory,
-      whether in tort (including negligence), contract, or otherwise,
-      unless required by applicable law (such as deliberate and grossly
-      negligent acts) or agreed to in writing, shall any Contributor be
-      liable to You for damages, including any direct, indirect, special,
-      incidental, or consequential damages of any character arising as a
-      result of this License or out of the use or inability to use the
-      Work (including but not limited to damages for loss of goodwill,
-      work stoppage, computer failure or malfunction, or any and all
-      other commercial damages or losses), even if such Contributor
-      has been advised of the possibility of such damages.
-
-   9. Accepting Warranty or Additional Liability. While redistributing
-      the Work or Derivative Works thereof, You may choose to offer,
-      and charge a fee for, acceptance of support, warranty, indemnity,
-      or other liability obligations and/or rights consistent with this
-      License. However, in accepting such obligations, You may act only
-      on Your own behalf and on Your sole responsibility, not on behalf
-      of any other Contributor, and only if You agree to indemnify,
-      defend, and hold each Contributor harmless for any liability
-      incurred by, or claims asserted against, such Contributor by reason
-      of your accepting any such warranty or additional liability.
-
-   END OF TERMS AND CONDITIONS
-
-   APPENDIX: How to apply the Apache License to your work.
-
-      To apply the Apache License to your work, attach the following
-      boilerplate notice, with the fields enclosed by brackets "[]"
-      replaced with your own identifying information. (Don't include
-      the brackets!)  The text should be enclosed in the appropriate
-      comment syntax for the file format. We also recommend that a
-      file or class name and description of purpose be included on the
-      same "printed page" as the copyright notice for easier
-      identification within third-party archives.
-
-   Copyright [yyyy] [name of copyright owner]
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
--->
+<!-- DOMPurify 3.5.0. Licencia Apache 2.0. Apache License Version 2.0, January 2004 http://www.apache.org/licenses/ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION 1. Definitions. "License" shall mean the terms and conditions for use, reproduction, and distribution as defined by Sections 1 through 9 of this document. "Licensor" shall mean the copyright owner or entity authorized by the copyright owner that is granting the License. "Legal Entity" shall mean the union of the acting entity and all other entities that control, are controlled by, or are under common control with that entity. For the purposes of this definition, "control" means (i) the power, direct or indirect, to cause the direction or management of such entity, whether by contract or otherwise, or (ii) ownership of fifty percent (50%) or more of the outstanding shares, or (iii) beneficial ownership of such entity. "You" (or "Your") shall mean an individual or Legal Entity exercising permissions granted by this License. "Source" form shall mean the preferred form for making modifications, including but not limited to software source code, documentation source, and configuration files. "Object" form shall mean any form resulting from mechanical transformation or translation of a Source form, including but not limited to compiled object code, generated documentation, and conversions to other media types. "Work" shall mean the work of authorship, whether in Source or Object form, made available under the License, as indicated by a copyright notice that is included in or attached to the work (an example is provided in the Appendix below). "Derivative Works" shall mean any work, whether in Source or Object form, that is based on (or derived from) the Work and for which the editorial revisions, annotations, elaborations, or other modifications represent, as a whole, an original work of authorship. For the purposes of this License, Derivative Works shall not include works that remain separable from, or merely link (or bind by name) to the interfaces of, the Work and Derivative Works thereof. "Contribution" shall mean any work of authorship, including the original version of the Work and any modifications or additions to that Work or Derivative Works thereof, that is intentionally submitted to Licensor for inclusion in the Work by the copyright owner or by an individual or Legal Entity authorized to submit on behalf of the copyright owner. For the purposes of this definition, "submitted" means any form of electronic, verbal, or written communication sent to the Licensor or its representatives, including but not limited to communication on electronic mailing lists, source code control systems, and issue tracking systems that are managed by, or on behalf of, the Licensor for the purpose of discussing and improving the Work, but excluding communication that is conspicuously marked or otherwise designated in writing by the copyright owner as "Not a Contribution." "Contributor" shall mean Licensor and any individual or Legal Entity on behalf of whom a Contribution has been received by Licensor and subsequently incorporated within the Work. 2. Grant of Copyright License. Subject to the terms and conditions of this License, each Contributor hereby grants to You a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license to reproduce, prepare Derivative Works of, publicly display, publicly perform, sublicense, and distribute the Work and such Derivative Works in Source or Object form. 3. Grant of Patent License. Subject to the terms and conditions of this License, each Contributor hereby grants to You a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable (except as stated in this section) patent license to make, have made, use, offer to sell, sell, import, and otherwise transfer the Work, where such license applies only to those patent claims licensable by such Contributor that are necessarily infringed by their Contribution(s) alone or by combination of their Contribution(s) with the Work to which such Contribution(s) was submitted. If You institute patent litigation against any entity (including a cross-claim or counterclaim in a lawsuit) alleging that the Work or a Contribution incorporated within the Work constitutes direct or contributory patent infringement, then any patent licenses granted to You under this License for that Work shall terminate as of the date such litigation is filed. 4. Redistribution. You may reproduce and distribute copies of the Work or Derivative Works thereof in any medium, with or without modifications, and in Source or Object form, provided that You meet the following conditions: (a) You must give any other recipients of the Work or Derivative Works a copy of this License; and (b) You must cause any modified files to carry prominent notices stating that You changed the files; and (c) You must retain, in the Source form of any Derivative Works that You distribute, all copyright, patent, trademark, and attribution notices from the Source form of the Work, excluding those notices that do not pertain to any part of the Derivative Works; and (d) If the Work includes a "NOTICE" text file as part of its distribution, then any Derivative Works that You distribute must include a readable copy of the attribution notices contained within such NOTICE file, excluding those notices that do not pertain to any part of the Derivative Works, in at least one of the following places: within a NOTICE text file distributed as part of the Derivative Works; within the Source form or documentation, if provided along with the Derivative Works; or, within a display generated by the Derivative Works, if and wherever such third-party notices normally appear. The contents of the NOTICE file are for informational purposes only and do not modify the License. You may add Your own attribution notices within Derivative Works that You distribute, alongside or as an addendum to the NOTICE text from the Work, provided that such additional attribution notices cannot be construed as modifying the License. You may add Your own copyright statement to Your modifications and may provide additional or different license terms and conditions for use, reproduction, or distribution of Your modifications, or for any such Derivative Works as a whole, provided Your use, reproduction, and distribution of the Work otherwise complies with the conditions stated in this License. 5. Submission of Contributions. Unless You explicitly state otherwise, any Contribution intentionally submitted for inclusion in the Work by You to the Licensor shall be under the terms and conditions of this License, without any additional terms or conditions. Notwithstanding the above, nothing herein shall supersede or modify the terms of any separate license agreement you may have executed with Licensor regarding such Contributions. 6. Trademarks. This License does not grant permission to use the trade names, trademarks, service marks, or product names of the Licensor, except as required for reasonable and customary use in describing the origin of the Work and reproducing the content of the NOTICE file. 7. Disclaimer of Warranty. Unless required by applicable law or agreed to in writing, Licensor provides the Work (and each Contributor provides its Contributions) on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied, including, without limitation, any warranties or conditions of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A PARTICULAR PURPOSE. You are solely responsible for determining the appropriateness of using or redistributing the Work and assume any risks associated with Your exercise of permissions under this License. 8. Limitation of Liability. In no event and under no legal theory, whether in tort (including negligence), contract, or otherwise, unless required by applicable law (such as deliberate and grossly negligent acts) or agreed to in writing, shall any Contributor be liable to You for damages, including any direct, indirect, special, incidental, or consequential damages of any character arising as a result of this License or out of the use or inability to use the Work (including but not limited to damages for loss of goodwill, work stoppage, computer failure or malfunction, or any and all other commercial damages or losses), even if such Contributor has been advised of the possibility of such damages. 9. Accepting Warranty or Additional Liability. While redistributing the Work or Derivative Works thereof, You may choose to offer, and charge a fee for, acceptance of support, warranty, indemnity, or other liability obligations and/or rights consistent with this License. However, in accepting such obligations, You may act only on Your own behalf and on Your sole responsibility, not on behalf of any other Contributor, and only if You agree to indemnify, defend, and hold each Contributor harmless for any liability incurred by, or claims asserted against, such Contributor by reason of your accepting any such warranty or additional liability. END OF TERMS AND CONDITIONS APPENDIX: How to apply the Apache License to your work. To apply the Apache License to your work, attach the following boilerplate notice, with the fields enclosed by brackets "[]" replaced with your own identifying information. (Don't include the brackets!) The text should be enclosed in the appropriate comment syntax for the file format. We also recommend that a file or class name and description of purpose be included on the same "printed page" as the copyright notice for easier identification within third-party archives. Copyright [yyyy] [name of copyright owner] Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0 Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License. -->
 <script>
 /*! @license DOMPurify 3.5.0 | (c) Cure53 and other contributors | Released under the Apache license 2.0 and Mozilla Public License 2.0 | github.com/cure53/DOMPurify/blob/3.5.0/LICENSE */
 (function(e,t){typeof exports==`object`&&typeof module<`u`?module.exports=t():typeof define==`function`&&define.amd?define([],t):(e=typeof globalThis<`u`?globalThis:e||self,e.DOMPurify=t())})(this,function(){"use strict";function e(e,t){this.v=e,this.k=t}function t(e,t){(t==null||t>e.length)&&(t=e.length);for(var n=0,r=Array(t);n<t;n++)r[n]=e[n];return r}function n(e){if(Array.isArray(e))return e}function r(e,t){var n=e==null?null:typeof Symbol<`u`&&e[Symbol.iterator]||e[`@@iterator`];if(n!=null){var r,i,a,o,s=[],c=!0,l=!1;try{if(a=(n=n.call(e)).next,t===0){if(Object(n)!==n)return;c=!1}else for(;!(c=(r=a.call(n)).done)&&(s.push(r.value),s.length!==t);c=!0);}catch(e){l=!0,i=e}finally{try{if(!c&&n.return!=null&&(o=n.return(),Object(o)!==o))return}finally{if(l)throw i}}return s}}function i(){throw TypeError(`Invalid attempt to destructure non-iterable instance.
@@ -5205,21 +5847,7 @@ body {
 	font-family: Arial;
 }`;
 
-const DEFAULT_CUSTOM_STYLE_MANUAL = `/* Optimización de memoria - Elementos descargados */
-.content.unloaded {
-	opacity: 0.6;
-	pointer-events: none;
-}
-.content.unloaded::after {
-	content: '';
-	position: absolute;
-	top: 0;
-	left: 0;
-	right: 0;
-	bottom: 0;
-	background: rgba(128, 128, 128, 0.1);
-	border: 2px dashed rgba(128, 128, 128, 0.3);
-}`;
+const DEFAULT_CUSTOM_STYLE_MANUAL = "";
 
 const DEFAULT_CUSTOM_STYLE_CONFIG = {
   day: {
@@ -5407,10 +6035,23 @@ function applyCustomStyle() {
   const textarea = document.getElementById("CustomStyleEdit");
   if (!styleNode || !manualNode) return;
   const cssManual = textarea?.value.trim() || "";
+  const codigo = document.getElementById("CustomScriptEdit")?.value || "";
+  const bytes = new TextEncoder().encode(codigo);
+  if (bytes.length > 1024 * 1024) { notificarNeoDoc("El JavaScript supera el límite de 1 MB."); return; }
+  let binario = "";
+  for (let i = 0; i < bytes.length; i += 32768) binario += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  const nodoCodigo = document.getElementById("NeoDocCustomScript");
+  const anterior = nodoCodigo.textContent;
+  nodoCodigo.textContent = btoa(binario);
   styleNode.textContent = buildCustomStyleCss(customStyleConfig);
   manualNode.textContent = cssManual;
+  if (nodoCodigo.textContent !== anterior) {
+    document.body.classList.add("documento-pendiente");
+    if (typeof programarGuardadoAutomatico === "function") programarGuardadoAutomatico();
+  }
   renderCustomStyleControls();
   closeTap(document.querySelector("#menuTap .ConfigTap .info .accion button:last-of-type"));
+  if (nodoCodigo.textContent !== anterior) notificarNeoDoc("Guarda el documento y recarga para aplicar el JavaScript personalizado.");
 }
 
 // Finalidad: Restablece la configuración visual a sus valores predeterminados.
@@ -5423,6 +6064,60 @@ function resetCustomStyle() {
   renderCustomStyleControls();
   document.getElementById("CustomStyle").textContent = buildCustomStyleCss(customStyleConfig);
 }
+
+function leerCodigoPersonalizadoNeoDoc() {
+  try { const binario = atob(document.getElementById("NeoDocCustomScript")?.textContent.trim() || ""); return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(binario, (caracter) => caracter.charCodeAt(0))); }
+  catch { return ""; }
+}
+function ejecutarCodigoPersonalizadoNeoDoc(codigo) {
+  if (!codigo.trim()) return;
+  const url = URL.createObjectURL(new Blob([codigo], { type: "text/javascript" }));
+  const script = document.createElement("script"); script.src = url;
+  const limpiar = () => { URL.revokeObjectURL(url); script.remove(); };
+  script.addEventListener("load", limpiar, { once: true });
+  script.addEventListener("error", () => { limpiar(); notificarNeoDoc("No se pudo ejecutar el JavaScript personalizado."); }, { once: true });
+  document.body.appendChild(script);
+}
+document.addEventListener("DOMContentLoaded", () => ejecutarCodigoPersonalizadoNeoDoc(leerCodigoPersonalizadoNeoDoc()));
+// Organiza la configuración sin descartar los cambios al cambiar de pestaña.
+function iniciarPestanasConfiguracion() {
+  const panel = document.querySelector("#menuTap .ConfigTap");
+  if (!panel) return;
+  const pestanas = [...panel.querySelectorAll(".config-tabs [role=tab]")];
+  panel.querySelectorAll(".codigo-tabs button").forEach((boton) => boton.addEventListener("click", () => {
+    const esJs = boton.dataset.codigo === "js";
+    panel.querySelectorAll(".codigo-tabs button").forEach((otro) => otro.setAttribute("aria-pressed", String(otro === boton)));
+    document.getElementById("CustomStyleEdit").hidden = esJs;
+    document.getElementById("CustomScriptEdit").hidden = !esJs;
+  }));
+  const seleccionar = (pestana, enfocar = false) => {
+    pestanas.forEach((boton) => {
+      const activo = boton === pestana;
+      boton.setAttribute("aria-selected", String(activo));
+      boton.tabIndex = activo ? 0 : -1;
+      const contenido = document.getElementById(boton.getAttribute("aria-controls"));
+      if (contenido) contenido.hidden = !activo;
+    });
+    const acciones = panel.querySelector(".info .accion");
+    if (acciones) acciones.hidden = pestana.id === "config-tab-general";
+    if (enfocar) pestana.focus();
+  };
+  pestanas.forEach((pestana, indice) => {
+    pestana.addEventListener("click", () => seleccionar(pestana));
+    pestana.addEventListener("keydown", (evento) => {
+      let siguiente;
+      if (evento.key === "ArrowRight") siguiente = (indice + 1) % pestanas.length;
+      else if (evento.key === "ArrowLeft") siguiente = (indice - 1 + pestanas.length) % pestanas.length;
+      else if (evento.key === "Home") siguiente = 0;
+      else if (evento.key === "End") siguiente = pestanas.length - 1;
+      else return;
+      evento.preventDefault();
+      seleccionar(pestanas[siguiente], true);
+    });
+  });
+  if (pestanas.length) seleccionar(pestanas[0]);
+}
+document.addEventListener("DOMContentLoaded", iniciarPestanasConfiguracion);
 
 // Finalidad: Conecta los controles de estilo con sus acciones de edición.
 function attachCustomStyleEvents() {
@@ -5457,7 +6152,7 @@ function attachCustomStyleEvents() {
   }
 }
 
-let plantillaPanelEcuaciones = null;
+
 const historialEcuaciones = new WeakMap();
 
 const content_conf_ajustes=`
@@ -5501,10 +6196,30 @@ content_desplegable=`<div class="columna">
         <div contenteditable="true" onmouseup="actualizarBotonesFormato()"></div>
       </div>
     </div>
-    <div class="desplegado" style="max-height: 0px; overflow: hidden;">
-      <div class="seccion">
-        `+content_texto+`
+    <div class="desplegado" style="max-height: 0px; overflow: hidden;"></div>
+  </div>
+</div>`,
+
+content_agrupacion=`<div class="columna">
+  <div class="content agrupacion" data-info='{"tipo":"agrupacion"}'>
+    `+content_conf_ajustes+`
+    <div class="contenido" aria-hidden="true"></div>
+    <div class="agrupados"><div class="seccion">`+content_texto+`</div></div>
+  </div>
+</div>`,
+
+content_pestanas=`<div class="columna">
+  <div class="content pestanas" data-info='{"tipo":"pestanas"}'>
+    `+content_conf_ajustes+`
+    <div class="contenido">
+      <div class="selector-pestanas" role="tablist" aria-label="Pestañas de la sección">
+        <button type="button" role="tab" aria-selected="true" data-pestana-accion="seleccionar">Pestaña 1</button>
+        <button type="button" role="tab" aria-selected="false" data-pestana-accion="seleccionar">Pestaña 2</button>
       </div>
+    </div>
+    <div class="paneles-pestanas">
+      <div class="panel-pestana" role="tabpanel"><div class="seccion">`+content_texto+`</div></div>
+      <div class="panel-pestana" role="tabpanel" hidden><div class="seccion">`+content_texto+`</div></div>
     </div>
   </div>
 </div>`,
@@ -5540,7 +6255,6 @@ content_ecuacion=`<div class="columna">
     `+content_conf_ajustes+`
     <div class="contenido">
       <div class="math" contenteditable="true" oninput="actualizarEcuacion(this)" onkeydown="manejarTeclaEcuacion(event, this)"><span></span></div>
-      <div class="panel-elementos"></div>
     </div>
   </div>
 </div>`,
@@ -5619,7 +6333,7 @@ content_custom=`<div class="columna">
       filter: var(--color-icon);
       background-repeat: no-repeat;
       background-position: top left;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 384 512'%3E%3Cpolygon points='256 0 256 128 384 128 256 0'/%3E%3Cpath d='M224,128V0H64C28.7,0,0,28.7,0,64v384c0,35.3,28.7,64,64,64h256c35.3,0,64-28.7,64-64V160h-128c-17.7,0-32-14.3-32-32ZM143.41,395.81c5.25,5.25,5.25,13.77,0,19.02h0c-5.25,5.25-13.77,5.25-19.02,0l-68.65-68.65c-2.8-2.8-4.09-6.52-3.91-10.19-.18-3.66,1.11-7.39,3.91-10.19l68.65-68.65c5.25-5.25,13.77-5.25,19.02,0h0c5.25,5.25,5.25,13.77,0,19.02l-59.81,59.81,59.81,59.81ZM234.26,241.3l-58.73,197.09c-2.12,7.12-9.61,11.17-16.73,9.05-7.12-2.12-11.17-9.61-9.05-16.73l58.73-197.09c2.12-7.12,9.61-11.17,16.73-9.05,7.12,2.12,11.17,9.61,9.05,16.73ZM328.26,325.81c2.8,2.8,4.09,6.52,3.91,10.19.18,3.66-1.11,7.39-3.91,10.19l-68.65,68.65c-5.25,5.25-13.77,5.25-19.02,0h0c-5.25-5.25-5.25-13.77,0-19.02l59.81-59.81-59.81-59.81c-5.25-5.25-5.25-13.77,0-19.02h0c5.25-5.25,13.77-5.25,19.02,0l68.65,68.65Z'/%3E%3C/svg%3E");
+      background-image: var(--seccion-personalizada);
   }
 </style>
     </div>
@@ -5746,6 +6460,8 @@ function renderizarPlantillasPersonalizadas() {
   if (!contenedor) return;
   contenedor.replaceChildren();
   contenedor.hidden = plantillasPersonalizadas.length === 0;
+  const encabezado = document.getElementById("custom-template-heading");
+  if (encabezado) encabezado.hidden = contenedor.hidden;
   plantillasPersonalizadas.forEach((plantilla) => {
     const fila = document.createElement("div");
     fila.className = "custom-template-item";
@@ -5829,6 +6545,7 @@ function eliminarPlantillaPersonalizada(id) {
 }
 
 // Finalidad: Inserta plantilla personalizada.
+// Estos nombres son parte del formato de intercambio: conservarlos o proporcionar alias al minificar.
 const controlesImportadosNeoDoc = new Set([
   "onblur\nif (this.innerText.trim() === '') {this.innerText = 'NeoDoc';}",
   "onblur\nlimpiarContenido0(this)",
@@ -5860,6 +6577,8 @@ const controlesImportadosNeoDoc = new Set([
   "onclick\naddContent('col211')",
   "onclick\naddContent('custom')",
   "onclick\naddContent('desplegable')",
+  "onclick\naddContent('agrupacion')",
+  "onclick\naddContent('pestanas')",
   "onclick\naddContent('ecuacion')",
   "onclick\naddContent('iframe')",
   "onclick\naddContent('imagen')",
@@ -6022,6 +6741,37 @@ function actualizarEstadoMenu() {
   panel.inert = !abierto;
 }
 
+// Recuerda el tema por documento: cookie en servidor y almacenamiento local
+// como alternativa para archivos file:// o navegadores que rechacen cookies.
+(() => {
+  const clave = `neodoc-tema-v1:${location.pathname}`;
+  const usaCookies = location.protocol === "http:" || location.protocol === "https:";
+  const leerCookie = () => {
+    try { return document.cookie.split("; ").find(valor => valor.startsWith("neodoc_tema="))?.slice("neodoc_tema=".length) || ""; }
+    catch { return ""; }
+  };
+  let tema = usaCookies ? leerCookie() : "";
+  if (tema !== "dark" && tema !== "light") {
+    try { tema = localStorage.getItem(clave) || ""; } catch { tema = ""; }
+  }
+  if (tema === "dark" || tema === "light") document.body.classList.toggle("dark", tema === "dark");
+  let anterior = document.body.classList.contains("dark");
+  new MutationObserver(() => {
+    const oscuro = document.body.classList.contains("dark");
+    if (oscuro === anterior) return;
+    anterior = oscuro;
+    const valor = oscuro ? "dark" : "light";
+    if (usaCookies) {
+      try {
+        const segura = location.protocol === "https:" ? "; Secure" : "";
+        document.cookie = `neodoc_tema=${valor}; Path=${location.pathname}; Max-Age=31536000; SameSite=Lax${segura}`;
+        if (leerCookie() === valor) { try { localStorage.removeItem(clave); } catch {} return; }
+      } catch {}
+    }
+    try { localStorage.setItem(clave, valor); } catch {}
+  }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+})();
+
 function toggleMenu() {
   document.getElementById("menu-lateral").classList.toggle(anchoMenuEscritorio.matches ? "active" : "mob-active");
   actualizarEstadoMenu();
@@ -6053,11 +6803,85 @@ const estadoNeoDoc = {
 };
 const revisionInicial = document.head.querySelector('meta[name="neodoc-revision"]')?.content ?? "";
 
+// Icono de pestaña integrado en el documento, sin archivos externos.
+const enlaceIconoNeoDoc = document.querySelector('link[rel="icon"]');
+const iconoOriginalNeoDoc = enlaceIconoNeoDoc?.dataset.neodocOriginal || enlaceIconoNeoDoc?.getAttribute("href") || "";
+const tipoIconoOriginalNeoDoc = enlaceIconoNeoDoc?.dataset.neodocOriginalTipo || enlaceIconoNeoDoc?.getAttribute("type") || "image/svg+xml";
+let revisionIconoNeoDoc = 0;
+function actualizarVistaIconoNeoDoc() {
+  const vista = document.getElementById("neodoc-icono-vista");
+  const boton = document.getElementById("neodoc-icono-restablecer");
+  if (!vista || !enlaceIconoNeoDoc) return;
+  vista.src = enlaceIconoNeoDoc.getAttribute("href") || iconoOriginalNeoDoc;
+  if (boton) boton.disabled = enlaceIconoNeoDoc.getAttribute("href") === iconoOriginalNeoDoc;
+}
+function establecerIconoNeoDoc(valor, registrar = true) {
+  if (!enlaceIconoNeoDoc) return;
+  if (valor && !/^data:image\/png;base64,[a-z0-9+/=]+$/i.test(valor)) throw new Error("El icono no es válido.");
+  if (valor && valor.length > 1024 * 1024) throw new Error("El icono es demasiado grande.");
+  enlaceIconoNeoDoc.dataset.neodocOriginal = iconoOriginalNeoDoc;
+  enlaceIconoNeoDoc.dataset.neodocOriginalTipo = tipoIconoOriginalNeoDoc;
+  enlaceIconoNeoDoc.setAttribute("href", valor || iconoOriginalNeoDoc);
+  enlaceIconoNeoDoc.setAttribute("type", valor ? "image/png" : tipoIconoOriginalNeoDoc);
+  actualizarVistaIconoNeoDoc();
+  if (registrar) {
+    document.body.classList.add("documento-pendiente");
+    if (typeof programarGuardadoAutomatico === "function") programarGuardadoAutomatico();
+  }
+}
+function seleccionarIconoNeoDoc(event) {
+  const input = event.currentTarget;
+  const archivo = input.files?.[0];
+  if (!archivo) return;
+  const revision = ++revisionIconoNeoDoc;
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(archivo.type) || archivo.size > 2 * 1024 * 1024) {
+    notificarNeoDoc("Selecciona una imagen PNG, JPEG o WebP de hasta 2 MB."); input.value = ""; return;
+  }
+  const lector = new FileReader();
+  lector.addEventListener("error", () => { if (revision === revisionIconoNeoDoc) notificarNeoDoc("No se pudo leer la imagen del icono."); });
+  lector.addEventListener("load", () => {
+    if (revision !== revisionIconoNeoDoc || typeof lector.result !== "string") return;
+    const imagen = new Image();
+    imagen.addEventListener("error", () => { if (revision === revisionIconoNeoDoc) notificarNeoDoc("La imagen del icono no es válida."); });
+    imagen.addEventListener("load", () => {
+      if (revision !== revisionIconoNeoDoc) return;
+      if (!imagen.naturalWidth || !imagen.naturalHeight || imagen.naturalWidth * imagen.naturalHeight > 16000000) {
+        notificarNeoDoc("La imagen del icono supera los 16 megapíxeles."); return;
+      }
+      try {
+        const canvas = document.createElement("canvas"); canvas.width = canvas.height = 256;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error();
+        const escala = Math.min(256 / imagen.naturalWidth, 256 / imagen.naturalHeight);
+        const ancho = imagen.naturalWidth * escala, alto = imagen.naturalHeight * escala;
+        ctx.drawImage(imagen, (256 - ancho) / 2, (256 - alto) / 2, ancho, alto);
+        establecerIconoNeoDoc(canvas.toDataURL("image/png"));
+      } catch { notificarNeoDoc("No se pudo preparar la imagen del icono."); }
+    });
+    imagen.src = lector.result;
+  });
+  lector.readAsDataURL(archivo);
+  input.value = "";
+}
+document.addEventListener("DOMContentLoaded", () => {
+  document.getElementById("neodoc-icono-archivo")?.addEventListener("change", seleccionarIconoNeoDoc);
+  document.getElementById("neodoc-icono-restablecer")?.addEventListener("click", () => { revisionIconoNeoDoc++; establecerIconoNeoDoc(""); });
+  actualizarVistaIconoNeoDoc();
+});
+
 function prepararDocumentoNeoDoc() {
   const temaOscuroAlGuardar = document.body.classList.contains("dark");
   const documento = document.documentElement.cloneNode(true);
+  normalizarPrecargaTemporal(documento);
+  documento.querySelectorAll("[data-neodoc-temporal]").forEach(elemento => elemento.remove());
+  documento.querySelectorAll("link[data-neodoc-icono-oculto]").forEach(icono => { icono.rel = "icon"; icono.removeAttribute("data-neodoc-icono-oculto"); });
+  documento.querySelector(".neodoc-formula-barra")?.remove();
+  documento.querySelectorAll(".formula-activa").forEach(formula => formula.classList.remove("formula-activa"));
+  const tituloGuardado = documento.querySelector("title");
+  if (tituloGuardado) tituloGuardado.textContent = tituloSinIndicadorNeoDoc(tituloGuardado.textContent);
   documento.querySelector('meta[name="neodoc-revision"]')?.remove();
   documento.querySelectorAll("#neodoc-notificaciones, .neodoc-guardar-dialogo").forEach((elemento) => elemento.remove());
+  documento.querySelector("#neodoc-icono-vista")?.removeAttribute("src");
   const cuerpoDocumento = documento.querySelector("body");
   // El documento guardado debe abrir en vista normal y con el tema activo al guardarlo.
   cuerpoDocumento?.classList.toggle("dark", temaOscuroAlGuardar);
@@ -6069,7 +6893,9 @@ function prepararDocumentoNeoDoc() {
     "neodoc-table-axis-dragging",
     "neodoc-table-resize-column",
     "neodoc-table-resize-row",
-    "neodoc-table-resizing"
+    "neodoc-table-resizing",
+    "neodoc-image-resizing", "neodoc-image-resize-x", "neodoc-image-resize-y",
+    "neodoc-image-resize-diag", "neodoc-image-resize-antidiag"
   );
   cuerpoDocumento?.classList.add("View");
   documento.querySelectorAll(
@@ -6095,7 +6921,7 @@ function prepararDocumentoNeoDoc() {
   documento.querySelector("#urlInput")?.removeAttribute("value");
   documento.querySelectorAll(
     "#menuTap .ContenidoTap form, #menuTap .DisenoTap form, #menuTap .campo-lenguaje-codigo, " +
-    "#menuTap .campo-tabla, .historial-revisiones, #CustomStyleEdit"
+    "#menuTap .campo-tabla, .historial-revisiones, #CustomStyleEdit, #CustomScriptEdit"
   ).forEach((elemento) => elemento.replaceChildren());
   let elementoSinCache = null;
   documento.querySelectorAll(".content[id], .content.unloaded").forEach((elemento) => {
@@ -6116,11 +6942,13 @@ function prepararDocumentoNeoDoc() {
   if (elementoSinCache) {
     throw new Error("No se pudo guardar la página completa porque falta contenido en caché. Vuelve a cargar el elemento e inténtalo de nuevo.");
   }
+  normalizarPrecargaTemporal(documento);
   documento.querySelectorAll("style").forEach((estilo) => {
     const css = estilo.textContent.replace(/<\/style/gi, (_) => "\\3c /style");
     if (css !== estilo.textContent) estilo.textContent = css;
   });
   aplicarEditabilidad(documento, false);
+  document.dispatchEvent(new CustomEvent("neodoc:normalizar-copia", { detail: documento }));
   documento.querySelector("#historial-conflicto").hidden = true;
   documento.querySelector("#guardado-automatico-estado").textContent = "Guarda los cambios en este archivo mientras editas.";
   return '<!DOCTYPE html>\n' + documento.outerHTML;
@@ -6279,7 +7107,7 @@ function notificarNeoDoc(mensaje, tipo = "error") {
   const cerrar = document.createElement("button");
   cerrar.type = "button";
   cerrar.setAttribute("aria-label", "Cerrar notificación");
-  cerrar.textContent = "×";
+  cerrar.classList.add("nd-icon", "nd-icon-cerrar");
   aviso.append(texto, cerrar);
   if (contenedor.childElementCount >= 3) contenedor.firstElementChild.remove();
   contenedor.appendChild(aviso);
@@ -6466,22 +7294,42 @@ async function SaveHTML(automatico = false) {
 function aplicarEditabilidad(raiz, editar) {
   raiz.querySelectorAll("[contenteditable]").forEach((elemento) => {
     const estructural = elemento.matches(".dist, .indices");
-    const valor = String(editar && !estructural);
+    const valor = String(editar && !estructural && !elemento.closest(".neodoc-formula"));
     if (elemento.getAttribute("contenteditable") !== valor) {
       elemento.setAttribute("contenteditable", valor);
     }
   });
 }
 
+// Mantiene visible el mismo bloque al cambiar la altura del documento.
+function cambiarModoConAnclaje(editar) {
+  const cuerpo = document.querySelector('.cuerpo');
+  const limite = cuerpo?.getBoundingClientRect();
+  const centro = limite ? limite.top + limite.height / 2 : 0;
+  const bloques = cuerpo ? [...cuerpo.querySelectorAll('#conten .content')] : [];
+  let ancla = null;
+  let distancia = Infinity;
+  for (const bloque of bloques) {
+    const rect = bloque.getBoundingClientRect();
+    if (!rect.height || rect.bottom <= limite.top || rect.top >= limite.bottom) continue;
+    const separacion = centro < rect.top ? rect.top - centro : centro > rect.bottom ? centro - rect.bottom : 0;
+    if (separacion <= distancia) { ancla = bloque; distancia = separacion; }
+  }
+  const posicion = ancla?.getBoundingClientRect().top;
+  document.body.classList.replace(editar ? 'View' : 'Edit', editar ? 'Edit' : 'View');
+  aplicarEditabilidad(document, editar);
+  if (!editar) { aplicarSeleccionNeoDoc([]); terminarRedimensionImagenNeoDoc(); cursorImagenNeoDoc(); }
+  if (ancla && cuerpo && Number.isFinite(posicion)) {
+    cuerpo.scrollTop += ancla.getBoundingClientRect().top - posicion;
+  }
+}
+
 function ModeEditar() {
-  document.body.classList.replace("View", "Edit");
-  aplicarEditabilidad(document, true);
+  cambiarModoConAnclaje(true);
 }
 
 function ModeView() {
-  document.body.classList.replace("Edit", "View");
-  aplicarEditabilidad(document, false);
-  aplicarSeleccionNeoDoc([]);
+  cambiarModoConAnclaje(false);
 }
 
 
@@ -6528,11 +7376,11 @@ function testContenedor() {
   };
 
   ensureSection(contenedor);
+  contenedor.querySelectorAll(".content.agrupacion > .agrupados, .content.pestanas > .paneles-pestanas > .panel-pestana").forEach(ensureSection);
   contenedor.querySelectorAll(".content.desplegable").forEach((desplegable) => {
     const encabezado = desplegable.querySelector(":scope > .contenido");
     const contenidoExpandido = encabezado?.querySelector(":scope > .desplegado");
     if (contenidoExpandido) desplegable.appendChild(contenidoExpandido);
-    desplegable.querySelectorAll(":scope > .desplegado").forEach(ensureSection);
   });
 
   Array.from(contenedor.querySelectorAll(".seccion:not(.columnas):not(.columna-arrastrada) > .columna")).forEach((columna) => {
@@ -6552,6 +7400,7 @@ function testContenedor() {
     });
   });
 
+  contenedor.querySelectorAll(".content.pestanas").forEach(prepararSelectorPestanas);
   asegurarControlesArrastreSeccion(contenedor);
   UpdateTitulos();
 }
@@ -6578,91 +7427,6 @@ const compactadoresPendientesDeVideo = new WeakMap();
 const manejadoresDimensionesMedios = new WeakMap();
 const lectoresMultimediaPendientes = new WeakMap();
 const TIPO_ARRASTRE_NEODOC = "application/x-neodoc-block";
-
-// Finalidad: Organiza paneles elementos ecuación.
-function organizarPanelesElementosEcuacion(raiz = document) {
-  const paneles = [
-    ...(raiz.matches?.(".panel-elementos") ? [raiz] : []),
-    ...raiz.querySelectorAll?.(".content.ecuacion .panel-elementos") || []
-  ];
-
-  paneles.forEach((panel) => {
-    const hijos = Array.from(panel.children);
-    for (let indice = 0; indice < hijos.length; indice += 1) {
-      const titulo = hijos[indice];
-      if (!titulo.matches("p") || titulo.parentElement !== panel) continue;
-      const elementos = titulo.nextElementSibling;
-      if (!elementos?.classList.contains("elementos") || elementos.parentElement !== panel) continue;
-
-      const grupo = document.createElement("section");
-      grupo.className = "grupo-elementos";
-      panel.insertBefore(grupo, titulo);
-      grupo.append(titulo, elementos);
-    }
-
-    const grupos = Array.from(panel.querySelectorAll(":scope > .grupo-elementos"));
-    grupos.forEach((grupo) => {
-      const titulo = grupo.querySelector(":scope > p");
-      if (!titulo) return;
-      const nombresCortos = {
-        "Ecuaciones (estructuras)": "Estructuras",
-        "Operadores Aritméticos y Lógicos Básicos": "Aritmética y lógica",
-        "Operadores de Comparación y Relación": "Comparación y relación",
-        "Operadores de Conjuntos y Agregación": "Conjuntos y agregación",
-        "Símbolos de Cálculo y Funciones Especiales": "Cálculo y funciones",
-        "Conjuntos Numéricos y Símbolos de Lógica": "Conjuntos numéricos y lógica",
-        "Flechas (Dirección e Implicación)": "Flechas e implicación",
-        "Letras Griegas": "Letras griegas"
-      };
-      const nombreCompleto = titulo.dataset.nombreCompleto || titulo.textContent.trim();
-      titulo.dataset.nombreCompleto = nombreCompleto;
-      const nombreVisible = nombresCortos[nombreCompleto] || nombreCompleto;
-      let control = titulo.querySelector(":scope > .grupo-elementos-toggle");
-      if (!control) {
-        control = document.createElement("input");
-        control.type = "checkbox";
-        control.className = "grupo-elementos-toggle";
-        titulo.replaceChildren(control, document.createTextNode(nombreVisible));
-      }
-      control.setAttribute("aria-label", nombreVisible);
-      titulo.tabIndex = 0;
-      titulo.setAttribute("role", "button");
-      titulo.setAttribute("aria-label", `Mostrar u ocultar ${nombreVisible}`);
-    });
-    const comparacion = grupos.find((grupo) =>
-      grupo.querySelector(":scope > p")?.dataset.nombreCompleto === "Operadores de Comparación y Relación"
-    );
-    const griegas = grupos.find((grupo) =>
-      grupo.querySelector(":scope > p")?.dataset.nombreCompleto === "Letras Griegas"
-    );
-    if (comparacion && griegas && comparacion.nextElementSibling !== griegas) {
-      comparacion.after(griegas);
-    }
-  });
-}
-
-organizarPanelesElementosEcuacion(document);
-const observadorPanelesEcuacion = new MutationObserver((mutaciones) => {
-  mutaciones.forEach((mutacion) => mutacion.addedNodes.forEach((nodo) => {
-    if (nodo instanceof Element) organizarPanelesElementosEcuacion(nodo);
-  }));
-});
-observadorPanelesEcuacion.observe(document.querySelector("#conten"), {childList: true, subtree: true});
-
-document.addEventListener("click", (event) => {
-  const titulo = event.target.closest?.(".content.ecuacion .panel-elementos .grupo-elementos > p");
-  if (!titulo) return;
-  const control = titulo.querySelector(":scope > .grupo-elementos-toggle");
-  if (control) control.checked = !control.checked;
-});
-document.addEventListener("keydown", (event) => {
-  if (!['Enter', ' '].includes(event.key)) return;
-  const titulo = event.target.closest?.(".content.ecuacion .panel-elementos .grupo-elementos > p");
-  if (!titulo) return;
-  event.preventDefault();
-  const control = titulo.querySelector(":scope > .grupo-elementos-toggle");
-  if (control) control.checked = !control.checked;
-});
 
 // Finalidad: Compacta video sin pista visual.
 function compactarVideoSinPistaVisual(video) {
@@ -7258,6 +8022,7 @@ function obtenerSeccionesDeSeleccionNeoDoc(raices) {
 // Finalidad: Obtiene rectangulo visible selección.
 function obtenerRectanguloVisibleSeleccion(elemento) {
   const rect = elemento.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
   const visible = {left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom};
   let ancestro = elemento.parentElement;
 
@@ -7289,6 +8054,30 @@ function obtenerRectanguloVisibleSeleccion(elemento) {
 }
 
 // Finalidad: Aplica selección neo doc.
+// Localiza el contenedor sin depender del selector :has().
+function contenedorSeleccionNeoDoc(elemento) {
+  for (let actual = elemento; actual; actual = actual.parentElement) {
+    if (actual.matches(".content.agrupacion, .content.pestanas, .content.desplegable")) return actual;
+    if (actual.matches(".content.titulo") && Array.from(actual.children).some(hijo => hijo.classList.contains("desplegado-titulo"))) return actual;
+  }
+  return null;
+}
+
+// Alternativa activada solo si el navegador no admite :has().
+if (!window.CSS || !CSS.supports || !CSS.supports("selector(:has(*))")) {
+  document.addEventListener("DOMContentLoaded", () => {
+    const raiz = document.getElementById("conten"), menu = document.getElementById("menuTap");
+    const actualizar = () => {
+      raiz?.querySelectorAll(".content.titulo").forEach(titulo => {
+        titulo.classList.toggle("compat-titulo-desplegable", Array.from(titulo.children).some(hijo => hijo.classList.contains("desplegado-titulo")));
+      });
+      document.body.classList.toggle("compat-menu-abierto", !!menu?.classList.contains("active"));
+    };
+    actualizar();
+    if (raiz) new MutationObserver(actualizar).observe(raiz, {childList:true, subtree:true});
+    if (menu) new MutationObserver(actualizar).observe(menu, {attributes:true, attributeFilter:["class"]});
+  });
+}
 function aplicarSeleccionNeoDoc(raices, acumular = false, alternar = false, seleccionBase = elementosSeleccionadosNeoDoc) {
   const siguientes = acumular ? new Set(seleccionBase) : new Set();
   const seccionesIncluidas = obtenerSeccionesDeSeleccionNeoDoc([
@@ -7311,10 +8100,21 @@ function aplicarSeleccionNeoDoc(raices, acumular = false, alternar = false, sele
   elementosSeleccionadosNeoDoc = seccionesSeleccionadas.size > 1
     ? new Set(Array.from(siguientes, (raiz) => raiz.matches(".content") ? obtenerRaizSeleccionNeoDoc(raiz) : raiz))
     : siguientes;
+  // Al abarcar elementos de dentro y fuera, el contenedor se selecciona entero.
+  const seleccionOriginal = Array.from(elementosSeleccionadosNeoDoc);
+  elementosSeleccionadosNeoDoc = new Set(seleccionOriginal.map((elemento) => {
+    let raiz = elemento;
+    let contenedor = contenedorSeleccionNeoDoc(elemento.parentElement);
+    while (contenedor && document.querySelector("#conten").contains(contenedor)) {
+      if (seleccionOriginal.some((otro) => otro !== elemento && !contenedor.contains(otro))) raiz = contenedor;
+      contenedor = contenedorSeleccionNeoDoc(contenedor.parentElement);
+    }
+    return raiz;
+  }));
   elementosSeleccionadosNeoDoc.forEach((elemento) => {
-    if (elemento.matches(".seccion")) {
+    if ((elemento.matches(".seccion") || contenedorSeleccionNeoDoc(elemento) === elemento)) {
       Array.from(elementosSeleccionadosNeoDoc).forEach((otro) => {
-        if (otro !== elemento && otro.matches(".content") && elemento.contains(otro)) elementosSeleccionadosNeoDoc.delete(otro);
+        if (otro !== elemento && elemento.contains(otro)) elementosSeleccionadosNeoDoc.delete(otro);
       });
     }
   });
@@ -7328,6 +8128,7 @@ function iniciarSeleccionDeMarco(event) {
   const objetivo = event.target;
   if (!(objetivo instanceof Element) || !contenedorPagina.contains(objetivo)) return;
   const areaContenidoEditable = objetivo.closest("#conten .content > .contenido[contenteditable='true']");
+  if (areaContenidoEditable && !event.ctrlKey && !event.metaKey) return;
   if (objetivo.closest(".menu-superior, .conf, .ajustes, .section-drag, .preview, input, button, select, textarea, video, audio, iframe")) return;
   if (objetivo.closest("[contenteditable='true']") && !areaContenidoEditable) return;
 
@@ -7374,7 +8175,8 @@ function actualizarSeleccionDesdeMarco(x, y) {
     bottom: Math.max(inicioYDocumento, yDocumento),
   };
   const raices = new Set();
-  document.querySelectorAll("#conten .content > .contenido").forEach((areaContenido) => {
+  // Se selecciona también el marco visible de cada contenedor, no solo su cabecera.
+  document.querySelectorAll("#conten .content > .contenido, #conten .content.agrupacion > .agrupados, #conten .content.pestanas > .paneles-pestanas, #conten .content.desplegable > .desplegado, #conten .content.titulo > .desplegado-titulo").forEach((areaContenido) => {
     const contenido = areaContenido.closest(".content");
     const rect = obtenerRectanguloVisibleSeleccion(areaContenido);
     if (!rect) return;
@@ -7512,7 +8314,80 @@ function seleccionarDesdeTirador(event) {
   aplicarSeleccionNeoDoc(new Set([contenido]));
 }
 
+// Tab mueve secciones entre contenedores sin interferir con los editores de código y fórmulas.
+function moverSeccionesConTabNeoDoc(event) {
+  if (!document.body.classList.contains("Edit") || event.key !== "Tab" || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+  const objetivo = event.target instanceof Element ? event.target : event.target?.parentElement;
+  if (!objetivo || objetivo.closest("#menuTap, #menuEdicion, #menu-lateral, input, textarea, select, button, pre, code, .math, .neodoc-formula")) return;
+  const conten = document.getElementById("conten");
+  const seleccionadas = Array.from(elementosSeleccionadosNeoDoc).filter(elemento => elemento.isConnected && conten.contains(elemento));
+  let secciones;
+  if (seleccionadas.length) {
+    secciones = seleccionadas.map(elemento => elemento.matches(".seccion") ? elemento : elemento.closest(".seccion"));
+  } else {
+    const seleccion = window.getSelection();
+    const nodo = seleccion?.rangeCount ? seleccion.getRangeAt(0).startContainer : null;
+    const elemento = nodo?.nodeType === Node.ELEMENT_NODE ? nodo : nodo?.parentElement;
+    const seccion = objetivo.closest("#conten .content")?.closest(".seccion") || elemento?.closest("#conten .content")?.closest(".seccion");
+    if (!seccion || !conten.contains(seccion) || !objetivo.closest("#conten")) return;
+    secciones = [seccion];
+  }
+  secciones = ordenarElementosDocumentoNeoDoc(new Set(secciones.filter(Boolean)));
+  if (!secciones.length || secciones.some(seccion => seccion.parentElement !== secciones[0].parentElement)) return;
+  const primera = secciones[0];
+  let panel, seccionExterior, aMover;
+  if (event.shiftKey) {
+    panel = primera.parentElement;
+    if (!panel.matches(".content.desplegable > .desplegado, .content.titulo > .desplegado-titulo")) return;
+    seccionExterior = panel.closest(".content")?.closest(".seccion");
+    if (!seccionExterior?.parentElement) return;
+    aMover = Array.from(panel.children).filter(hijo => hijo.classList.contains("seccion"));
+    aMover = aMover.slice(aMover.indexOf(primera));
+    if (!aMover.length || !aMover.includes(primera)) return;
+  } else {
+    const anterior = primera.previousElementSibling;
+    if (!anterior?.classList.contains("seccion")) return;
+    const contenidos = anterior.querySelectorAll(":scope > .columna > .content");
+    if (contenidos.length !== 1) return;
+    const contenedor = contenidos[0];
+    panel = contenedor.matches(".agrupacion") ? contenedor.querySelector(":scope > .agrupados") :
+      contenedor.matches(".desplegable") ? contenedor.querySelector(":scope > .desplegado") :
+      contenedor.matches(".titulo") ? contenedor.querySelector(":scope > .desplegado-titulo") : null;
+    if (!panel || secciones.some(seccion => seccion.contains(panel))) return;
+    aMover = secciones;
+  }
+  const seleccion = window.getSelection();
+  const rango = seleccion?.rangeCount ? seleccion.getRangeAt(0) : null;
+  const posicion = rango && aMover.some(seccion => seccion.contains(rango.startContainer) && seccion.contains(rango.endContainer))
+    ? { inicio: rango.startContainer, inicioOffset: rango.startOffset, fin: rango.endContainer, finOffset: rango.endOffset } : null;
+  const foco = document.activeElement;
+  event.preventDefault(); event.stopPropagation();
+  clearTimeout(historialDocumento.temporizador); procesarMutacionesHistorial();
+  if (event.shiftKey) seccionExterior.after(...aMover);
+  else {
+    if (panel.matches(".desplegado")) {
+      const titulo = panel.parentElement.querySelector(":scope > .contenido > .titulo");
+      const flecha = titulo?.querySelector(":scope > .arrow");
+      if (titulo && flecha && !titulo.classList.contains("active")) desplegar(flecha);
+    } else if (panel.matches(".desplegado-titulo")) {
+      panel.hidden = false;
+      const boton = panel.parentElement.querySelector(":scope > .contenido > .titulo-desplegable-boton");
+      if (boton) { boton.setAttribute("aria-expanded", "true"); boton.setAttribute("aria-label", "Contraer título"); }
+    }
+    panel.append(...aMover);
+  }
+  testContenedor(); asegurarControlesArrastreSeccion(conten); UpdateTitulos();
+  if (posicion && posicion.inicio.isConnected && posicion.fin.isConnected) {
+    if (foco instanceof HTMLElement && foco.isConnected) foco.focus({ preventScroll: true });
+    const restaurado = document.createRange(); restaurado.setStart(posicion.inicio, posicion.inicioOffset); restaurado.setEnd(posicion.fin, posicion.finOffset);
+    seleccion.removeAllRanges(); seleccion.addRange(restaurado);
+  }
+  procesarMutacionesHistorial(event.shiftKey ? "Secciones fuera del desplegable." : "Secciones dentro del contenedor.");
+}
+document.addEventListener("keydown", moverSeccionesConTabNeoDoc, true);
+
 let portapapelesNeoDoc = [];
+let marcaPortapapelesNeoDoc = "";
 
 // Finalidad: Ordena los elementos seleccionados según su posición en el documento.
 function ordenarElementosDocumentoNeoDoc(elementos) {
@@ -7555,10 +8430,20 @@ function clonarParaPortapapelesNeoDoc(elemento) {
     }
   });
   copia.classList.remove("neodoc-selected", "unloaded", "openConfig", "section-drag-hover", "moveUP", "moveDOWN");
+  copia.querySelectorAll(".formula-activa").forEach(formula => formula.classList.remove("formula-activa"));
   copia.querySelectorAll(".neodoc-selected, .unloaded, .openConfig, .section-drag-hover, .moveUP, .moveDOWN").forEach((nodo) => {
     nodo.classList.remove("neodoc-selected", "unloaded", "openConfig", "section-drag-hover", "moveUP", "moveDOWN");
   });
   copia.querySelectorAll(".section-drag").forEach((control) => control.remove());
+  // No copiar valores intermedios de una animación de apertura o cierre.
+  [copia, ...copia.querySelectorAll(".content.desplegable")].filter(bloque => bloque.matches(".content.desplegable")).forEach(bloque => {
+    const titulo = bloque.querySelector(":scope > .contenido > .titulo");
+    const panel = bloque.querySelector(":scope > .desplegado");
+    if (!titulo || !panel) return;
+    const abierto = titulo.classList.contains("active");
+    panel.style.maxHeight = abierto ? "max-content" : "0px";
+    panel.style.overflow = abierto ? "visible" : "hidden";
+  });
   if (copia.id?.startsWith("elem-")) copia.removeAttribute("id");
   copia.querySelectorAll('[id^="elem-"]').forEach((contenido) => contenido.removeAttribute("id"));
   return copia;
@@ -7596,17 +8481,19 @@ function contenidoConCursorNeoDoc() {
 }
 
 // Finalidad: Determina la posición donde debe insertarse el contenido pegado.
-function destinoPegadoNeoDoc() {
+function destinoPegadoNeoDoc(objetivo = null) {
+  const texto = objetivo?.closest?.("#conten .content.texto > .contenido[contenteditable='true']");
+  if (texto) return texto.closest(".seccion");
   const seleccion = ordenarElementosDocumentoNeoDoc(elementosSeleccionadosNeoDoc);
-  const referencia = seleccion.at(-1) || contenidoConCursorNeoDoc();
-  return referencia ? obtenerSeccionPrincipalNeoDoc(referencia) : null;
+  const referencia = seleccion.at(-1) || objetivo?.closest?.("#conten .content") || contenidoConCursorNeoDoc();
+  return referencia ? (referencia.matches(".seccion") ? referencia : referencia.closest(".seccion")) : null;
 }
 
 // Finalidad: Inserta en el documento una copia de los bloques del portapapeles interno.
-function pegarPortapapelesNeoDoc() {
+function pegarPortapapelesNeoDoc(objetivo = null) {
   if (!portapapelesNeoDoc.length) return false;
   const contenedor = document.querySelector("#conten");
-  let referencia = destinoPegadoNeoDoc();
+  let referencia = destinoPegadoNeoDoc(objetivo);
   const insertados = [];
 
   portapapelesNeoDoc.forEach(({ tipo, html }) => {
@@ -7625,7 +8512,8 @@ function pegarPortapapelesNeoDoc() {
       seccion.appendChild(columna);
     }
     if (!seccion) return;
-    if (referencia?.parentElement === contenedor) referencia.after(seccion);
+    corregirIdsDuplicados(seccion);
+    if (referencia?.isConnected && contenedor.contains(referencia)) referencia.after(seccion);
     else contenedor.appendChild(seccion);
     referencia = seccion;
     insertados.push(seccion);
@@ -7647,23 +8535,391 @@ function pegarPortapapelesNeoDoc() {
   return true;
 }
 
-// Finalidad: Gestiona los atajos de copiar, cortar y pegar bloques.
-function manejarPortapapelesNeoDoc(event) {
-  if (!document.body.classList.contains("Edit") || !(event.ctrlKey || event.metaKey) || event.altKey) return;
-  const tecla = event.key.toLowerCase();
-  if (!["c", "x", "v"].includes(tecla)) return;
-  const objetivo = event.target instanceof Element ? event.target : null;
-  const haySeleccion = elementosSeleccionadosNeoDoc.size > 0;
+// Las marcas de bloques no son texto del documento, tampoco tras recargar la página.
+function esMarcaPortapapelesNeoDoc(texto) {
+  return typeof texto === "string" && /^NeoDoc-bloques-\d{10,16}-[a-z0-9]{1,16}$/.test(texto);
+}
 
-  if ((tecla === "c" || tecla === "x") && !haySeleccion) return;
-  if (tecla === "v" && !portapapelesNeoDoc.length) return;
-  if ((tecla === "c" || tecla === "x") && objetivo?.closest("input, textarea, select") && !haySeleccion) return;
+// El portapapeles de una casilla de fórmula contiene únicamente su texto.
+function casillaFormulaPortapapelesNeoDoc(event) {
+  if (!document.body.classList.contains("Edit") || !event.clipboardData) return null;
+  const objetivo = event.target instanceof Element ? event.target : event.target?.parentElement;
+  if (!objetivo?.closest("#conten")) return null;
+  const seleccion = window.getSelection();
+  if (!seleccion?.rangeCount) return null;
+  const rango = seleccion.getRangeAt(0);
+  const elemento = rango.startContainer.nodeType === Node.ELEMENT_NODE ? rango.startContainer : rango.startContainer.parentElement;
+  const casilla = elemento?.closest(".math-text[contenteditable='true']");
+  const math = casilla?.closest(".math");
+  if (!casilla || !math || !casilla.contains(rango.endContainer) || !math.closest("#conten")) return null;
+  return { seleccion, rango, casilla, math };
+}
+function copiarTextoFormulaNeoDoc(event) {
+  const estado = casillaFormulaPortapapelesNeoDoc(event);
+  if (!estado || estado.rango.collapsed) return;
+  event.clipboardData.setData("text/plain", estado.rango.toString());
+  event.preventDefault(); event.stopImmediatePropagation();
+}
+function pegarTextoFormulaNeoDoc(event) {
+  const estado = casillaFormulaPortapapelesNeoDoc(event);
+  if (!estado) return;
+  const texto = event.clipboardData.getData("text/plain");
+  // La marca de un bloque pertenece al gestor de secciones, no a la fórmula.
+  if (esMarcaPortapapelesNeoDoc(texto)) return;
+  if (!texto && !Array.from(event.clipboardData.types || []).includes("text/plain")) return;
+  event.preventDefault(); event.stopImmediatePropagation();
+  // Las fórmulas son lineales dentro de cada casilla.
+  const plano = texto.replace(/[\r\n]+/g, " ");
+  if (document.execCommand("insertText", false, plano)) {
+    actualizarEcuacion(estado.math);
+    guardarEstadoEcuacion(estado.math);
+  }
+}
+document.addEventListener("copy", copiarTextoFormulaNeoDoc, true);
+document.addEventListener("paste", pegarTextoFormulaNeoDoc, true);
 
-  const realizado = tecla === "v" ? pegarPortapapelesNeoDoc() : copiarSeleccionNeoDoc(tecla === "x");
-  if (!realizado) return;
+// Usa el portapapeles real para distinguir bloques de texto o imágenes copiados después.
+function copiarBloquesAlPortapapelesNeoDoc(event) {
+  if (!document.body.classList.contains("Edit") || !event.clipboardData || !elementosSeleccionadosNeoDoc.size) return;
+  const objetivo = event.target instanceof Element ? event.target : event.target?.parentElement;
+  if (objetivo?.closest("input, textarea, select")) return;
+  const seleccion = window.getSelection();
+  if (objetivo?.closest("[contenteditable='true']") && seleccion && !seleccion.isCollapsed) return;
+  if (!copiarSeleccionNeoDoc(event.type === "cut")) return;
+  marcaPortapapelesNeoDoc = `NeoDoc-bloques-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  event.clipboardData.setData("text/plain", marcaPortapapelesNeoDoc);
   event.preventDefault();
   event.stopImmediatePropagation();
 }
+
+// Las capturas pegadas fuera de un bloque de texto se insertan como imágenes independientes.
+function pegarImagenEnSeccionNeoDoc(event) {
+  if (!document.body.classList.contains("Edit") || !event.clipboardData) return;
+  const objetivo = event.target instanceof Element ? event.target : event.target?.parentElement;
+  if (objetivo?.closest("input, textarea, select") && !objetivo.closest("#conten")) return;
+  // El pegado enriquecido de los bloques de texto conserva su división texto-imagen-texto.
+  if (objetivo?.closest("#conten .content.texto > .contenido[contenteditable='true']")) return;
+  const archivos = Array.from(event.clipboardData.files || []).filter((archivo) => archivo.type.startsWith("image/"));
+  const html = event.clipboardData.getData("text/html");
+  const imagenesHtml = !archivos.length && html
+    ? Array.from(fragmentoPersonalizadoNeoDoc(html).querySelectorAll("img[src]")) : [];
+  const imagenes = archivos.length ? archivos.map((archivo) => ({ archivo }))
+    : imagenesHtml.map((imagen) => ({ src: imagen.getAttribute("src"), alt: imagen.getAttribute("alt") || "" }));
+  const seleccion = ordenarElementosDocumentoNeoDoc(elementosSeleccionadosNeoDoc)
+    .filter((elemento) => elemento.isConnected && elemento.closest("#conten"));
+  const referencia = objetivo?.closest("#conten .content") || seleccion.at(-1) || contenidoConCursorNeoDoc();
+  let seccion = referencia?.matches(".seccion") ? referencia : referencia?.closest(".seccion");
+  if (!imagenes.length || !seccion?.parentElement) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  for (const parte of imagenes) {
+    if (parte.archivo && parte.archivo.size > LIMITE_TAMANO_MULTIMEDIA) {
+      notificarNeoDoc("La imagen pegada supera el límite de 25 MB.");
+      continue;
+    }
+    if (!parte.archivo && /^(?:blob:|cid:|file:)/i.test(parte.src)) {
+      notificarNeoDoc("No se pudo recuperar una imagen del portapapeles.");
+      continue;
+    }
+    const plantilla = document.createElement("template");
+    plantilla.innerHTML = content_imagen.trim();
+    const contenido = plantilla.content.querySelector(".content.imagen");
+    const imagen = document.createElement("img");
+    imagen.alt = parte.alt || "Imagen pegada";
+    contenido.dataset.info = JSON.stringify({ tipo: "imagen", contenido: parte.archivo || parte.src.startsWith("data:") ? "base64" : "url", accionImagen: "visor" });
+    contenido.querySelector(".contenido").replaceChildren(imagen);
+    const nueva = document.createElement("div");
+    nueva.className = "seccion";
+    nueva.append(plantilla.content);
+    seccion.after(nueva);
+    seccion = nueva;
+    aplicarAccionImagenContenido(contenido);
+    observeNewContent(contenido);
+    if (parte.archivo) {
+      const lector = new FileReader();
+      lector.addEventListener("load", () => {
+        if (!imagen.isConnected || typeof lector.result !== "string") return;
+        imagen.src = lector.result;
+        imagen.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      lector.addEventListener("error", () => {
+        nueva.remove();
+        notificarNeoDoc("No se pudo leer la imagen pegada.");
+      });
+      lector.readAsDataURL(parte.archivo);
+    } else imagen.src = parte.src;
+  }
+  asegurarControlesArrastreSeccion(document.querySelector("#conten"));
+}
+
+// La marca solo coincide si el último contenido copiado procede de este documento.
+function pegarBloquesDesdePortapapelesNeoDoc(event) {
+  if (!document.body.classList.contains("Edit")) return;
+  const marca = event.clipboardData?.getData("text/plain");
+  if (!esMarcaPortapapelesNeoDoc(marca)) return;
+  const objetivo = event.target instanceof Element ? event.target : event.target?.parentElement;
+  // Nunca se inserta la marca interna como texto, tampoco en controles ajenos.
+  event.preventDefault(); event.stopImmediatePropagation();
+  if (!portapapelesNeoDoc.length || marca !== marcaPortapapelesNeoDoc) {
+    notificarNeoDoc("La copia de bloques ya no está disponible. Vuelve a copiar las secciones.");
+    return;
+  }
+  if (objetivo?.closest("input, textarea, select, pre, code, .math, .neodoc-formula, .pestana-nombre")) return;
+  if (objetivo?.closest("[contenteditable='true']") && !objetivo.closest("#conten .content")) return;
+  pegarPortapapelesNeoDoc(objetivo);
+}
+
+// Adapta el texto pegado al estilo de NeoDoc y separa las imágenes en bloques.
+function pegarTextoConImagenesNeoDoc(event) {
+  if (!document.body.classList.contains("Edit")) return;
+  const objetivo = event.target instanceof Element ? event.target : event.target?.parentElement;
+  const area = objetivo?.closest("#conten .content.texto > .contenido[contenteditable='true']");
+  const datos = event.clipboardData;
+  if (!area || !datos) return;
+  const html = datos.getData("text/html");
+  const archivos = Array.from(datos.files || []).filter(archivo => archivo.type.startsWith("image/"));
+  if (!html && !archivos.length) return;
+  const seleccion = window.getSelection();
+  if (!seleccion?.rangeCount) return;
+  const rango = seleccion.getRangeAt(0);
+  if (!area.contains(rango.startContainer) || !area.contains(rango.endContainer)) return;
+  const seccionActual = area.closest(".seccion");
+  if (!seccionActual?.parentElement) return;
+
+  const origen = document.createElement("div");
+  if (html) origen.append(fragmentoPersonalizadoNeoDoc(html));
+  else {
+    const texto = datos.getData("text/plain");
+    if (texto) origen.append(document.createTextNode(texto));
+  }
+  if (!origen.querySelector("img") && archivos.length) {
+    archivos.forEach(() => origen.append(document.createElement("img")));
+  }
+  // Recrear solo párrafos y listas descarta colores, fuentes y formato externo.
+  const partes = [];
+  const jerarquia = [];
+  let fragmento = document.createDocumentFragment();
+  let destino = fragmento;
+  function reiniciarFragmento() {
+    fragmento = document.createDocumentFragment();
+    destino = fragmento;
+    for (const etiqueta of jerarquia) {
+      const elemento = document.createElement(etiqueta);
+      destino.append(elemento);
+      destino = elemento;
+    }
+  }
+  function finalizarTexto() {
+    if (fragmento.textContent.trim() || fragmento.querySelector("br")) partes.push({ tipo: "texto", fragmento });
+    reiniciarFragmento();
+  }
+  function recorrer(nodo) {
+    if (nodo.nodeType === Node.TEXT_NODE) { destino.append(document.createTextNode(nodo.data)); return; }
+    if (nodo.nodeType !== Node.ELEMENT_NODE) return;
+    const etiqueta = nodo.localName;
+    if (etiqueta === "img") {
+      finalizarTexto();
+      partes.push({ tipo: "imagen", src: nodo.getAttribute("src") || "", alt: nodo.getAttribute("alt") || "" });
+      return;
+    }
+    if (etiqueta === "br") { destino.append(document.createElement("br")); return; }
+    const envoltura = ["ul", "ol", "li"].includes(etiqueta) ? etiqueta
+      : /^(p|div|h[1-6]|blockquote)$/.test(etiqueta) ? "p" : "";
+    if (envoltura) {
+      const elemento = document.createElement(envoltura);
+      destino.append(elemento);
+      jerarquia.push(envoltura);
+      const anterior = destino;
+      destino = elemento;
+      for (const hijo of nodo.childNodes) recorrer(hijo);
+      jerarquia.pop();
+      // Una imagen puede haber reconstruido los elementos abiertos.
+      destino = fragmento;
+      for (let i = 0; i < jerarquia.length; i++) destino = destino.lastElementChild;
+      if (!destino) destino = anterior;
+    } else for (const hijo of nodo.childNodes) recorrer(hijo);
+  }
+  for (const hijo of origen.childNodes) recorrer(hijo);
+  finalizarTexto();
+  if (!partes.length) return;
+
+  const antes = document.createRange();
+  antes.selectNodeContents(area);
+  antes.setEnd(rango.startContainer, rango.startOffset);
+  const despues = document.createRange();
+  despues.selectNodeContents(area);
+  despues.setStart(rango.endContainer, rango.endOffset);
+  const previo = antes.cloneContents();
+  const posterior = despues.cloneContents();
+  event.preventDefault();
+  area.replaceChildren(previo);
+  let referencia = seccionActual;
+  let disponibleEnArea = true;
+  let indiceArchivo = 0;
+  const lecturas = [];
+  for (const parte of partes) {
+    if (parte.tipo === "texto") {
+      if (disponibleEnArea) { area.append(parte.fragmento); disponibleEnArea = false; continue; }
+      const plantilla = document.createElement("template");
+      plantilla.innerHTML = content_texto.trim();
+      const nuevaArea = plantilla.content.querySelector(".contenido");
+      nuevaArea.replaceChildren(parte.fragmento);
+      const seccion = document.createElement("div");
+      seccion.className = "seccion";
+      seccion.append(plantilla.content);
+      referencia.after(seccion); referencia = seccion;
+    } else {
+      disponibleEnArea = false;
+      const plantilla = document.createElement("template");
+      plantilla.innerHTML = content_imagen.trim();
+      const contenido = plantilla.content.querySelector(".content.imagen");
+      const temporal = !parte.src || /^(?:blob:|cid:|file:)/i.test(parte.src);
+      const archivo = temporal ? archivos[indiceArchivo++] : null;
+      const imagen = document.createElement("img");
+      imagen.alt = parte.alt;
+      if (!temporal) imagen.src = parte.src;
+      contenido.dataset.info = JSON.stringify({ tipo: "imagen", contenido: temporal || parte.src.startsWith("data:") ? "base64" : "url", accionImagen: "visor" });
+      contenido.querySelector(".contenido").replaceChildren(imagen);
+      const seccion = document.createElement("div");
+      seccion.className = "seccion";
+      seccion.append(plantilla.content);
+      referencia.after(seccion); referencia = seccion;
+      aplicarAccionImagenContenido(contenido);
+      if (archivo && archivo.size <= LIMITE_TAMANO_MULTIMEDIA) lecturas.push({ imagen, archivo });
+      else if (temporal) {
+        imagen.replaceWith(document.createTextNode(parte.alt || "Imagen no disponible"));
+        notificarNeoDoc(archivo ? "La imagen pegada supera el límite de 25 MB." : "No se pudo recuperar una imagen del portapapeles.");
+      }
+    }
+  }
+  if (posterior.textContent.trim() || posterior.querySelector("img, br, video, audio")) {
+    if (referencia === seccionActual) area.append(posterior);
+    else {
+      const plantilla = document.createElement("template");
+      plantilla.innerHTML = content_texto.trim();
+      plantilla.content.querySelector(".contenido").replaceChildren(posterior);
+      const seccion = document.createElement("div"); seccion.className = "seccion"; seccion.append(plantilla.content);
+      referencia.after(seccion);
+    }
+  }
+  asegurarControlesArrastreSeccion(document.querySelector("#conten"));
+  area.dispatchEvent(new Event("input", { bubbles: true }));
+  for (const { imagen, archivo } of lecturas) {
+    const lector = new FileReader();
+    lector.addEventListener("load", () => {
+      if (!imagen.isConnected || typeof lector.result !== "string") return;
+      imagen.src = lector.result;
+      imagen.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    lector.addEventListener("error", () => notificarNeoDoc("No se pudo leer la imagen pegada."));
+    lector.readAsDataURL(archivo);
+  }
+}
+
+// Adapta las pestañas antiguas y conserva sus nombres y contenido.
+function prepararSelectorPestanas(bloque) {
+  const selector = bloque.querySelector(":scope > .contenido .selector-pestanas");
+  if (!selector) return null;
+  selector.querySelectorAll(":scope > [role='tab']").forEach(boton => {
+    const item = document.createElement("span"); item.className = "pestana-item";
+    boton.before(item); item.append(boton);
+  });
+  selector.querySelectorAll(":scope > .pestana-item").forEach(item => {
+    const boton = item.querySelector(":scope > [role='tab']");
+    if (!boton) return;
+    if (!boton.querySelector(":scope > .pestana-nombre")) {
+      const nombre = document.createElement("span"); nombre.className = "pestana-nombre";
+      nombre.textContent = boton.textContent; boton.replaceChildren(nombre);
+    }
+    const cerrarExistente = item.querySelector(":scope > .pestana-cerrar");
+    if (cerrarExistente) { cerrarExistente.textContent = ""; cerrarExistente.classList.add("nd-icon", "nd-icon-cerrar"); }
+    if (!cerrarExistente) {
+      const cerrar = document.createElement("button"); cerrar.type = "button"; cerrar.className = "pestana-cerrar";
+      cerrar.dataset.pestanaAccion = "eliminar"; cerrar.setAttribute("aria-label", "Eliminar pestaña"); cerrar.classList.add("nd-icon", "nd-icon-cerrar");
+      item.append(cerrar);
+    }
+  });
+  const anadirExistente = selector.querySelector(":scope > .pestana-anadir");
+  if (anadirExistente) { anadirExistente.textContent = ""; anadirExistente.classList.add("nd-icon", "nd-icon-mas"); }
+  if (!anadirExistente) {
+    const anadir = document.createElement("button"); anadir.type = "button"; anadir.className = "pestana-anadir";
+    anadir.dataset.pestanaAccion = "anadir"; anadir.setAttribute("aria-label", "Añadir pestaña"); anadir.classList.add("nd-icon", "nd-icon-mas");
+    selector.append(anadir);
+  }
+  bloque.querySelector(":scope > .contenido > .editar-pestanas")?.remove();
+  return selector;
+}
+function seleccionarPestanaContenido(bloque, indice) {
+  const selector = prepararSelectorPestanas(bloque);
+  const botones = [...selector.querySelectorAll(":scope > .pestana-item > [role='tab']")];
+  const paneles = [...bloque.querySelectorAll(":scope > .paneles-pestanas > .panel-pestana")];
+  if (!botones[indice] || !paneles[indice]) return;
+  botones.forEach((boton, i) => { boton.setAttribute("aria-selected", String(i === indice)); boton.tabIndex = 0; });
+  paneles.forEach((panel, i) => { panel.hidden = i !== indice; });
+}
+function gestionarPestanasContenido(event) {
+  const boton = event.target.closest?.("[data-pestana-accion]");
+  const bloque = boton?.closest(".content.pestanas");
+  if (!bloque || !document.querySelector("#conten").contains(bloque)) return;
+  const selector = prepararSelectorPestanas(bloque);
+  const paneles = bloque.querySelector(":scope > .paneles-pestanas");
+  if (!selector || !paneles) return;
+  const botones = [...selector.querySelectorAll(":scope > .pestana-item > [role='tab']")];
+  const accion = boton.dataset.pestanaAccion;
+  if (accion === "seleccionar") { seleccionarPestanaContenido(bloque, botones.indexOf(boton)); return; }
+  if (!document.body.classList.contains("Edit")) return;
+  if (accion === "anadir") {
+    const nueva = document.createElement("button"); nueva.type = "button"; nueva.setAttribute("role", "tab");
+    nueva.dataset.pestanaAccion = "seleccionar"; nueva.textContent = `Pestaña ${botones.length + 1}`;
+    selector.insertBefore(nueva, selector.querySelector(":scope > .pestana-anadir"));
+    const panel = document.createElement("div"); panel.className = "panel-pestana"; panel.setAttribute("role", "tabpanel");
+    const seccion = document.createElement("div"); seccion.className = "seccion"; seccion.innerHTML = content_texto;
+    panel.append(seccion); paneles.append(panel);
+    asegurarControlesArrastreSeccion(panel); seleccionarPestanaContenido(bloque, botones.length);
+  } else if (accion === "eliminar") {
+    const item = boton.closest(".pestana-item");
+    const indice = botones.indexOf(item?.querySelector(":scope > [role='tab']"));
+    if (indice < 0) return;
+    if (botones.length <= 1) { notificarNeoDoc("La sección debe conservar al menos una pestaña."); return; }
+    clearTimeout(historialDocumento.temporizador);
+    procesarMutacionesHistorial();
+    const activo = botones.findIndex(item => item.getAttribute("aria-selected") === "true");
+    const panel = paneles.children[indice];
+    if (panel) { liberarRecursosContenidos(panel); panel.remove(); }
+    item.remove();
+    const siguiente = activo === indice ? Math.min(indice, botones.length - 2) : activo > indice ? activo - 1 : activo;
+    seleccionarPestanaContenido(bloque, Math.max(0, siguiente));
+    UpdateTitulos();
+    procesarMutacionesHistorial("Pestaña eliminada.");
+  }
+}
+function renombrarPestanaContenido(event) {
+  if (!document.body.classList.contains("Edit")) return;
+  const boton = event.target.closest?.(".selector-pestanas [role='tab']");
+  const bloque = boton?.closest(".content.pestanas");
+  if (!bloque || !document.querySelector("#conten").contains(bloque)) return;
+  const nombre = boton.querySelector(".pestana-nombre");
+  if (!nombre || nombre.isContentEditable) return;
+  event.preventDefault(); event.stopPropagation();
+  const anterior = nombre.textContent;
+  nombre.contentEditable = "true"; nombre.setAttribute("role", "textbox"); nombre.setAttribute("aria-label", "Nombre de la pestaña");
+  nombre.focus();
+  const seleccion = window.getSelection(), rango = document.createRange();
+  rango.selectNodeContents(nombre); seleccion.removeAllRanges(); seleccion.addRange(rango);
+  let cancelar = false;
+  const finalizar = () => {
+    nombre.textContent = cancelar ? anterior : (nombre.textContent.trim().slice(0, 100) || anterior);
+    nombre.removeAttribute("contenteditable"); nombre.removeAttribute("role"); nombre.removeAttribute("aria-label");
+    nombre.removeEventListener("keydown", teclas); nombre.removeEventListener("blur", finalizar);
+  };
+  const teclas = e => {
+    if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancelar = e.key === "Escape"; nombre.blur(); }
+  };
+  nombre.addEventListener("keydown", teclas); nombre.addEventListener("blur", finalizar);
+}
+document.querySelector("#conten").addEventListener("click", gestionarPestanasContenido);
+document.querySelector("#conten").addEventListener("dblclick", renombrarPestanaContenido);
+document.addEventListener("DOMContentLoaded", () => document.querySelectorAll("#conten .content.pestanas").forEach(prepararSelectorPestanas));
 
 // Finalidad: Borra selección neo doc.
 function borrarSeleccionNeoDoc(event) {
@@ -7691,10 +8947,84 @@ function borrarSeleccionNeoDoc(event) {
 
 contenedorPagina.addEventListener("mousedown", iniciarSeleccionDeMarco);
 document.querySelector("#conten").addEventListener("click", seleccionarDesdeTirador);
-document.addEventListener("keydown", manejarPortapapelesNeoDoc, true);
+document.addEventListener("copy", copiarBloquesAlPortapapelesNeoDoc, true);
+document.addEventListener("cut", copiarBloquesAlPortapapelesNeoDoc, true);
+document.addEventListener("paste", pegarBloquesDesdePortapapelesNeoDoc, true);
+document.addEventListener("paste", pegarImagenEnSeccionNeoDoc);
+document.addEventListener("paste", pegarTextoConImagenesNeoDoc);
 document.addEventListener("keydown", borrarSeleccionNeoDoc);
 document.addEventListener("mousemove", moverSeleccionDeMarco);
 document.addEventListener("mouseup", finalizarSeleccionDeMarco);
+
+// Escala proporcionalmente las imágenes de NeoDoc desde sus bordes.
+let redimensionadoImagenNeoDoc = null;
+const CLASES_CURSOR_IMAGEN = ["neodoc-image-resize-x", "neodoc-image-resize-y", "neodoc-image-resize-diag", "neodoc-image-resize-antidiag"];
+function bordeImagenNeoDoc(event) {
+  if (!document.body.classList.contains("Edit")) return null;
+  const objetivo = event.target instanceof Element ? event.target : null;
+  const imagen = objetivo?.closest("#conten .content.imagen > .contenido img");
+  if (!imagen || !imagen.isConnected) return null;
+  const caja = imagen.getBoundingClientRect();
+  if (!caja.width || !caja.height) return null;
+  const umbral = event.pointerType === "touch" ? 16 : 8;
+  const izquierda = Math.abs(event.clientX - caja.left), derecha = Math.abs(event.clientX - caja.right);
+  const arriba = Math.abs(event.clientY - caja.top), abajo = Math.abs(event.clientY - caja.bottom);
+  const horizontal = Math.min(izquierda, derecha) <= umbral ? (izquierda < derecha ? -1 : 1) : 0;
+  const vertical = Math.min(arriba, abajo) <= umbral ? (arriba < abajo ? -1 : 1) : 0;
+  if (!horizontal && !vertical) return null;
+  const cursor = horizontal && vertical ? (horizontal === vertical ? "neodoc-image-resize-diag" : "neodoc-image-resize-antidiag")
+    : horizontal ? "neodoc-image-resize-x" : "neodoc-image-resize-y";
+  return { imagen, horizontal, vertical, caja, cursor };
+}
+function cursorImagenNeoDoc(clase = "") {
+  CLASES_CURSOR_IMAGEN.forEach(nombre => document.body.classList.toggle(nombre, nombre === clase));
+}
+function iniciarRedimensionImagenNeoDoc(event) {
+  if (event.button !== 0 || event.isPrimary === false || redimensionadoImagenNeoDoc) return;
+  const borde = bordeImagenNeoDoc(event);
+  if (!borde) return;
+  event.preventDefault(); event.stopPropagation();
+  const area = borde.imagen.closest(".contenido");
+  const estilo = getComputedStyle(area);
+  const disponible = area.clientWidth - parseFloat(estilo.paddingLeft || 0) - parseFloat(estilo.paddingRight || 0);
+  redimensionadoImagenNeoDoc = { ...borde, pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+    ancho: borde.caja.width, proporcion: borde.caja.width / borde.caja.height, maximo: Math.max(32, disponible) };
+  try { borde.imagen.setPointerCapture(event.pointerId); } catch {}
+  cursorImagenNeoDoc(borde.cursor);
+  document.body.classList.add("neodoc-image-resizing");
+}
+function moverRedimensionImagenNeoDoc(event) {
+  if (!redimensionadoImagenNeoDoc) { cursorImagenNeoDoc(bordeImagenNeoDoc(event)?.cursor); return; }
+  const estado = redimensionadoImagenNeoDoc;
+  if (event.pointerId !== estado.pointerId) return;
+  event.preventDefault();
+  const dx = (event.clientX - estado.x) * estado.horizontal;
+  const dy = (event.clientY - estado.y) * estado.vertical * estado.proporcion;
+  const cambio = estado.horizontal && estado.vertical ? (Math.abs(dx) >= Math.abs(dy) ? dx : dy) : estado.horizontal ? dx : dy;
+  const paso = 100;
+  const maximo = estado.maximo < paso ? estado.maximo : Math.floor(estado.maximo / paso) * paso;
+  const minimo = Math.min(paso, maximo);
+  const ancho = Math.max(minimo, Math.min(maximo, Math.round((estado.ancho + cambio) / paso) * paso));
+  estado.imagen.style.width = `${Math.round(ancho)}px`;
+  estado.imagen.style.height = "auto";
+  estado.imagen.style.maxWidth = "100%";
+  estado.imagen.style.maxHeight = "none";
+}
+function terminarRedimensionImagenNeoDoc(event) {
+  if (!redimensionadoImagenNeoDoc || (event?.pointerId !== undefined && event.pointerId !== redimensionadoImagenNeoDoc.pointerId)) return;
+  const imagen = redimensionadoImagenNeoDoc.imagen;
+  try { if (imagen.hasPointerCapture(redimensionadoImagenNeoDoc.pointerId)) imagen.releasePointerCapture(redimensionadoImagenNeoDoc.pointerId); } catch {}
+  redimensionadoImagenNeoDoc = null;
+  document.body.classList.remove("neodoc-image-resizing");
+  cursorImagenNeoDoc();
+  if (typeof procesarMutacionesHistorial === "function") procesarMutacionesHistorial();
+  if (typeof programarGuardadoAutomatico === "function") programarGuardadoAutomatico();
+}
+document.addEventListener("pointerdown", iniciarRedimensionImagenNeoDoc, true);
+document.addEventListener("pointermove", moverRedimensionImagenNeoDoc, { capture: true, passive: false });
+document.addEventListener("pointerup", terminarRedimensionImagenNeoDoc, true);
+document.addEventListener("pointercancel", terminarRedimensionImagenNeoDoc, true);
+window.addEventListener("blur", terminarRedimensionImagenNeoDoc);
 
 const UMBRAL_BORDE_TABLA = 7;
 const TAMANO_MINIMO_COLUMNA_TABLA = 1;
@@ -8421,6 +9751,8 @@ function obtenerUrlYouTubeArrastrada(dataTransfer) {
 
 // Finalidad: Inserta seccion imagen en.
 function insertarSeccionImagenEn(event, seccion) {
+  const zonaVacia = zonaDesplegableVacia(event.target);
+  if (zonaVacia) { zonaVacia.appendChild(seccion); return; }
   const contenedor = document.querySelector("#conten");
   const seccionObjetivo = event.target.closest(".seccion");
   const rect = seccionObjetivo?.getBoundingClientRect();
@@ -8491,6 +9823,7 @@ function crearReproductorMultimedia(fuente, tipo) {
   const reproductor = document.createElement(/^audio\//i.test(tipo) ? "audio" : "video");
   const source = document.createElement("source");
   reproductor.controls = true;
+  reproductor.preload = "none";
   source.src = fuente;
   if (tipo) source.type = tipo;
   reproductor.appendChild(source);
@@ -8656,6 +9989,21 @@ function corregirIdsDuplicados(raiz) {
   });
 }
 
+// Devuelve la zona abierta de un desplegable que no contiene secciones.
+function zonaDesplegableVacia(objetivo) {
+  const zona = objetivo?.closest?.("#conten .content.desplegable > .desplegado, #conten .content.titulo > .desplegado-titulo");
+  if (!zona || zona.hidden || zona.querySelector(":scope > .seccion")) return null;
+  const rect = zona.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0 ? zona : null;
+}
+function seccionParaArrastreVacio(elemento) {
+  if (elemento.matches(".seccion")) return elemento;
+  if (!elemento.matches(".content")) return null;
+  const seccion = document.createElement("div"), columna = document.createElement("div");
+  seccion.className = "seccion"; columna.className = "columna";
+  columna.appendChild(elemento); seccion.appendChild(columna); return seccion;
+}
+
 // Finalidad: Inserta bloque neo doc arrastrado.
 function insertarBloqueNeoDocArrastrado(event) {
   const bloque = obtenerBloqueNeoDocArrastrado(event.dataTransfer);
@@ -8688,6 +10036,15 @@ function insertarBloqueNeoDocArrastrado(event) {
 
 contenedorPagina.addEventListener('dragover', (e) => {
   if (!document.body.classList.contains("Edit")) return;
+  const zonaVacia = zonaDesplegableVacia(e.target);
+  const fuentes = elementosArrastradosNeoDoc.length > 1 ? elementosArrastradosNeoDoc : [seccionArrastrada || elementoArrastrado].filter(Boolean);
+  if (zonaVacia && !fuentes.some(fuente => fuente.contains(zonaVacia)) &&
+      (fuentes.length || esArrastreNeoDoc(e.dataTransfer) || esArrastreImagenExterna(e.dataTransfer) || esArrastreVideoExterno(e.dataTransfer) || esArrastreAudioExterno(e.dataTransfer))) {
+    e.preventDefault(); limpiarIndicadoresArrastre(); zonaVacia.classList.add("moveUP");
+    destinoArrastre = { target: zonaVacia, before: false, zonaVacia: true };
+    e.dataTransfer.dropEffect = fuentes.length ? "move" : "copy";
+    return;
+  }
   if (!elementoArrastrado && !seccionArrastrada && elementosArrastradosNeoDoc.length <= 1) {
     if (!esArrastreNeoDoc(e.dataTransfer)
       && !esArrastreImagenExterna(e.dataTransfer)
@@ -8744,6 +10101,15 @@ contenedorPagina.addEventListener('dragleave', (e) => {
 
 contenedorPagina.addEventListener('drop', (e) => {
   if (!document.body.classList.contains("Edit")) return;
+  const zonaVacia = zonaDesplegableVacia(e.target);
+  const fuentes = elementosArrastradosNeoDoc.length > 1 ? elementosArrastradosNeoDoc : [seccionArrastrada || elementoArrastrado].filter(Boolean);
+  if (zonaVacia && fuentes.length && !fuentes.some(fuente => fuente.contains(zonaVacia))) {
+    e.preventDefault();
+    fuentes.forEach(fuente => { const seccion = seccionParaArrastreVacio(fuente); if (seccion) zonaVacia.appendChild(seccion); });
+    limpiarIndicadoresArrastre(); destinoArrastre = null;
+    testContenedor(); asegurarControlesArrastreSeccion(document.querySelector("#conten"));
+    UpdateTitulos(); return;
+  }
   if (!elementoArrastrado && !seccionArrastrada && elementosArrastradosNeoDoc.length <= 1) {
     if (insertarBloqueNeoDocArrastrado(e)) {
       limpiarIndicadoresArrastre();
@@ -8955,11 +10321,11 @@ function crearSelectorLenguajeCodigo(lenguaje) {
   }).join("");
   const etiqueta = languages.find((lang) => lang.value === lenguaje)?.label || "HTML, XML";
   return `
-    <div>Lenguaje de programación<a class="language-help-link" href="https://highlightjs.readthedocs.io/en/latest/supported-languages.html" target="_blank" rel="noopener" title="Ver lenguajes disponibles" aria-label="Ver lenguajes disponibles"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.72"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3A5 5 0 0 0 8 21.07l1.72-1.72"/></svg></a></div>
+    <div>Lenguaje de programación<a class="language-help-link" href="https://highlightjs.readthedocs.io/en/latest/supported-languages.html" target="_blank" rel="noopener" title="Ver lenguajes disponibles" aria-label="Ver lenguajes disponibles"><span class="nd-icon nd-icon-enlace" aria-hidden="true"></span></a></div>
     <div class="form_code">
       <div class="view" onclick="toggleDropdown(this)">
         <span class="dropdown-toggle">${etiqueta}</span>
-        <svg class="icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path d="M233.4 406.6c12.5 12.5 32.8 12.5 45.3 0l192-192c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L256 338.7 86.6 169.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l192 192z"/></svg>
+        <span class="icon nd-icon nd-icon-chevron abajo" aria-hidden="true"></span>
       </div>
       <div class="dropdown-menu">
         <input type="text" placeholder="Buscar..." onkeyup="filterDropdown(this)">
@@ -8997,17 +10363,17 @@ function camposConfiguracionTabla(tabla) {
       <label for="cols">
         <span>Nº Columnas:</span>
         <div class="numero">
-          <label for="cols" class="decrement" onclick="decrementValue(this)"><i class="plus"></i></label>
+          <label for="cols" class="decrement" onclick="decrementValue(this)"><i class="minus"></i></label>
           <input id="cols" name="cols" type="number" min="1" max="999" oninput="validarMinimo(this)" value="${columnas}">
-          <label for="cols" class="increment" onclick="incrementValue(this)"><i class="minus"></i></label>
+          <label for="cols" class="increment" onclick="incrementValue(this)"><i class="plus"></i></label>
         </div>
       </label>
       <label for="rows">
         <span>Nº Filas:</span>
         <div class="numero">
-          <label for="rows" class="decrement" onclick="decrementValue(this)"><i class="plus"></i></label>
+          <label for="rows" class="decrement" onclick="decrementValue(this)"><i class="minus"></i></label>
           <input id="rows" name="rows" type="number" min="1" max="999" oninput="validarMinimo(this)" value="${filas}">
-          <label for="rows" class="increment" onclick="incrementValue(this)"><i class="minus"></i></label>
+          <label for="rows" class="increment" onclick="incrementValue(this)"><i class="plus"></i></label>
         </div>
       </label>
     </div>
@@ -9586,11 +10952,11 @@ function contenidoMenuEjeTabla(eje) {
   const colorActual = /^#[0-9a-f]{6}$/i.test(colorCSS) ? colorCSS : coincidenciaRGB
     ? `#${coincidenciaRGB.slice(1, 4).map((valor) => Number(valor).toString(16).padStart(2, "0")).join("")}`
     : "#1689e8";
-  return `<button type="button" data-axis-action="header" aria-pressed="${cabecera}"><span class="axis-menu-icon">▤</span><span>Encabezado de ${fila ? "fila" : "columna"}</span><span class="axis-menu-switch"></span></button>
-    <div class="axis-menu-color"><span class="axis-menu-icon">◉</span><span>Color</span><input type="color" value="${colorActual}" data-axis-color><button type="button" class="axis-menu-color-reset" data-axis-action="clear-color" title="Quitar color" aria-label="Quitar color">×</button></div>
+  return `<button type="button" data-axis-action="header" aria-pressed="${cabecera}"><span class="axis-menu-icon nd-icon nd-icon-cabecera" aria-hidden="true"></span><span>Encabezado de ${fila ? "fila" : "columna"}</span><span class="axis-menu-switch"></span></button>
+    <div class="axis-menu-color"><span class="axis-menu-icon nd-icon nd-icon-color" aria-hidden="true"></span><span>Color</span><input type="color" value="${colorActual}" data-axis-color><button type="button" class="axis-menu-color-reset nd-icon nd-icon-cerrar" data-axis-action="clear-color" title="Quitar color" aria-label="Quitar color"></button></div>
     <hr>
-    <button type="button" data-axis-action="before"><span class="axis-menu-icon">${fila ? "↑" : "←"}</span><span>Insertar ${fila ? "arriba" : "a la izquierda"}</span></button>
-    <button type="button" data-axis-action="after"><span class="axis-menu-icon">${fila ? "↓" : "→"}</span><span>Insertar ${fila ? "debajo" : "a la derecha"}</span></button>
+    <button type="button" data-axis-action="before"><span class="axis-menu-icon nd-icon nd-icon-flecha ${fila ? "arriba" : "izquierda"}" aria-hidden="true"></span><span>Insertar ${fila ? "arriba" : "a la izquierda"}</span></button>
+    <button type="button" data-axis-action="after"><span class="axis-menu-icon nd-icon nd-icon-flecha ${fila ? "abajo" : ""}" aria-hidden="true"></span><span>Insertar ${fila ? "debajo" : "a la derecha"}</span></button>
     <button type="button" data-axis-action="duplicate"><span class="axis-menu-icon"><i class="axis-duplicate"></i></span><span>Duplicar</span></button>
     <button type="button" data-axis-action="clear"><span class="axis-menu-icon"><i class="axis-clear"></i></span><span>Borrar contenidos</span></button>
     <button type="button" data-axis-action="delete"><span class="axis-menu-icon"><i class="axis-delete"></i></span><span>Eliminar</span></button>`;
@@ -10092,7 +11458,7 @@ function openTap(element, tipo, forzarPestana = false) {
       let info;
       try {info = JSON.parse(infoRaw);}
       catch (e) {console.error("Data-info inválido:", infoRaw); return;}
-      if (["imagen", "multimedia", "audio", "video"].includes(info.tipo) && marcador.classList.contains("unloaded")) {
+      if (["imagen", "multimedia", "audio", "video", "custom"].includes(info.tipo) && marcador.classList.contains("unloaded")) {
         restoreContent(marcador);
       }
 
@@ -10110,6 +11476,11 @@ function openTap(element, tipo, forzarPestana = false) {
           actives[parseInt(titulo.tagName[1], 10) - 1] = "checked";
           form.className = "form_titulo";
           form.innerHTML = `
+            <div class="titulo-opciones-pestanas" role="tablist" aria-label="Opciones del título">
+              <button type="button" role="tab" id="titulo-tab-nivel" aria-selected="true" aria-controls="titulo-panel-nivel">Título</button>
+              <button type="button" role="tab" id="titulo-tab-indice" aria-selected="false" aria-controls="titulo-panel-indice">Índice</button>
+            </div>
+            <div id="titulo-panel-nivel" role="tabpanel" aria-labelledby="titulo-tab-nivel">
             <p>Elige el nivel:</p>
             <div id="selector-nivel">
               <input type="radio" name="nivel" id="rh1" value="h1" ${actives[0]}><label for="rh1">H1</label>
@@ -10117,6 +11488,24 @@ function openTap(element, tipo, forzarPestana = false) {
               <input type="radio" name="nivel" id="rh3" value="h3" ${actives[2]}><label for="rh3">H3</label>
               <input type="radio" name="nivel" id="rh4" value="h4" ${actives[3]}><label for="rh4">H4</label>
               <input type="radio" name="nivel" id="rh5" value="h5" ${actives[4]}><label for="rh5">H5</label>
+            </div>
+            <label class="historial-config-control"><input type="checkbox" name="tituloDesplegable" ${info.desplegable ? "checked" : ""}><span class="historial-config-pista" aria-hidden="true"></span><span class="historial-config-texto"><strong>Desplegable</strong><small>Permite mostrar u ocultar los contenidos del título.</small></span></label>
+            </div>
+            <div id="titulo-panel-indice" class="opciones-indice-titulo" role="tabpanel" aria-labelledby="titulo-tab-indice" hidden>
+              <label for="titulo-indice-texto">Texto en el índice</label>
+              <input id="titulo-indice-texto" name="textoIndice" type="text" placeholder="Igual que el título" maxlength="300">
+              <div class="titulo-indice-color-opcion">
+                <label for="titulo-indice-color">Texto</label>
+                <input name="usarColorIndice" type="hidden" value="1" disabled>
+                <input id="titulo-indice-color" name="colorIndice" type="color" aria-label="Color del texto en el índice">
+                <button type="button" data-restablecer="texto">Restablecer</button>
+              </div>
+              <div class="titulo-indice-color-opcion">
+                <label for="titulo-indice-fondo">Fondo</label>
+                <input name="usarFondoIndice" type="hidden" value="1" disabled>
+                <input id="titulo-indice-fondo" name="fondoIndice" type="color" aria-label="Color de fondo en el índice">
+                <button type="button" data-restablecer="fondo">Restablecer</button>
+              </div>
             </div>`;
           break;
         }
@@ -10249,10 +11638,10 @@ function openTap(element, tipo, forzarPestana = false) {
           const defaultLabelText = defaultLanguageObject ? defaultLanguageObject.label : 'HTML, XML';
 
           form.innerHTML = `
-            <div>Lenguaje de programación<a class="language-help-link" href="https://highlightjs.readthedocs.io/en/latest/supported-languages.html" target="_blank" rel="noopener" title="Ver lenguajes disponibles" aria-label="Ver lenguajes disponibles"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.72"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3A5 5 0 0 0 8 21.07l1.72-1.72"/></svg></a></div>
+            <div>Lenguaje de programación<a class="language-help-link" href="https://highlightjs.readthedocs.io/en/latest/supported-languages.html" target="_blank" rel="noopener" title="Ver lenguajes disponibles" aria-label="Ver lenguajes disponibles"><span class="nd-icon nd-icon-enlace" aria-hidden="true"></span></a></div>
               <div class="view" onclick="toggleDropdown(this)">
                 <span class="dropdown-toggle">${defaultLabelText}</span>
-                <svg class="icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path d="M233.4 406.6c12.5 12.5 32.8 12.5 45.3 0l192-192c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L256 338.7 86.6 169.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l192 192z"/></svg>
+                <span class="icon nd-icon nd-icon-chevron abajo" aria-hidden="true"></span>
               </div>
               <div class="dropdown-menu">
                 <input type="text" placeholder="Buscar..." onkeyup="filterDropdown(this)">
@@ -10292,6 +11681,42 @@ function openTap(element, tipo, forzarPestana = false) {
         <button class="" type="button" onclick="closeTap(this)">Cancelar</button>
         <button class="" type="button" onclick="AccionContenidoTap(this, event)">Aplicar</button>
         </div>`;
+      if (info.tipo === "titulo") {
+        const pestanas = [...form.querySelectorAll(".titulo-opciones-pestanas [role=tab]")];
+        const activarPestana = (boton) => {
+          pestanas.forEach((pestana) => {
+            const activa = pestana === boton;
+            pestana.setAttribute("aria-selected", String(activa));
+            pestana.tabIndex = activa ? 0 : -1;
+            form.querySelector(`#${pestana.getAttribute("aria-controls")}`).hidden = !activa;
+          });
+        };
+        pestanas.forEach((boton, indice) => {
+          boton.addEventListener("click", () => activarPestana(boton));
+          boton.addEventListener("keydown", (evento) => {
+            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(evento.key)) return;
+            evento.preventDefault();
+            const destino = evento.key === "Home" ? 0 : evento.key === "End" ? pestanas.length - 1
+              : (indice + (evento.key === "ArrowRight" ? 1 : -1) + pestanas.length) % pestanas.length;
+            activarPestana(pestanas[destino]); pestanas[destino].focus();
+          });
+        });
+        activarPestana(pestanas[0]);
+        const titulo = marcador.querySelector(".contenido h1, .contenido h2, .contenido h3, .contenido h4, .contenido h5");
+        form.elements.textoIndice.value = typeof info.textoIndice === "string" ? info.textoIndice : "";
+        form.elements.textoIndice.placeholder = titulo?.textContent.trim() || "Igual que el título";
+        const configurarColorIndice = (campo, marca, boton, valor, predeterminado) => {
+          const color = /^#[0-9a-f]{6}$/i.test(valor || "") ? valor : "";
+          campo.value = color || predeterminado;
+          marca.disabled = !color;
+          boton.disabled = !color;
+          campo.addEventListener("input", () => { marca.disabled = false; boton.disabled = false; });
+          campo.addEventListener("change", () => { marca.disabled = false; boton.disabled = false; });
+          boton.addEventListener("click", () => { marca.disabled = true; boton.disabled = true; campo.value = predeterminado; });
+        };
+        configurarColorIndice(form.elements.colorIndice, form.elements.usarColorIndice, form.querySelector('[data-restablecer="texto"]'), info.colorIndice, "#ffffff");
+        configurarColorIndice(form.elements.fondoIndice, form.elements.usarFondoIndice, form.querySelector('[data-restablecer="fondo"]'), info.fondoIndice, "#333333");
+      }
       if (info.tipo === "iframe") {
         const urlInput = form.querySelector('[name="iframe-url"]');
         urlInput.addEventListener("input", () => actualizarPoliticaReferrerYouTube(form));
@@ -10309,6 +11734,42 @@ function openTap(element, tipo, forzarPestana = false) {
       catch (e) { console.error("Data-info inválido:", infoRaw); return; }
 
       form.elements.customClasses.value = marcador.dataset.neodocClasses || "";
+      const campoFondo = form.querySelector(".campo-fondo-contenedor");
+      campoFondo.hidden = !["agrupacion", "pestanas"].includes(info.tipo);
+      if (!campoFondo.hidden) {
+        const color = marcador.style.getPropertyValue("--neodoc-fondo-contenedor").trim();
+        const input = form.elements.containerBackground;
+        const boton = campoFondo.querySelector(".restablecer-fondo");
+        input.value = /^#[0-9a-f]{6}$/i.test(color) ? color : "#333333";
+        input.dataset.personalizado = String(/^#[0-9a-f]{6}$/i.test(color));
+        boton.disabled = input.dataset.personalizado !== "true";
+        input.oninput = input.onchange = () => { input.dataset.personalizado = "true"; boton.disabled = false; };
+        boton.onclick = () => { input.dataset.personalizado = "false"; input.value = "#333333"; boton.disabled = true; };
+      }
+      const campoColor = form.querySelector(".campo-color-contenedor");
+      campoColor.hidden = campoFondo.hidden;
+      if (!campoColor.hidden) {
+        const color = marcador.style.getPropertyValue("--neodoc-color-contenedor").trim();
+        const input = form.elements.containerTextColor;
+        const boton = campoColor.querySelector(".restablecer-color-contenedor");
+        input.value = /^#[0-9a-f]{6}$/i.test(color) ? color : "#ffffff";
+        input.dataset.personalizado = String(/^#[0-9a-f]{6}$/i.test(color));
+        boton.disabled = input.dataset.personalizado !== "true";
+        input.oninput = input.onchange = () => { input.dataset.personalizado = "true"; boton.disabled = false; };
+        boton.onclick = () => { input.dataset.personalizado = "false"; input.value = "#ffffff"; boton.disabled = true; };
+      }
+      const campoPestanaInactiva = form.querySelector(".campo-pestana-inactiva");
+      campoPestanaInactiva.hidden = info.tipo !== "pestanas";
+      if (!campoPestanaInactiva.hidden) {
+        const color = marcador.style.getPropertyValue("--neodoc-pestana-inactiva").trim();
+        const input = form.elements.inactiveTabColor;
+        const boton = campoPestanaInactiva.querySelector(".restablecer-pestana-inactiva");
+        input.value = /^#[0-9a-f]{6}$/i.test(color) ? color : "#333333";
+        input.dataset.personalizado = String(/^#[0-9a-f]{6}$/i.test(color));
+        boton.disabled = input.dataset.personalizado !== "true";
+        input.oninput = input.onchange = () => { input.dataset.personalizado = "true"; boton.disabled = false; };
+        boton.onclick = () => { input.dataset.personalizado = "false"; input.value = "#333333"; boton.disabled = true; };
+      }
       const tiposConTamano = ["imagen", "iframe", "multimedia", "audio", "video"];
       const tiposConAlineacion = ["ecuacion", "imagen", "iframe", "multimedia", "audio", "video", "tabla"];
       const campoLenguajeCodigo = form.querySelector(".campo-lenguaje-codigo");
@@ -10353,6 +11814,8 @@ function openTap(element, tipo, forzarPestana = false) {
       if (estiloManual && editorEstiloManual) {
         editorEstiloManual.value = estiloManual.innerHTML.trim();
       }
+      const editorCodigo = document.getElementById("CustomScriptEdit");
+      if (editorCodigo) editorCodigo.value = leerCodigoPersonalizadoNeoDoc();
       renderCustomStyleControls();
     }
     const panel = Array.from(menuTap.children).find((tab) => tab.className.endsWith("Tap") && tab.getClientRects().length);
@@ -10378,6 +11841,28 @@ function AccionEditarTap(boton) {
   try { info = JSON.parse(infoRaw); }
   catch (e) { console.error("Data-info inválido:", infoRaw); return; }
 
+  if (["agrupacion", "pestanas"].includes(info.tipo)) {
+    const inputFondo = form.elements.containerBackground;
+    if (inputFondo.dataset.personalizado === "true" && /^#[0-9a-f]{6}$/i.test(inputFondo.value)) {
+      marcador.style.setProperty("--neodoc-fondo-contenedor", inputFondo.value);
+    } else {
+      marcador.style.removeProperty("--neodoc-fondo-contenedor");
+    }
+    const inputColor = form.elements.containerTextColor;
+    if (inputColor.dataset.personalizado === "true" && /^#[0-9a-f]{6}$/i.test(inputColor.value)) {
+      marcador.style.setProperty("--neodoc-color-contenedor", inputColor.value);
+    } else {
+      marcador.style.removeProperty("--neodoc-color-contenedor");
+    }
+  }
+  if (info.tipo === "pestanas") {
+    const input = form.elements.inactiveTabColor;
+    if (input.dataset.personalizado === "true" && /^#[0-9a-f]{6}$/i.test(input.value)) {
+      marcador.style.setProperty("--neodoc-pestana-inactiva", input.value);
+    } else {
+      marcador.style.removeProperty("--neodoc-pestana-inactiva");
+    }
+  }
   const tiposConTamano = ["imagen", "iframe", "multimedia", "audio", "video"];
   const tiposConAlineacion = ["ecuacion", "imagen", "iframe", "multimedia", "audio", "video", "tabla"];
   const valoresDimension = tiposConTamano.includes(info.tipo)
@@ -10539,6 +12024,7 @@ function abrirVisorImagen(imagenOrigen) {
   const overlay = document.createElement("div");
   overlay.className = "neodoc-image-viewer";
   overlay.setAttribute("role", "dialog");
+  overlay.tabIndex = -1;
   overlay.setAttribute("aria-modal", "true");
   overlay.setAttribute("aria-label", "Visualizador de imagen");
 
@@ -10547,7 +12033,7 @@ function abrirVisorImagen(imagenOrigen) {
   cerrar.className = "neodoc-image-viewer__close";
   cerrar.setAttribute("aria-label", "Cerrar visualizador");
   cerrar.title = "Cerrar";
-  cerrar.textContent = "×";
+  cerrar.classList.add("nd-icon", "nd-icon-cerrar");
 
   const escenario = document.createElement("div");
   escenario.className = "neodoc-image-viewer__stage";
@@ -10572,18 +12058,19 @@ function abrirVisorImagen(imagenOrigen) {
     if (clase) boton.className = clase;
     return boton;
   };
-  const anterior = crearBoton("←", "Imagen anterior");
-  const siguiente = crearBoton("→", "Imagen siguiente");
-  const alejar = crearBoton("−", "Alejar");
-  const porcentaje = crearBoton("100%", "Restablecer zoom", "neodoc-image-viewer__zoom");
-  const acercar = crearBoton("+", "Ampliar");
-  const descargar = crearBoton("", "Descargar imagen");
-  descargar.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 18v2h14v-2"/></svg>';
-  const pantallaCompleta = crearBoton("⛶", "Pantalla completa");
+  const anterior = crearBoton("", "Imagen anterior", "nd-icon nd-icon-flecha izquierda");
+  const siguiente = crearBoton("", "Imagen siguiente", "nd-icon nd-icon-flecha");
+  const contador = document.createElement("span");
+  contador.className = "neodoc-image-viewer__counter";
+  const alejar = crearBoton("", "Alejar", "nd-icon nd-icon-menos");
+  const porcentaje = crearBoton("100%", "Ajustar imagen", "neodoc-image-viewer__zoom");
+  const acercar = crearBoton("", "Ampliar", "nd-icon nd-icon-mas");
+  const descargar = crearBoton("", "Descargar imagen", "nd-icon nd-icon-descargar");
+  const pantallaCompleta = crearBoton("", "Pantalla completa", "nd-icon nd-icon-pantalla");
   const separador = document.createElement("span");
   separador.className = "neodoc-image-viewer__separator";
   separador.setAttribute("aria-hidden", "true");
-  toolbar.append(anterior, siguiente, separador, alejar, porcentaje, acercar, descargar, pantallaCompleta);
+  toolbar.append(anterior, contador, siguiente, separador, alejar, porcentaje, acercar, descargar, pantallaCompleta);
   overlay.append(cerrar, escenario, toolbar);
 
   const controlDescarga = new AbortController();
@@ -10597,17 +12084,58 @@ function abrirVisorImagen(imagenOrigen) {
   document.documentElement.style.overflow = "hidden";
   document.body.style.overflow = "hidden";
   document.body.appendChild(overlay);
-  cerrar.focus({ preventScroll: true });
+  overlay.focus({ preventScroll: true });
 
   let zoom = 1;
   let desplazamientoX = 0;
   let desplazamientoY = 0;
   let arrastre = null;
-  // Finalidad: Actualiza transformacion.
+  let anchoReferencia = 0;
+  // Ajusta la imagen a los límites del área visible en cada eje.
   const actualizarTransformacion = () => {
+    const ancho = imagen.offsetWidth * zoom;
+    const alto = imagen.offsetHeight * zoom;
+    const anchoVisible = escenario.clientWidth;
+    const altoVisible = escenario.clientHeight;
+    if (ancho && alto && anchoVisible && altoVisible) {
+      const limiteX = ancho > anchoVisible ? (ancho - anchoVisible) / 2 + 100 : 0;
+      const limiteY = alto > altoVisible ? (alto - altoVisible) / 2 + 100 : 0;
+      desplazamientoX = Math.max(-limiteX, Math.min(limiteX, desplazamientoX));
+      desplazamientoY = Math.max(-limiteY, Math.min(limiteY, desplazamientoY));
+      imagen.classList.toggle("is-movable", limiteX > 0 || limiteY > 0);
+    }
     imagen.style.transform = `translate3d(${desplazamientoX}px, ${desplazamientoY}px, 0) scale(${zoom})`;
-    porcentaje.textContent = `${Math.round(zoom * 100)}%`;
+    const escalaReal = anchoReferencia ? imagen.offsetWidth / anchoReferencia : 1;
+    porcentaje.textContent = `${Math.round(escalaReal * zoom * 100)}%`;
   };
+  window.addEventListener("resize", actualizarTransformacion, { signal: controlDescarga.signal });
+  const ajustarTamanoOriginal = () => {
+    if (Number.isFinite(anchoReferencia) && anchoReferencia > 0) {
+      imagen.style.maxWidth = `min(92vw, ${anchoReferencia}px)`;
+    }
+    actualizarTransformacion();
+  };
+  imagen.addEventListener("load", async () => {
+    anchoReferencia = imagen.naturalWidth;
+    ajustarTamanoOriginal();
+    // Un SVG sin ancho en píxeles usa el ancho de su viewBox como referencia.
+    if (!/^data:image\/svg\+xml(?:[;,]|$)/i.test(imagen.src) && !/\.svg(?:[?#]|$)/i.test(imagen.src)) return;
+    try {
+      const respuesta = await fetch(imagen.src, { signal: controlDescarga.signal });
+      if (!respuesta.ok) return;
+      const documentoSvg = new DOMParser().parseFromString(await respuesta.text(), "image/svg+xml");
+      const svg = documentoSvg.documentElement;
+      if (svg.localName !== "svg") return;
+      const ancho = svg.getAttribute("width")?.trim() || "";
+      const anchoPx = /^(?:\d+\.?\d*|\.\d+)(?:px)?$/i.test(ancho) ? parseFloat(ancho) : 0;
+      const vista = (svg.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+      const anchoVista = vista.length === 4 && Number.isFinite(vista[2]) && vista[2] > 0 ? vista[2] : 0;
+      anchoReferencia = Number.isFinite(anchoPx) && anchoPx > 0 ? anchoPx : anchoVista || imagen.naturalWidth;
+      ajustarTamanoOriginal();
+    } catch (error) {
+      if (error.name !== "AbortError") console.warn("No se pudieron leer las dimensiones del SVG; se usan las del navegador.");
+    }
+  }, { signal: controlDescarga.signal });
   // Finalidad: Establece zoom.
   const establecerZoom = (zoomNuevo, centroX = 0, centroY = 0) => {
     zoomNuevo = Math.max(.5, Math.min(8, zoomNuevo));
@@ -10618,12 +12146,19 @@ function abrirVisorImagen(imagenOrigen) {
     actualizarTransformacion();
   };
 
-  const imagenesVisor = Array.from(document.querySelectorAll("#conten .content.imagen .contenido img")).filter((elemento) => {
+  const contenidoPersonalizado = imagenOrigen.closest(".content.custom > .contenido");
+  const imagenesVisor = contenidoPersonalizado
+    ? Array.from(contenidoPersonalizado.querySelectorAll("img:not(a img)"))
+    : Array.from(document.querySelectorAll("#conten .content.imagen .contenido img")).filter((elemento) => {
     const bloque = elemento.closest(".content.imagen");
     try { return (JSON.parse(bloque.dataset.info || "{}").accionImagen || "visor") === "visor"; }
     catch { return false; }
   });
   const indiceImagen = imagenesVisor.indexOf(imagenOrigen);
+  const posicionImagen = indiceImagen >= 0 ? indiceImagen + 1 : 1;
+  const totalImagenes = Math.max(imagenesVisor.length, 1);
+  contador.textContent = `${posicionImagen}/${totalImagenes}`;
+  contador.setAttribute("aria-label", `Imagen ${posicionImagen} de ${totalImagenes}`);
   anterior.disabled = indiceImagen <= 0;
   siguiente.disabled = indiceImagen < 0 || indiceImagen >= imagenesVisor.length - 1;
   anterior.addEventListener("click", () => abrirVisorImagen(imagenesVisor[indiceImagen - 1]));
@@ -10677,6 +12212,7 @@ function abrirVisorImagen(imagenOrigen) {
   }, { passive: false });
   imagen.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
+    if (!imagen.classList.contains("is-movable")) return;
     arrastre = { x: event.clientX, y: event.clientY, desplazamientoX, desplazamientoY };
     imagen.classList.add("is-dragging");
     imagen.setPointerCapture(event.pointerId);
@@ -10687,11 +12223,14 @@ function abrirVisorImagen(imagenOrigen) {
     desplazamientoX = arrastre.desplazamientoX + event.clientX - arrastre.x;
     desplazamientoY = arrastre.desplazamientoY + event.clientY - arrastre.y;
     actualizarTransformacion();
+    arrastre = { x: event.clientX, y: event.clientY, desplazamientoX, desplazamientoY };
   });
   // Finalidad: Finaliza arrastre.
   const terminarArrastre = () => {
+    if (!arrastre) return;
     arrastre = null;
     imagen.classList.remove("is-dragging");
+    actualizarTransformacion();
   };
   imagen.addEventListener("pointerup", terminarArrastre);
   imagen.addEventListener("pointercancel", terminarArrastre);
@@ -10699,6 +12238,13 @@ function abrirVisorImagen(imagenOrigen) {
 
 document.addEventListener("click", (event) => {
   if (document.body.classList.contains("Edit")) return;
+  const imagenPersonalizada = event.target.closest?.("#conten .content.custom > .contenido img");
+  if (imagenPersonalizada && !imagenPersonalizada.closest("a")) {
+    event.preventDefault();
+    event.stopPropagation();
+    abrirVisorImagen(imagenPersonalizada);
+    return;
+  }
   const imagen = event.target.closest?.("#conten .content.imagen .contenido img");
   if (!imagen) return;
   const contenido = imagen.closest(".content.imagen");
@@ -10723,6 +12269,166 @@ document.addEventListener("keydown", (event) => {
   event.preventDefault();
   abrirVisorImagen(imagen);
 });
+
+
+const CATEGORIAS_FORMULAS_NEODOC = [{"nombre":"Estructuras","opciones":[{"icono":"fraccion","titulo":"Fracción"},{"icono":"radical","titulo":"Radical"},{"icono":"indices","titulo":"Índices (subíndice y superíndice)"},{"icono":"barra","titulo":"Valor absoluto"},{"icono":"acento","titulo":"Acento (barra superior)"},{"icono":"pisos2","titulo":"Estructura de 2 pisos (límite)"},{"icono":"pisos3","titulo":"Estructura de 3 pisos (ejemplo con conjuntos)"}]},{"nombre":"Aritmética y lógica","opciones":[{"caracter":"×","titulo":"Multiplicación"},{"caracter":"÷","titulo":"División"},{"caracter":"⋅","titulo":"Multiplicación (punto)"},{"caracter":"±","titulo":"Más-menos"},{"caracter":"∓","titulo":"Menos-más"},{"caracter":"∗","titulo":"Asterisco (producto)"},{"caracter":"⋆","titulo":"Estrella (producto)"},{"caracter":"∘","titulo":"Composición de funciones"},{"caracter":"•","titulo":"Punto (producto escalar)"},{"caracter":"⊕","titulo":"Suma directa / XOR lógico"},{"caracter":"⊖","titulo":"Resta directa"},{"caracter":"⊘","titulo":"División con barra circular"},{"caracter":"⊗","titulo":"Producto tensorial / XOR lógico"},{"caracter":"⊙","titulo":"Producto Hadamard / AND circular"},{"caracter":"†","titulo":"Daga (operador adjunto o conjugado)"},{"caracter":"‡","titulo":"Daga doble"},{"caracter":"∨","titulo":"OR lógico (disyunción)"},{"caracter":"∧","titulo":"AND lógico (conjunción)"},{"caracter":"¬","titulo":"Negación lógica (NOT)"},{"caracter":"△","titulo":"Diferencia simétrica / delta"},{"caracter":"◇","titulo":"Diamante (operaciones especiales)"}]},{"nombre":"Comparación y relación","opciones":[{"caracter":"=","titulo":"Igual"},{"caracter":"<","titulo":"Menor que"},{"caracter":">","titulo":"Mayor que"},{"caracter":"≤","titulo":"Menor o igual que"},{"caracter":"≥","titulo":"Mayor o igual que"},{"caracter":"≃","titulo":"Similar o aproximadamente igual a"},{"caracter":"≠","titulo":"Distinto de"},{"caracter":"≺","titulo":"Precede (menor estricto)"},{"caracter":"≻","titulo":"Sucede (mayor estricto)"},{"caracter":"≼","titulo":"Precede o es igual"},{"caracter":"≽","titulo":"Sucede o es igual"},{"caracter":"≪","titulo":"Mucho menor que"},{"caracter":"≫","titulo":"Mucho mayor que"},{"caracter":"≡","titulo":"Idéntico a / congruente con"},{"caracter":"∼","titulo":"Similar a / proporcional a"},{"caracter":"≊","titulo":"Aproximadamente igual a"},{"caracter":"⋋","titulo":"Igual y precede"},{"caracter":"≇","titulo":"No idéntico a"},{"caracter":"⊂","titulo":"Subconjunto propio de"},{"caracter":"⊃","titulo":"Superconjunto propio de"},{"caracter":"⊆","titulo":"Subconjunto de"},{"caracter":"⊇","titulo":"Superconjunto de"},{"caracter":"∈","titulo":"Pertenece a / elemento de"},{"caracter":"∃","titulo":"Existe"},{"caracter":"∉","titulo":"No pertenece a"}]},{"nombre":"Letras griegas","opciones":[{"caracter":"α","titulo":"Alfa"},{"caracter":"β","titulo":"Beta"},{"caracter":"γ","titulo":"Gamma"},{"caracter":"δ","titulo":"Delta"},{"caracter":"ϵ","titulo":"Épsilon variante"},{"caracter":"ε","titulo":"Épsilon"},{"caracter":"ζ","titulo":"Zeta"},{"caracter":"η","titulo":"Eta"},{"caracter":"θ","titulo":"Theta"},{"caracter":"ϑ","titulo":"Theta variante"},{"caracter":"ι","titulo":"Iota"},{"caracter":"κ","titulo":"Kappa"},{"caracter":"λ","titulo":"Lambda"},{"caracter":"μ","titulo":"Mu"},{"caracter":"ν","titulo":"Nu"},{"caracter":"ξ","titulo":"Xi"},{"caracter":"π","titulo":"Pi"},{"caracter":"ϖ","titulo":"Pi variante"},{"caracter":"ρ","titulo":"Rho"},{"caracter":"ϱ","titulo":"Rho variante"},{"caracter":"σ","titulo":"Sigma"},{"caracter":"ς","titulo":"Sigma final"},{"caracter":"τ","titulo":"Tau"},{"caracter":"υ","titulo":"Ípsilon"},{"caracter":"ϕ","titulo":"Phi variante"},{"caracter":"φ","titulo":"Phi"},{"caracter":"χ","titulo":"Chi"},{"caracter":"ψ","titulo":"Psi"},{"caracter":"ω","titulo":"Omega"},{"caracter":"Γ","titulo":"Gamma mayúscula"},{"caracter":"Δ","titulo":"Delta mayúscula"},{"caracter":"Θ","titulo":"Theta mayúscula"},{"caracter":"Λ","titulo":"Lambda mayúscula"},{"caracter":"Ξ","titulo":"Xi mayúscula"},{"caracter":"Π","titulo":"Pi mayúscula"},{"caracter":"Σ","titulo":"Sigma mayúscula"},{"caracter":"Υ","titulo":"Ípsilon mayúscula"},{"caracter":"Φ","titulo":"Phi mayúscula"},{"caracter":"Ψ","titulo":"Psi mayúscula"},{"caracter":"Ω","titulo":"Omega mayúscula"}]},{"nombre":"Conjuntos y agregación","opciones":[{"caracter":"∩","titulo":"Intersección de conjuntos"},{"caracter":"∪","titulo":"Unión de conjuntos"},{"caracter":"Π","titulo":"Productorio (Pi mayúscula)"},{"caracter":"Ш","titulo":"Sha (variante especial)"},{"caracter":"Σ","titulo":"Sumatoria (Sigma mayúscula)"}]},{"nombre":"Cálculo y funciones","opciones":[{"caracter":"∫","titulo":"Integral"},{"caracter":"∮","titulo":"Integral de contorno cerrada"},{"caracter":"∞","titulo":"Infinito"},{"caracter":"∂","titulo":"Derivada parcial"},{"caracter":"∀","titulo":"Para todo (cuantificador universal)"},{"caracter":"∃","titulo":"Existe (cuantificador existencial)"}]},{"nombre":"Conjuntos numéricos y lógica","opciones":[{"caracter":"ℕ","titulo":"Números naturales"},{"caracter":"ℝ","titulo":"Números reales"},{"caracter":"ℬ","titulo":"Base o conjunto booleano"},{"caracter":"⊤","titulo":"Verdadero (top)"},{"caracter":"⊥","titulo":"Falso (bot)"}]},{"nombre":"Flechas e implicación","opciones":[{"caracter":"←","titulo":"Flecha izquierda"},{"caracter":"→","titulo":"Flecha derecha"},{"caracter":"↔","titulo":"Flecha izquierda y derecha"},{"caracter":"⇐","titulo":"Implicación (doble flecha izquierda)"},{"caracter":"⇒","titulo":"Implicación (doble flecha derecha)"},{"caracter":"⇔","titulo":"Equivalencia lógica (doble flecha izq-der)"},{"caracter":"↑","titulo":"Flecha arriba"},{"caracter":"↓","titulo":"Flecha abajo"},{"caracter":"↕","titulo":"Flecha arriba y abajo"},{"caracter":"⇑","titulo":"Doble flecha arriba"},{"caracter":"⇓","titulo":"Doble flecha abajo"},{"caracter":"⇕","titulo":"Doble flecha arriba y abajo"}]}];
+
+/* Edición de fórmulas integrada en el texto. */
+(() => {
+  const boton = document.getElementById("neodoc-insertar-formula");
+  const barraPrincipal = document.getElementById("menuEdicion");
+  const barra = document.createElement("div");
+  barra.className = "neodoc-formula-barra";
+  barra.hidden = true;
+  barra.setAttribute("role", "toolbar");
+  barra.setAttribute("aria-label", "Elementos de fórmula");
+  barraPrincipal.appendChild(barra);
+  let formulaActiva = null;
+  let rangoTexto = null;
+  let rangoFormula = null;
+  function elementoSeleccion() {
+    const seleccion = window.getSelection();
+    const nodo = seleccion?.anchorNode;
+    return nodo?.nodeType === Node.ELEMENT_NODE ? nodo : nodo?.parentElement;
+  }
+  function cerrarMenus() { barra.querySelectorAll("details[open]").forEach(menu => menu.open = false); }
+  function desactivar() {
+    if (!formulaActiva) return;
+    const math = formulaActiva.querySelector(".math");
+    if (formulaActiva.matches(".neodoc-formula")) {
+      math?.querySelectorAll("[contenteditable]").forEach(nodo => nodo.setAttribute("contenteditable", "false"));
+      math?.setAttribute("contenteditable", "false");
+    }
+    formulaActiva.classList.remove("formula-activa");
+    formulaActiva = null; rangoFormula = null; barra.hidden = true; cerrarMenus();
+    if (historialActivo) { clearTimeout(historialDocumento.temporizador); procesarMutacionesHistorial(); }
+  }
+  function prepararBarra() {
+    if (barra.childElementCount) return true;
+    const categorias = CATEGORIAS_FORMULAS_NEODOC;
+    categorias.forEach(grupo => {
+      const menu = document.createElement("details");
+      const resumen = document.createElement("summary");
+      const nombre = grupo.nombre;
+      resumen.title = nombre;
+      resumen.setAttribute("aria-label", nombre);
+      const iconosCategorias = {
+        "Estructuras": ["⁄", "√", "x²", "∑"],
+        "Aritmética y lógica": ["+", "−", "×", "÷"],
+        "Comparación y relación": ["=", "≠", "<", ">"],
+        "Letras griegas": ["α", "β", "γ", "Δ"],
+        "Conjuntos y agregación": ["∑", "∏", "∪", "∩"],
+        "Cálculo y funciones": ["∫", "∂", "∞", "∇"],
+        "Conjuntos numéricos y lógica": ["ℕ", "ℝ", "∀", "∃"],
+        "Flechas e implicación": ["←", "→", "⇐", "⇒"]
+      };
+      const icono = document.createElement("span");
+      icono.className = "neodoc-formula-categoria-icono";
+      icono.setAttribute("aria-hidden", "true");
+      (iconosCategorias[nombre] || ["ƒ", "x", "y", "z"]).forEach(simbolo => {
+        const celda = document.createElement("span"); celda.textContent = simbolo; icono.appendChild(celda);
+      });
+      resumen.appendChild(icono);
+      const lista = document.createElement("div"); lista.className = "neodoc-formula-opciones";
+      const encabezado = document.createElement("div"); encabezado.className = "neodoc-formula-opciones-titulo"; encabezado.textContent = nombre; lista.appendChild(encabezado);
+      grupo.opciones.forEach(dato => {
+        const opcion = document.createElement("button");
+        opcion.type = "button";
+        opcion.title = dato.titulo;
+        opcion.setAttribute("aria-label", dato.titulo);
+        if (dato.caracter) { opcion.dataset.caracter = dato.caracter; opcion.textContent = dato.caracter; }
+        else { const icono = document.createElement("i"); icono.className = dato.icono; opcion.appendChild(icono); }
+        opcion.addEventListener("mousedown", event => event.preventDefault());
+        opcion.addEventListener("click", () => {
+          const math = formulaActiva?.querySelector(".math");
+          if (!math) return;
+          if (rangoFormula?.startContainer.isConnected && math.contains(rangoFormula.startContainer)) {
+            const seleccion = window.getSelection(); seleccion.removeAllRanges(); seleccion.addRange(rangoFormula);
+          } else math.focus();
+          const icono = opcion.querySelector("i");
+          const tipos = {fraccion:"fraccion", radical:"radical", indices:"indices", barra:"barra", acento:"acento", pisos2:"2-pisos", pisos3:"3-pisos"};
+          const tipo = icono && Array.from(icono.classList).map(clase => tipos[clase]).find(Boolean);
+          if (tipo) insertarEstructuras(tipo, math);
+          else if (opcion.dataset.caracter && grupo.nombre !== "Letras griegas") {
+            const activo = obtenerCasillaActiva(math);
+            if (activo) insertarNodoEstructura("simbolo:" + opcion.dataset.caracter, math, activo.rango);
+          } else if (opcion.dataset.caracter) insertarCaracter(opcion.dataset.caracter, math);
+          cerrarMenus();
+        });
+        lista.appendChild(opcion);
+      });
+      menu.addEventListener("toggle", () => {
+        if (menu.open) barra.querySelectorAll("details[open]").forEach(otro => { if (otro !== menu) otro.open = false; });
+      });
+      menu.append(resumen, lista); barra.appendChild(menu);
+    });
+    return barra.childElementCount > 0;
+  }
+  function activar(formula, mantenerCursor = false) {
+    if (!document.body.classList.contains("Edit") || !prepararBarra()) return;
+    if (formulaActiva !== formula) { desactivar(); formulaActiva = formula; }
+    const math = formula.querySelector(".math"); if (!math) return;
+    formula.classList.add("formula-activa"); barra.hidden = false;
+    actualizarEcuacion(math); inicializarHistorialEcuacion(math);
+    if (!mantenerCursor) { const primera = math.querySelector(".math-text"); if (primera) ponerCursorEnCasilla(primera, true); }
+  }
+  document.addEventListener("selectionchange", () => {
+    const seleccion = window.getSelection(); if (!seleccion?.rangeCount) return;
+    const elemento = elementoSeleccion(); const rango = seleccion.getRangeAt(0);
+    const formula = elemento?.closest("#conten .content.texto .neodoc-formula, #conten .content.ecuacion");
+    if (formula && formulaActiva === formula && formula.querySelector(".math")?.contains(rango.startContainer)) { rangoFormula = rango.cloneRange(); return; }
+    const texto = elemento?.closest("#conten .content.texto > .contenido");
+    if (texto && texto.contains(rango.startContainer) && texto.contains(rango.endContainer)) rangoTexto = rango.cloneRange();
+  });
+  boton.addEventListener("mousedown", event => event.preventDefault());
+  boton.addEventListener("click", () => {
+    if (!rangoTexto?.startContainer.isConnected) { notificarNeoDoc("Selecciona primero una posición dentro de un bloque de texto."); return; }
+    desactivar();
+    const formula = document.createElement("span"); formula.className = "neodoc-formula";
+    formula.setAttribute("contenteditable", "false"); formula.title = "Editar fórmula";
+    const math = document.createElement("span"); math.className = "math"; formula.appendChild(math);
+    rangoTexto.deleteContents(); rangoTexto.insertNode(formula);
+    activar(formula);
+    formula.dispatchEvent(new Event("input", {bubbles:true}));
+  });
+  document.addEventListener("mousedown", event => {
+    if (!document.body.classList.contains("Edit")) { desactivar(); return; }
+    const formula = event.target.closest?.("#conten .content.texto .neodoc-formula");
+    if (formula) { if (formula !== formulaActiva) { event.preventDefault(); activar(formula); } return; }
+    const ecuacion = event.target.closest?.("#conten .content.ecuacion .math")?.closest(".content.ecuacion");
+    if (ecuacion) { if (ecuacion !== formulaActiva) activar(ecuacion, true); return; }
+    if (!event.target.closest?.(".neodoc-formula-barra, #neodoc-insertar-formula")) desactivar();
+    const area = event.target.closest?.("#conten .content.texto > .contenido[contenteditable='true']");
+    if (!area || event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+    const ultima = Array.from(area.querySelectorAll(".neodoc-formula")).reverse().find(item => {
+      const rect = item.getBoundingClientRect();
+      const siguiente = item.nextSibling;
+      return event.clientY >= rect.top && event.clientY <= rect.bottom && event.clientX > rect.right
+        && (!siguiente || (siguiente.nodeType === Node.ELEMENT_NODE && siguiente.matches("br, ul, ol, div, p"))
+          || (siguiente.nodeType === Node.TEXT_NODE && siguiente.textContent === "\u200b"));
+    });
+    if (!ultima) return;
+    let separador = ultima.nextSibling;
+    if (!(separador?.nodeType === Node.TEXT_NODE && separador.textContent === "\u200b")) {
+      separador = document.createTextNode("\u200b");
+      ultima.after(separador);
+    }
+    const rango = document.createRange(); rango.setStart(separador, 1); rango.collapse(true);
+    const seleccion = window.getSelection(); seleccion.removeAllRanges(); seleccion.addRange(rango);
+    area.focus({preventScroll:true});
+    seleccion.removeAllRanges(); seleccion.addRange(rango);
+    rangoTexto = rango.cloneRange();
+    event.preventDefault();
+  }, true);
+  document.addEventListener("keydown", event => {
+    const math = event.target.closest?.("#conten .neodoc-formula .math");
+    if (math) manejarTeclaEcuacion(event, math);
+  });
+  document.addEventListener("input", event => {
+    const math = event.target.closest?.("#conten .neodoc-formula .math");
+    if (math) { actualizarEcuacion(math); guardarEstadoEcuacion(math); }
+  });
+})();
 
 /* Funcionalidad botones para input numérico de tabla */
 // Finalidad: Reduce value.
@@ -10873,6 +12579,61 @@ function filterDropdown(input) {
 Funciones de contenido
 -----------------------------------------
 */
+// Gestiona el contenido anidado de un título sin alterar los títulos vecinos.
+function configurarTituloDesplegable(bloque, activar) {
+  const cabecera = bloque.querySelector(":scope > .contenido");
+  let panel = bloque.querySelector(":scope > .desplegado-titulo");
+  let boton = cabecera?.querySelector(":scope > .titulo-desplegable-boton");
+  if (!cabecera) return;
+  if (activar) {
+    if (!boton) {
+      boton = document.createElement("button"); boton.type = "button";
+      boton.className = "titulo-desplegable-boton"; boton.setAttribute("aria-label", "Contraer título");
+      boton.setAttribute("aria-expanded", "true"); boton.textContent = "▾";
+      cabecera.appendChild(boton);
+    }
+    if (!panel) {
+      panel = document.createElement("div"); panel.className = "desplegado-titulo";
+      bloque.appendChild(panel);
+    }
+    panel.hidden = false; boton.setAttribute("aria-expanded", "true");
+    panel.querySelectorAll(".content").forEach(observeNewContent);
+    asegurarControlesArrastreSeccion(panel);
+  } else {
+    if (panel) {
+      // Al desactivar, los bloques se conservan a continuación de la sección.
+      const seccion = bloque.closest(".seccion");
+      if (seccion) seccion.after(...Array.from(panel.children));
+      panel.remove();
+    }
+    boton?.remove();
+  }
+}
+document.getElementById("conten").addEventListener("click", (event) => {
+  const boton = event.target.closest(".titulo-desplegable-boton");
+  if (!boton) return;
+  const panel = boton.closest(".content.titulo")?.querySelector(":scope > .desplegado-titulo");
+  if (!panel) return;
+  panel.hidden = !panel.hidden;
+  boton.setAttribute("aria-expanded", String(!panel.hidden));
+  boton.setAttribute("aria-label", panel.hidden ? "Desplegar título" : "Contraer título");
+});
+
+// Abre los títulos contenedores antes de navegar a una entrada del índice.
+document.getElementById("indice").addEventListener("click", (event) => {
+  const enlace = event.target.closest("a[href^='#']");
+  if (!enlace) return;
+  const destino = document.getElementById(enlace.getAttribute("href").slice(1));
+  if (!destino) return;
+  let panel = destino.parentElement?.closest(".desplegado-titulo[hidden]");
+  while (panel) {
+    panel.hidden = false;
+    const boton = panel.parentElement?.querySelector(":scope > .contenido > .titulo-desplegable-boton");
+    if (boton) { boton.setAttribute("aria-expanded", "true"); boton.setAttribute("aria-label", "Contraer título"); }
+    panel = panel.parentElement?.closest(".desplegado-titulo[hidden]");
+  }
+});
+
 // Cambiar titulo
 // Finalidad: Aplica los cambios del panel de contenido al elemento seleccionado.
 function AccionContenidoTap(boton, event) {
@@ -10888,11 +12649,24 @@ function AccionContenidoTap(boton, event) {
   // Ahora puedes usar info.tipo o info.contenido
   switch (info.tipo) {
     case "titulo": {
-      const nivel = data.get("nivel"); // Obtener el valor del campo "nivel"
+      const nivel = data.get("nivel");
       const encabezadoActual = contenidoDiv.querySelector("h1, h2, h3, h4, h5, h6");
-
-      // Actualizar data-info (solo número)
+      if (!/^h[1-5]$/.test(nivel || "") || !encabezadoActual) return;
+      // Separa los cambios anteriores de esta modificación de configuración.
+      clearTimeout(historialDocumento.temporizador);
+      procesarMutacionesHistorial();
+      const textoIndice = String(data.get("textoIndice") || "").trim();
+      const colorIndice = String(data.get("colorIndice") || "");
+      if (textoIndice) info.textoIndice = textoIndice; else delete info.textoIndice;
+      if (data.has("usarColorIndice") && /^#[0-9a-f]{6}$/i.test(colorIndice)) info.colorIndice = colorIndice;
+      else delete info.colorIndice;
+      const fondoIndice = String(data.get("fondoIndice") || "");
+      if (data.has("usarFondoIndice") && /^#[0-9a-f]{6}$/i.test(fondoIndice)) info.fondoIndice = fondoIndice;
+      else delete info.fondoIndice;
       info.nivel = nivel.replace("h", "");
+      const desplegable = data.has("tituloDesplegable");
+      if (desplegable) info.desplegable = true; else delete info.desplegable;
+      configurarTituloDesplegable(marcador, desplegable);
       marcador.setAttribute("data-info", JSON.stringify(info));
 
       // Crear nuevo encabezado
@@ -10904,6 +12678,7 @@ function AccionContenidoTap(boton, event) {
       }
 
       UpdateTitulos();
+      procesarMutacionesHistorial("Configuración del título y del índice.");
       break;
     }
     case "tabla": {
@@ -11003,7 +12778,7 @@ function AccionContenidoTap(boton, event) {
       break;
     }
   }
-  if (optimizableTypes.includes(info.tipo)) observeNewContent(marcador);
+  observeNewContent(marcador);
   closeTap(boton);
 }
 
@@ -11033,6 +12808,161 @@ function insertarContenidoAnadido(plantilla) {
   seccionActual.insertAdjacentHTML("afterend", `<div class="seccion">${plantilla}</div>`);
   return seccionActual.nextElementSibling?.querySelector(".content") || null;
 }
+
+// Tras dos líneas vacías, el siguiente Enter continúa en un bloque nuevo.
+function continuarTextoEnBloqueNuevo(event) {
+  if (!document.body.classList.contains("Edit") || event.inputType !== "insertParagraph" || event.isComposing) return;
+  const objetivo = event.target instanceof Element ? event.target : event.target?.parentElement;
+  const area = objetivo?.closest("#conten .content.texto > .contenido[contenteditable='true']");
+  const seleccion = window.getSelection();
+  if (!area || !seleccion?.rangeCount || !seleccion.isCollapsed) return;
+  const rango = seleccion.getRangeAt(0);
+  if (!area.contains(rango.startContainer)) return;
+  const elemento = rango.startContainer instanceof Element ? rango.startContainer : rango.startContainer.parentElement;
+  if (elemento?.closest("li, pre, code, table")) return;
+  const antes = rango.cloneRange(); antes.selectNodeContents(area); antes.setEnd(rango.startContainer, rango.startOffset);
+  const despues = rango.cloneRange(); despues.selectNodeContents(area); despues.setStart(rango.endContainer, rango.endOffset);
+  const restante = despues.cloneContents();
+  if (restante.textContent.replace(/[\s\u200b]/g, "") || restante.querySelector("img, video, audio, iframe, table")) return;
+  function textoConSaltos(nodo) {
+    if (nodo.nodeType === Node.TEXT_NODE) return nodo.data;
+    if (nodo.nodeType !== Node.ELEMENT_NODE && nodo.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) return "";
+    if (nodo.nodeName === "BR") return "\n";
+    const bloque = nodo.nodeType === Node.ELEMENT_NODE && /^(DIV|P)$/.test(nodo.nodeName);
+    return (bloque ? "\n" : "") + [...nodo.childNodes].map(textoConSaltos).join("");
+  }
+  if (!/\n[\t \u00a0\u200b]*\n[\t \u00a0\u200b]*$/.test(textoConSaltos(antes.cloneContents()))) return;
+  const contenido = area.closest(".content.texto");
+  const columna = contenido?.parentElement;
+  const seccion = columna?.parentElement;
+  if (!columna?.classList.contains("columna") || !seccion?.classList.contains("seccion")) return;
+  const plantilla = document.createElement("template"); plantilla.innerHTML = content_texto.trim();
+  const nuevaColumna = plantilla.content.firstElementChild;
+  const nuevoContenido = nuevaColumna?.querySelector(":scope > .content.texto");
+  const nuevaArea = nuevoContenido?.querySelector(":scope > .contenido");
+  if (!nuevaColumna || !nuevoContenido || !nuevaArea) return;
+  event.preventDefault();
+  // Retira únicamente las líneas vacías finales, sin tocar el contenido previo.
+  let retiradas = 0;
+  while (area.lastChild && retiradas < 2) {
+    const nodo = area.lastChild;
+    if (nodo.nodeType === Node.TEXT_NODE && !nodo.data.replace(/[\s\u200b]/g, "")) { nodo.remove(); continue; }
+    if (nodo.nodeType !== Node.ELEMENT_NODE || !/^(DIV|P|BR)$/.test(nodo.nodeName)
+      || nodo.textContent.replace(/[\s\u200b]/g, "") || nodo.querySelector("img, video, audio, iframe, table")) break;
+    nodo.remove(); retiradas++;
+  }
+  const columnas = [...seccion.children].filter(hijo => hijo.classList.contains("columna"));
+  if (columnas.length > 1) contenido.after(nuevoContenido);
+  else {
+    const nuevaSeccion = document.createElement("div"); nuevaSeccion.className = "seccion";
+    nuevaSeccion.append(nuevaColumna); seccion.after(nuevaSeccion);
+  }
+  asegurarControlesArrastreSeccion(document.querySelector("#conten"));
+  observeNewContent(nuevoContenido);
+  nuevaArea.focus({ preventScroll: true });
+  const cursor = document.createRange(); cursor.selectNodeContents(nuevaArea); cursor.collapse(true);
+  seleccion.removeAllRanges(); seleccion.addRange(cursor);
+  area.dispatchEvent(new Event("input", { bubbles: true }));
+}
+document.querySelector("#conten").addEventListener("beforeinput", continuarTextoEnBloqueNuevo);
+
+// Menú de inserción al escribir / en un bloque de texto vacío.
+(() => {
+  let menu = null, areaActiva = null, todas = [], opciones = [], indice = 0;
+  function cerrar() {
+    menu?.remove(); menu = null; areaActiva = null; todas = []; opciones = []; indice = 0;
+  }
+  function posicionar() {
+    if (!menu || !areaActiva?.isConnected) return;
+    const seleccion = window.getSelection();
+    const rect = seleccion?.rangeCount && areaActiva.contains(seleccion.getRangeAt(0).startContainer)
+      ? seleccion.getRangeAt(0).getBoundingClientRect() : areaActiva.getBoundingClientRect();
+    const caja = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(4, Math.min(innerWidth - caja.width - 4, rect.left))}px`;
+    menu.style.top = `${Math.max(4, Math.min(innerHeight - caja.height - 4, rect.bottom + 5))}px`;
+  }
+  function marcar() {
+    if (!menu) return;
+    menu.querySelectorAll("button").forEach((boton, i) => {
+      boton.classList.toggle("activo", i === indice);
+      boton.setAttribute("aria-selected", String(i === indice));
+      if (i === indice) boton.scrollIntoView({ block: "nearest" });
+    });
+  }
+  function elegir() {
+    const area = areaActiva, opcion = opciones[indice];
+    const anterior = area?.closest(".content.texto");
+    if (!opcion || !anterior?.isConnected || !area.textContent.replace(/\u200b/g, "").startsWith("/")) { cerrar(); return; }
+    const textoOriginal = area.textContent;
+    const existentes = new Set(document.querySelectorAll("#conten .content"));
+    clearTimeout(historialDocumento.temporizador);
+    area.textContent = "";
+    procesarMutacionesHistorial();
+    cerrar(); marcador = anterior;
+    if (opcion.plantilla) insertarPlantillaPersonalizada(opcion.plantilla); else addContent(opcion.tipo);
+    const nuevo = [...document.querySelectorAll("#conten .content")].find(contenido => !existentes.has(contenido));
+    if (!nuevo) { area.textContent = textoOriginal; area.focus(); return; }
+    liberarRecursosContenidos(anterior); anterior.remove();
+    testContenedor(); asegurarControlesArrastreSeccion(document.getElementById("conten")); UpdateTitulos();
+    const destino = nuevo.querySelector("[contenteditable='true']");
+    if (destino) {
+      destino.focus({ preventScroll: true });
+      const rango = document.createRange(); rango.selectNodeContents(destino); rango.collapse(true);
+      const seleccion = window.getSelection(); seleccion.removeAllRanges(); seleccion.addRange(rango);
+    }
+    procesarMutacionesHistorial("Reemplazado bloque de texto.");
+  }
+  const normalizar = texto => texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase();
+  function filtrar() {
+    if (!menu || !areaActiva) return;
+    const texto = areaActiva.textContent.replace(/\u200b/g, "");
+    if (!texto.startsWith("/") || /[\r\n]/.test(texto)) { cerrar(); return; }
+    const busqueda = normalizar(texto.slice(1).trim());
+    opciones = todas.filter(opcion => normalizar(opcion.nombre).includes(busqueda));
+    indice = 0; menu.replaceChildren();
+    if (!opciones.length) {
+      const mensaje = document.createElement("div"); mensaje.className = "neodoc-menu-sin-resultados"; mensaje.textContent = "Sin resultados"; menu.appendChild(mensaje);
+    }
+    opciones.forEach((opcion, i) => {
+      const boton = document.createElement("button"); boton.type = "button"; boton.setAttribute("role", "option"); boton.tabIndex = -1;
+      const icono = document.createElement("i"); icono.className = opcion.icono; icono.setAttribute("aria-hidden", "true");
+      const nombre = document.createElement("span"); nombre.textContent = opcion.nombre; boton.append(icono, nombre);
+      boton.addEventListener("mousedown", evento => evento.preventDefault());
+      boton.addEventListener("click", () => { indice = i; elegir(); }); menu.appendChild(boton);
+    });
+    posicionar(); marcar();
+  }
+  function abrir(area) {
+    cerrar(); areaActiva = area;
+    const entradas = document.querySelectorAll("#menuTap .AddTap .info > .contenido > p[onclick]");
+    todas = [...entradas].map(entrada => ({ tipo: entrada.getAttribute("onclick")?.match(/^addContent\('([^']+)'\)$/)?.[1], nombre: entrada.textContent.trim(), icono: entrada.querySelector("i")?.className || "custom" })).filter(opcion => opcion.tipo);
+    plantillasPersonalizadas.forEach(plantilla => todas.push({ plantilla: plantilla.id, nombre: plantilla.nombre, icono: "custom" }));
+    if (!todas.length) { cerrar(); return; }
+    menu = document.createElement("div"); menu.className = "neodoc-menu-barra"; menu.dataset.neodocTemporal = "";
+    menu.setAttribute("role", "listbox"); menu.setAttribute("aria-label", "Añadir contenido");
+    document.body.appendChild(menu); filtrar();
+  }
+  document.getElementById("conten").addEventListener("beforeinput", evento => {
+    if (!document.body.classList.contains("Edit") || evento.isComposing || evento.inputType !== "insertText" || evento.data !== "/") return;
+    const area = evento.target.closest?.("#conten .content.texto > .contenido[contenteditable='true']");
+    const seleccion = window.getSelection();
+    if (!area || !seleccion?.isCollapsed || area.textContent.replace(/[\u200b\u00a0\s]/g, "") || area.querySelector("img, video, audio, iframe, table, .neodoc-formula")) return;
+    requestAnimationFrame(() => { if (area.isConnected && document.activeElement === area && area.textContent.replace(/\u200b/g, "").startsWith("/")) abrir(area); });
+  });
+  document.addEventListener("keydown", evento => {
+    if (!menu) return;
+    if (evento.key === "ArrowDown" || evento.key === "ArrowUp") { evento.preventDefault(); evento.stopPropagation(); if (opciones.length) { indice = (indice + (evento.key === "ArrowDown" ? 1 : -1) + opciones.length) % opciones.length; marcar(); } }
+    else if (evento.key === "Enter") { evento.preventDefault(); evento.stopPropagation(); if (opciones.length) elegir(); }
+    else if (evento.key === "Escape") { evento.preventDefault(); evento.stopPropagation(); cerrar(); }
+    else if (evento.key === "Tab") cerrar();
+  }, true);
+  document.getElementById("conten").addEventListener("input", evento => {
+    if (menu && evento.target !== areaActiva) cerrar();
+    else if (menu) filtrar();
+  });
+  document.addEventListener("pointerdown", evento => { if (menu && !menu.contains(evento.target) && !areaActiva?.contains(evento.target)) cerrar(); }, true);
+  document.addEventListener("scroll", posicionar, true); window.addEventListener("resize", posicionar);
+})();
 
 // Finalidad: Añade al documento el tipo de contenido solicitado.
 function addContent(ContTipo) {
@@ -11071,18 +13001,20 @@ function addContent(ContTipo) {
     case "desplegable":
       insertarContenidoAnadido(content_desplegable);
       break;
+    case "agrupacion":
+      insertarContenidoAnadido(content_agrupacion);
+      break;
+    case "pestanas": {
+      const bloque = insertarContenidoAnadido(content_pestanas);
+      if (bloque) prepararSelectorPestanas(bloque);
+      break;
+    }
     case "tabla":
       insertarContenidoAnadido(content_tabla);
       break;
     case "ecuacion":
       {
         const nuevaEcuacion = insertarContenidoAnadido(content_ecuacion);
-        const panelNuevo = nuevaEcuacion?.querySelector('.panel-elementos');
-        const panelPlantilla = plantillaPanelEcuaciones ||
-          document.querySelector('#conten .content.ecuacion .panel-elementos');
-        if (panelPlantilla && panelNuevo) {
-          panelNuevo.replaceWith(panelPlantilla.cloneNode(true));
-        }
         const math = nuevaEcuacion?.querySelector('.math');
         if (math) {
           actualizarEcuacion(math);
@@ -11232,23 +13164,97 @@ Actualizar titulos
 -----------------------------------------
 */
 // Finalidad: Actualiza el índice de títulos del documento.
+const ramasIndiceCerradas = new WeakSet();
 function UpdateTitulos() {
   const indiceTitulos = document.getElementById("indice");
   if (!indiceTitulos) return;
   const fragmento = document.createDocumentFragment();
-  document.querySelectorAll("#conten .content.titulo .contenido > :not(div)").forEach((elemento, indice) => {
+  const contenedor = document.getElementById("conten");
+  const numerar = contenedor?.hasAttribute("data-indice-numerado");
+  const unaLinea = contenedor?.hasAttribute("data-indice-una-linea");
+  const niveles = [0, 0, 0, 0, 0, 0];
+  const plegable = contenedor?.hasAttribute("data-indice-desplegable");
+  const titulosIndice = Array.from(document.querySelectorAll("#conten .content.titulo .contenido > :is(h1, h2, h3, h4, h5, h6)"));
+  const antecesoresIndice = [];
+  titulosIndice.forEach((elemento, indice) => {
     const id = `${elemento.tagName}_${indice}`;
-    elemento.parentElement.querySelector("div")?.setAttribute("id", id);
+    const ancla = elemento.parentElement.querySelector("div");
+    if (ancla && ancla.id !== id) ancla.id = id;
     const enlace = document.createElement("a");
     enlace.href = `#${id}`;
     enlace.className = elemento.tagName;
-    enlace.textContent = elemento.textContent;
-    fragmento.appendChild(enlace);
+    let info = {};
+    try { info = JSON.parse(elemento.closest(".content.titulo")?.dataset.info || "{}"); } catch {}
+    const texto = typeof info.textoIndice === "string" && info.textoIndice.trim() ? info.textoIndice : elemento.textContent;
+    if (numerar) {
+      const nivel = Number(elemento.tagName.slice(1)) - 1;
+      for (let i = 0; i < nivel; i++) if (niveles[i] === 0) niveles[i] = 1;
+      niveles[nivel]++;
+      niveles.fill(0, nivel + 1);
+      enlace.textContent = `${niveles.slice(0, nivel + 1).join(".")} ${texto}`;
+    } else enlace.textContent = texto;
+    if (unaLinea) enlace.title = enlace.textContent;
+    if (/^#[0-9a-f]{6}$/i.test(info.colorIndice || "")) enlace.style.color = info.colorIndice;
+    if (/^#[0-9a-f]{6}$/i.test(info.fondoIndice || "")) enlace.style.backgroundColor = info.fondoIndice;
+    if (!plegable) { fragmento.appendChild(enlace); return; }
+    const nivel = Number(elemento.tagName.slice(1));
+    while (antecesoresIndice.length && antecesoresIndice[antecesoresIndice.length - 1].nivel >= nivel) antecesoresIndice.pop();
+    const fila = document.createElement("div");
+    fila.className = "indice-fila";
+    fila.dataset.indicePosicion = String(indice);
+    fila.hidden = antecesoresIndice.some(antecesor => ramasIndiceCerradas.has(antecesor.elemento));
+    fila.style.paddingLeft = `${Math.max(0, nivel - 1) * 10}px`;
+    const siguiente = titulosIndice[indice + 1];
+    const tieneHijos = siguiente && Number(siguiente.tagName.slice(1)) > nivel;
+    if (tieneHijos) {
+      const boton = document.createElement("button");
+      boton.type = "button"; boton.className = "indice-alternar";
+      const abierto = !ramasIndiceCerradas.has(elemento);
+      boton.textContent = abierto ? "▾" : "▸";
+      boton.setAttribute("aria-expanded", String(abierto));
+      boton.setAttribute("aria-label", `${abierto ? "Plegar" : "Desplegar"} subtítulos de ${texto}`);
+      boton.addEventListener("click", () => { if (abierto) ramasIndiceCerradas.add(elemento); else ramasIndiceCerradas.delete(elemento); UpdateTitulos(); indiceTitulos.querySelector(`.indice-fila[data-indice-posicion="${indice}"] .indice-alternar`)?.focus(); });
+      fila.appendChild(boton);
+    } else {
+      const hueco = document.createElement("span");
+      hueco.className = "indice-hueco";
+      hueco.setAttribute("aria-hidden", "true");
+      fila.appendChild(hueco);
+    }
+    fila.appendChild(enlace); fragmento.appendChild(fila);
+    antecesoresIndice.push({nivel, elemento});
   });
   indiceTitulos.replaceChildren(fragmento);
 }
 // Ejecuta UpdateTitulos() cuando el DOM haya sido completamente cargado
-document.addEventListener("DOMContentLoaded", UpdateTitulos);
+document.addEventListener("DOMContentLoaded", () => {
+  const control = document.getElementById("indice-numeracion");
+  const contenedor = document.getElementById("conten");
+  if (control && contenedor) {
+    control.checked = contenedor.hasAttribute("data-indice-numerado");
+    control.addEventListener("change", () => {
+      contenedor.toggleAttribute("data-indice-numerado", control.checked);
+      UpdateTitulos();
+    });
+  }
+  const controlDesplegable = document.getElementById("indice-desplegable");
+  if (controlDesplegable && contenedor) {
+    controlDesplegable.checked = contenedor.hasAttribute("data-indice-desplegable");
+    controlDesplegable.addEventListener("change", () => {
+      contenedor.toggleAttribute("data-indice-desplegable", controlDesplegable.checked);
+      UpdateTitulos();
+    });
+  }
+  const controlUnaLinea = document.getElementById("indice-una-linea");
+  if (controlUnaLinea && contenedor) {
+    controlUnaLinea.checked = contenedor.hasAttribute("data-indice-una-linea");
+    controlUnaLinea.addEventListener("change", () => {
+      contenedor.toggleAttribute("data-indice-una-linea", controlUnaLinea.checked);
+      UpdateTitulos();
+    });
+  }
+  UpdateTitulos();
+});
 document.querySelector("#conten").addEventListener("input", (event) => {
   if (event.target.closest?.(".content.titulo")) UpdateTitulos();
 });
@@ -11297,6 +13303,300 @@ function actualizarBotonesFormato() {
   // Resaltar texto
   menuEdicion.querySelector('#color-resaltar').style.background = document.queryCommandValue('backColor');
 }
+
+// El doble clic selecciona la palabra sin incluir el espacio posterior.
+document.getElementById("conten").addEventListener("dblclick", (event) => {
+  if (!document.body.classList.contains("Edit") || event.target.closest(".math, .neodoc-formula, pre, code")) return;
+  const editable = event.target.closest("[contenteditable='true']");
+  if (!editable || !editable.isContentEditable || !(editable.matches(".content.texto > .contenido") || editable.getAttribute("onmouseup") === "actualizarBotonesFormato()")) return;
+  const seleccion = window.getSelection();
+  if (!seleccion || !seleccion.rangeCount || seleccion.isCollapsed) return;
+  const rango = seleccion.getRangeAt(0);
+  if (!editable.contains(rango.startContainer) || !editable.contains(rango.endContainer)) return;
+  const texto = seleccion.toString();
+  const sobrante = texto.match(/[\t \u00a0]+$/u)?.[0].length || 0;
+  if (!sobrante || sobrante === texto.length) return;
+  const nodos = [];
+  const caminador = document.createTreeWalker(editable, NodeFilter.SHOW_TEXT);
+  while (caminador.nextNode()) if (rango.intersectsNode(caminador.currentNode)) nodos.push(caminador.currentNode);
+  let restante = sobrante;
+  for (let i = nodos.length - 1; i >= 0; i--) {
+    const nodo = nodos[i];
+    const final = nodo === rango.endContainer ? rango.endOffset : nodo.length;
+    const inicio = nodo === rango.startContainer ? rango.startOffset : 0;
+    const disponibles = final - inicio;
+    if (restante <= disponibles) {
+      const nuevo = rango.cloneRange(); nuevo.setEnd(nodo, final - restante);
+      seleccion.removeAllRanges(); seleccion.addRange(nuevo);
+      break;
+    }
+    restante -= disponibles;
+  }
+});
+
+// Ctrl + arrastre amplía la selección por palabras en los campos de formato.
+(() => {
+  const segmentador = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("es", { granularity: "word" }) : null;
+  let inicio = null, editableActivo = null, arrastrePendiente = null, anclaOriginal = null, arrastreCaracteres = null, coordenadas = null;
+  function palabraEn(x, y, editable) {
+    const punto = document.caretRangeFromPoint?.(x, y);
+    const nodo = punto?.startContainer;
+    if (!nodo || nodo.nodeType !== Node.TEXT_NODE || !editable.contains(nodo) || nodo.parentElement?.closest(".math, .neodoc-formula, pre, code")) return null;
+    const texto = nodo.data, pos = Math.min(punto.startOffset, Math.max(0, texto.length - 1));
+    let desde, hasta;
+    if (segmentador) {
+      const palabras = Array.from(segmentador.segment(texto)).filter(s => s.isWordLike);
+      const segmento = palabras.find(s => pos >= s.index && pos < s.index + s.segment.length) || palabras.reduce((mejor, s) => {
+        const distancia = Math.min(Math.abs(pos - s.index), Math.abs(pos - (s.index + s.segment.length)));
+        return !mejor || distancia < mejor.distancia ? { segmento: s, distancia } : mejor;
+      }, null)?.segmento;
+      if (!segmento) return null;
+      desde = segmento.index; hasta = desde + segmento.segment.length;
+    } else {
+      const patron = /[\p{L}\p{N}\p{M}_]+/gu;
+      for (const resultado of texto.matchAll(patron)) if (pos >= resultado.index && pos < resultado.index + resultado[0].length) { desde = resultado.index; hasta = desde + resultado[0].length; break; }
+      if (desde === undefined) return null;
+    }
+    const rango = document.createRange(); rango.setStart(nodo, desde); rango.setEnd(nodo, hasta); return rango;
+  }
+  document.getElementById("conten").addEventListener("mousedown", (event) => {
+    if (!document.body.classList.contains("Edit") || !event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || event.button !== 0 || event.detail !== 1) return;
+    if (event.target.closest(".math, .neodoc-formula, pre, code")) return;
+    const editable = event.target.closest("[contenteditable='true']");
+    if (!editable || !editable.isContentEditable || !(editable.matches(".content.texto > .contenido") || editable.getAttribute("onmouseup") === "actualizarBotonesFormato()")) return;
+    const palabra = palabraEn(event.clientX, event.clientY, editable); if (!palabra) return;
+    anclaOriginal = document.caretRangeFromPoint?.(event.clientX, event.clientY)?.cloneRange() || null;
+    coordenadas = { x: event.clientX, y: event.clientY, actualX: event.clientX, actualY: event.clientY };
+    inicio = palabra; editableActivo = editable; event.preventDefault(); event.stopPropagation();
+    const seleccion = window.getSelection(); seleccion.removeAllRanges(); seleccion.addRange(palabra);
+  }, true);
+  // También permite pulsar Ctrl después de comenzar un arrastre normal.
+  document.getElementById("conten").addEventListener("mousedown", (event) => {
+    arrastrePendiente = null;
+    if (!document.body.classList.contains("Edit") || event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || event.button !== 0 || event.detail !== 1 || event.target.closest(".math, .neodoc-formula, pre, code")) return;
+    const editable = event.target.closest("[contenteditable='true']");
+    if (!editable || !editable.isContentEditable || !(editable.matches(".content.texto > .contenido") || editable.getAttribute("onmouseup") === "actualizarBotonesFormato()")) return;
+    anclaOriginal = document.caretRangeFromPoint?.(event.clientX, event.clientY)?.cloneRange() || null;
+    coordenadas = { x: event.clientX, y: event.clientY, actualX: event.clientX, actualY: event.clientY };
+    arrastrePendiente = { editable, x: event.clientX, y: event.clientY, actualX: event.clientX, actualY: event.clientY, movido: false };
+  }, true);
+  document.addEventListener("mousemove", (event) => {
+    if (coordenadas && (event.buttons & 1)) { coordenadas.actualX = event.clientX; coordenadas.actualY = event.clientY; }
+    if (!arrastrePendiente) return;
+    if (!(event.buttons & 1)) { arrastrePendiente = null; return; }
+    arrastrePendiente.actualX = event.clientX; arrastrePendiente.actualY = event.clientY;
+    arrastrePendiente.movido ||= Math.abs(event.clientX - arrastrePendiente.x) + Math.abs(event.clientY - arrastrePendiente.y) > 3;
+  }, true);
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Control" || inicio) return;
+    const pendiente = arrastrePendiente?.movido ? arrastrePendiente :
+      arrastreCaracteres && coordenadas ? { ...coordenadas, editable: arrastreCaracteres.editable } : null;
+    if (!pendiente) return;
+    const primera = palabraEn(pendiente.x, pendiente.y, pendiente.editable);
+    const ultima = palabraEn(pendiente.actualX, pendiente.actualY, pendiente.editable);
+    if (!primera || !ultima) return;
+    inicio = primera; editableActivo = pendiente.editable; arrastrePendiente = null; arrastreCaracteres = null;
+    const rango = document.createRange();
+    if (primera.compareBoundaryPoints(Range.START_TO_START, ultima) <= 0) { rango.setStart(primera.startContainer, primera.startOffset); rango.setEnd(ultima.endContainer, ultima.endOffset); }
+    else { rango.setStart(ultima.startContainer, ultima.startOffset); rango.setEnd(primera.endContainer, primera.endOffset); }
+    const seleccion = window.getSelection(); seleccion.removeAllRanges(); seleccion.addRange(rango);
+  });
+  document.addEventListener("keyup", (event) => {
+    if (event.key !== "Control" || !inicio || !editableActivo || !anclaOriginal) return;
+    arrastreCaracteres = { editable: editableActivo, ancla: anclaOriginal.cloneRange() };
+    inicio = null; editableActivo = null;
+  });
+  document.addEventListener("mousemove", (event) => {
+    if (!arrastreCaracteres) return;
+    if (!(event.buttons & 1)) { arrastreCaracteres = null; return; }
+    const punto = document.caretRangeFromPoint?.(event.clientX, event.clientY);
+    const { editable, ancla } = arrastreCaracteres;
+    if (!punto || !editable.contains(punto.startContainer) || punto.startContainer.parentElement?.closest(".math, .neodoc-formula, pre, code")) return;
+    const rango = document.createRange();
+    if (ancla.compareBoundaryPoints(Range.START_TO_START, punto) <= 0) { rango.setStart(ancla.startContainer, ancla.startOffset); rango.setEnd(punto.startContainer, punto.startOffset); }
+    else { rango.setStart(punto.startContainer, punto.startOffset); rango.setEnd(ancla.startContainer, ancla.startOffset); }
+    event.preventDefault();
+    requestAnimationFrame(() => {
+      if (!editable.isConnected || !rango.startContainer.isConnected || !rango.endContainer.isConnected) return;
+      const seleccion = window.getSelection(); seleccion.removeAllRanges(); seleccion.addRange(rango);
+    });
+  });
+  document.addEventListener("mousemove", (event) => {
+    if (!inicio || !editableActivo) return;
+    if (!(event.buttons & 1)) { inicio = null; editableActivo = null; return; }
+    const actual = palabraEn(event.clientX, event.clientY, editableActivo); if (!actual) return;
+    const rango = document.createRange();
+    if (inicio.compareBoundaryPoints(Range.START_TO_START, actual) <= 0) { rango.setStart(inicio.startContainer, inicio.startOffset); rango.setEnd(actual.endContainer, actual.endOffset); }
+    else { rango.setStart(actual.startContainer, actual.startOffset); rango.setEnd(inicio.endContainer, inicio.endOffset); }
+    event.preventDefault();
+    // La selección nativa puede actualizarse después de mousemove cuando el
+    // arrastre empezó sin Ctrl. Aplicamos el rango al terminar ese evento.
+    const area = editableActivo;
+    requestAnimationFrame(() => {
+      if (!area.isConnected || !rango.startContainer.isConnected || !rango.endContainer.isConnected) return;
+      const seleccion = window.getSelection(); seleccion.removeAllRanges(); seleccion.addRange(rango);
+    });
+  });
+  document.addEventListener("mouseup", () => { inicio = null; editableActivo = null; arrastrePendiente = null; anclaOriginal = null; arrastreCaracteres = null; coordenadas = null; });
+})();
+
+// Ajusta límites por elemento a los nodos de texto realmente seleccionados.
+function normalizarRangoAtajo(rango, editable) {
+  const comun = rango.commonAncestorContainer;
+  const raiz = comun.nodeType === Node.ELEMENT_NODE ? comun : comun.parentElement;
+  const caminante = document.createTreeWalker(raiz || editable, NodeFilter.SHOW_TEXT);
+  let nodo, primero = null, ultimo = null;
+  while ((nodo = caminante.nextNode())) {
+    if (!nodo.data.length || !rango.intersectsNode(nodo)) continue;
+    if (nodo.parentElement?.closest(".math, .neodoc-formula, pre, code")) return null;
+    const inicio = nodo === rango.startContainer ? rango.startOffset : 0;
+    const fin = nodo === rango.endContainer ? rango.endOffset : nodo.length;
+    if (inicio >= fin) continue;
+    if (!primero) primero = [nodo, inicio];
+    ultimo = [nodo, fin];
+  }
+  if (!primero || !ultimo) return null;
+  const resultado = document.createRange();
+  resultado.setStart(primero[0], primero[1]); resultado.setEnd(ultimo[0], ultimo[1]);
+  return resultado;
+}
+// Retira únicamente el color y el fondo del atajo; conserva otros atributos.
+function limpiarMarcaAtajo(marca, estilo) {
+  marca.removeAttribute("data-neodoc-atajo"); marca.removeAttribute("data-neodoc-solo-color");
+  marca.style.removeProperty("color");
+  if (estilo === "rojo") marca.style.removeProperty("background-color");
+  if (!marca.style.length) marca.removeAttribute("style");
+}
+function quitarMarcasAtajo(fragmento, estilo) {
+  Array.from(fragmento.querySelectorAll(`span[data-neodoc-atajo="${estilo}"]`)).reverse().forEach(marca => {
+    limpiarMarcaAtajo(marca, estilo);
+    if (!marca.attributes.length) marca.replaceWith(...Array.from(marca.childNodes));
+  });
+}
+// Hace que el último color aplicado también alcance los fragmentos de otro color.
+function reforzarColorAtajo(marca, estilo) {
+  const contrario = estilo === "rojo" ? "azul" : "rojo";
+  marca.querySelectorAll(`span[data-neodoc-atajo="${contrario}"]`).forEach(contraria => {
+    const interior = document.createElement("span"); interior.dataset.neodocAtajo = estilo;
+    interior.style.color = estilo === "rojo" ? "#ff7777" : "#4da6ff";
+    if (estilo === "rojo") interior.setAttribute("data-neodoc-solo-color", "");
+    while (contraria.firstChild) interior.appendChild(contraria.firstChild);
+    contraria.appendChild(interior);
+  });
+}
+// Al quitar una marca exterior conserva los formatos contenidos en ella.
+function clonarSeleccionAtajo(rango, marca) {
+  let fragmento = rango.cloneContents();
+  let padre = rango.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+    ? rango.commonAncestorContainer : rango.commonAncestorContainer.parentElement;
+  while (padre && padre !== marca) {
+    const copia = padre.cloneNode(false); copia.appendChild(fragmento);
+    fragmento = document.createDocumentFragment(); fragmento.appendChild(copia);
+    padre = padre.parentElement;
+  }
+  return fragmento;
+}
+
+// Mantiene el formato exterior cuando el navegador elimina un contenedor vacío.
+function conservarMarcaExteriorAtajo(marca, contenedor, editable) {
+  const envolturas = [];
+  let actual = marca;
+  while (actual.parentElement && actual.parentElement !== editable) {
+    const padre = actual.parentElement;
+    if (padre.childNodes.length !== 1 || padre.firstChild !== actual) break;
+    envolturas.push(padre);
+    if (padre.hasAttribute("data-neodoc-atajo")) {
+      let contenido = document.createDocumentFragment();
+      while (contenedor.firstChild) contenido.appendChild(contenedor.firstChild);
+      envolturas.forEach(original => {
+        const copia = original.cloneNode(false); copia.appendChild(contenido);
+        contenido = document.createDocumentFragment(); contenido.appendChild(copia);
+      });
+      contenedor.appendChild(contenido);
+      return padre;
+    }
+    actual = padre;
+  }
+  return marca;
+}
+
+// Los atajos solo se aplican a los campos que usan la barra de formato.
+document.addEventListener("keydown", (event) => {
+  if (!document.body.classList.contains("Edit") || !event.ctrlKey || event.altKey || event.metaKey || event.repeat) return;
+  const estilo = event.code === "KeyE" && !event.shiftKey ? "rojo" : event.code === "KeyH" && event.shiftKey ? "azul" : null;
+  if (!estilo) return;
+  const seleccion = window.getSelection();
+  if (!seleccion || !seleccion.rangeCount || seleccion.isCollapsed) return;
+  let rango = seleccion.getRangeAt(0);
+  let elemento = rango.startContainer.nodeType === Node.ELEMENT_NODE ? rango.startContainer : rango.startContainer.parentElement;
+  const editable = elemento?.closest("[contenteditable='true']");
+  if (!editable || !editable.isContentEditable || !editable.closest("#conten") ||
+      !editable.contains(rango.endContainer) || elemento.closest(".math, .neodoc-formula, pre, code") ||
+      !(editable.matches(".content.texto > .contenido") || editable.getAttribute("onmouseup") === "actualizarBotonesFormato()")) return;
+  rango = normalizarRangoAtajo(rango, editable);
+  if (!rango) return;
+  seleccion.removeAllRanges(); seleccion.addRange(rango);
+  elemento = rango.startContainer.parentElement;
+  let marcaDelEstilo = null;
+  for (let padre = elemento; padre && padre !== editable; padre = padre.parentElement) {
+    if (padre.dataset?.neodocAtajo === estilo && padre.contains(rango.endContainer)) marcaDelEstilo = padre;
+  }
+  const marca = marcaDelEstilo || elemento.closest("[data-neodoc-atajo]");
+  const enMarca = marca && editable.contains(marca) && marca.contains(rango.endContainer);
+  event.preventDefault();
+  const contenedor = document.createElement("div");
+  if (enMarca && marca.dataset.neodocAtajo === estilo) {
+    // Divide la marca para devolver solamente la selección al formato anterior.
+    const antes = document.createRange(); antes.selectNodeContents(marca); antes.setEnd(rango.startContainer, rango.startOffset);
+    const despues = document.createRange(); despues.selectNodeContents(marca); despues.setStart(rango.endContainer, rango.endOffset);
+    const agregarParte = (contenido, tipo) => {
+      if (!contenido.hasChildNodes()) return;
+      if (!tipo) {
+        const copia = marca.cloneNode(false); limpiarMarcaAtajo(copia, estilo);
+        if (copia.attributes.length) { copia.appendChild(contenido); contenedor.appendChild(copia); }
+        else contenedor.appendChild(contenido);
+        return;
+      }
+      const span = marca.cloneNode(false); span.appendChild(contenido); contenedor.appendChild(span);
+    };
+    agregarParte(antes.cloneContents(), true);
+    const seleccionado = clonarSeleccionAtajo(rango, marca);
+    quitarMarcasAtajo(seleccionado, estilo);
+    agregarParte(seleccionado, false);
+    agregarParte(despues.cloneContents(), true);
+    const exterior = conservarMarcaExteriorAtajo(marca, contenedor, editable);
+    const total = document.createRange(); total.selectNode(exterior); seleccion.removeAllRanges(); seleccion.addRange(total);
+  } else {
+    const span = document.createElement("span"); span.dataset.neodocAtajo = estilo;
+    span.style.color = estilo === "rojo" ? "#ff7777" : "#4da6ff";
+    if (estilo === "rojo") span.style.backgroundColor = "rgba(128, 128, 128, 0.1)";
+    const seleccionado = enMarca ? clonarSeleccionAtajo(rango, marca) : rango.cloneContents();
+    quitarMarcasAtajo(seleccionado, estilo);
+    span.appendChild(seleccionado);
+    reforzarColorAtajo(span, estilo);
+    // Al sustituir una selección completa, el navegador puede eliminar el
+    // elemento exterior vacío. Conservamos su fondo al aplicar el azul.
+    let cubreMarca = false;
+    if (enMarca) {
+      const antes = document.createRange(); antes.selectNodeContents(marca); antes.setEnd(rango.startContainer, rango.startOffset);
+      const despues = document.createRange(); despues.selectNodeContents(marca); despues.setStart(rango.endContainer, rango.endOffset);
+      cubreMarca = !antes.toString() && !despues.toString();
+    }
+    if (enMarca && cubreMarca && marca.dataset.neodocAtajo !== estilo) {
+      const fondo = marca.cloneNode(false);
+      fondo.appendChild(span); contenedor.appendChild(fondo);
+      const total = document.createRange(); total.selectNode(marca);
+      seleccion.removeAllRanges(); seleccion.addRange(total);
+    } else contenedor.appendChild(span);
+  }
+  document.execCommand("insertHTML", false, contenedor.innerHTML);
+  // El navegador puede dejar marcas vacías al separar una selección.
+  // Solo se retiran nodos sin hijos: los espacios y elementos se conservan.
+  editable.querySelectorAll("span[data-neodoc-atajo]").forEach((marca) => {
+    if (!marca.hasChildNodes()) marca.remove();
+  });
+  actualizarBotonesFormato();
+});
 
 // Detectar posición selección en content
 // Finalidad: Aplica formato.
@@ -11468,6 +13768,12 @@ function actualizarEcuacion(element) {
   });
 
   math.querySelectorAll('.dist').forEach((estructura) => {
+    if (estructura.classList.contains('dist-simbolo')) {
+      const valor = estructura.textContent;
+      if (estructura.childElementCount) estructura.textContent = valor;
+      estructura.setAttribute('contenteditable', 'false');
+      return;
+    }
     Array.from(estructura.children).forEach((hijo) => {
       if (hijo.matches('.indices, .dist-field')) return;
       const campo = crearCampoEstructura();
@@ -11745,6 +14051,15 @@ function rehacerEcuacion(math) {
 }
 
 document.addEventListener('beforeinput', (event) => {
+  const seleccion = window.getSelection();
+  const origen = seleccion?.anchorNode;
+  const elemento = origen?.nodeType === Node.ELEMENT_NODE ? origen : origen?.parentElement;
+  const mathActivo = elemento?.closest?.('#conten .content.ecuacion.formula-activa .math, #conten .neodoc-formula.formula-activa .math');
+  if (mathActivo && event.inputType === 'insertText' && !event.isComposing && event.data && '=<>≤≥≠≈+−-×÷±∓*/'.includes(event.data) && event.data.length === 1) {
+    const activo = obtenerCasillaActiva(mathActivo);
+    if (activo) { event.preventDefault(); insertarNodoEstructura('simbolo:' + event.data, mathActivo, activo.rango); }
+    return;
+  }
   const math = event.target.closest?.('.content.ecuacion .math');
   if (math) inicializarHistorialEcuacion(math);
 });
@@ -11783,7 +14098,7 @@ function insertarNodoEstructura(tipo, math, rango) {
   const campos = nodo.querySelectorAll(':scope > .dist-field, :scope > .indices > .dist-field');
   const indiceCampoSeleccion = tipo === 'radical' ? 1 : 0;
   const campoSeleccion = campos[indiceCampoSeleccion];
-  if (contenidoSeleccionado && campoSeleccion) {
+  if (contenidoSeleccionado && campoSeleccion && !tipo.startsWith("simbolo:")) {
     campoSeleccion.querySelector('.math-text').textContent = contenidoSeleccionado;
   }
 
@@ -11815,12 +14130,20 @@ function insertarNodoEstructura(tipo, math, rango) {
   }
 
   actualizarEcuacion(math);
-  ponerCursorEnCasilla(campoSeleccion?.querySelector('.math-text') || nodo.querySelector('.math-text'), true);
+  const destino = tipo.startsWith('simbolo:') ? nodo.nextElementSibling : (campoSeleccion?.querySelector('.math-text') || nodo.querySelector('.math-text'));
+  ponerCursorEnCasilla(destino, !tipo.startsWith('simbolo:'));
   guardarEstadoEcuacion(math);
 }
 
 // Finalidad: Crea nodo estructura.
 function crearNodoEstructura(tipo) {
+  if (tipo.startsWith("simbolo:")) {
+    const estructura = document.createElement("span");
+    estructura.className = "dist dist-simbolo";
+    estructura.setAttribute("contenteditable", "false");
+    estructura.textContent = tipo.slice("simbolo:".length);
+    return estructura;
+  }
   // Finalidad: Genera una casilla editable vacía para una estructura matemática.
   const campo = () => '<span class="dist-field" contenteditable="true"><span class="math-text" contenteditable="true"></span></span>';
   const plantillas = {
@@ -12009,19 +14332,11 @@ function eliminarEstructuraEcuacion(estructura, math) {
 
 // Finalidad: Inicializa ecuaciones.
 function inicializarEcuaciones() {
-  const panelInicial = document.querySelector('#conten .content.ecuacion .panel-elementos');
-  if (panelInicial) plantillaPanelEcuaciones = panelInicial.cloneNode(true);
   document.querySelectorAll('#conten .content.ecuacion .math').forEach((math) => {
     actualizarEcuacion(math);
     inicializarHistorialEcuacion(math);
   });
 }
-
-document.addEventListener('mousedown', (event) => {
-  if (event.target.closest?.('.content.ecuacion .panel-elementos button')) {
-    event.preventDefault();
-  }
-});
 
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', () => {
@@ -12139,6 +14454,14 @@ function liberarRecursosContenidos(elemento) {
 // Tipos de elementos que se optimizan
 const optimizableTypes = ['video', 'iframe', 'audio', 'imagen', 'multimedia'];
 
+// Los bloques personalizados solo se descargan si contienen imágenes.
+function esContenidoOptimizable(element) {
+  let tipo;
+  try { tipo = JSON.parse(element.dataset.info || "{}").tipo; } catch { return false; }
+  return optimizableTypes.includes(tipo) || (tipo === "custom" &&
+    (element.classList.contains("unloaded") || !!element.querySelector(":scope > .contenido img")));
+}
+
 // Crear Intersection Observer para monitorear visibilidad
 const observerOptions = {
   root: null,
@@ -12146,16 +14469,14 @@ const observerOptions = {
   threshold: [0, 0.1]
 };
 
-const elementObserver = new IntersectionObserver((entries) => {
+const elementObserver = typeof IntersectionObserver === "function" ? new IntersectionObserver((entries) => {
   entries.forEach(entry => {
     const content = entry.target;
     if (!content.isConnected) {
       elementObserver.unobserve(content);
       return;
     }
-    const contentType = content.dataset.info ? JSON.parse(content.dataset.info).tipo : null;
-
-    if (!optimizableTypes.includes(contentType)) return;
+    if (!esContenidoOptimizable(content)) return;
 
     if (entry.isIntersecting) {
       // Elemento entra al viewport - restaurar contenido
@@ -12165,7 +14486,7 @@ const elementObserver = new IntersectionObserver((entries) => {
       unloadContent(content);
     }
   });
-}, observerOptions);
+}, observerOptions) : { observe() {}, unobserve() {}, disconnect() {} };
 
 // Mide el espacio real del contenido ya cargado. La medida se conserva en
 // caché para reservar exactamente ese espacio mientras se descargan medios.
@@ -12245,8 +14566,8 @@ let temporizadorAjusteMedios;
 window.addEventListener("resize", () => {
   clearTimeout(temporizadorAjusteMedios);
   temporizadorAjusteMedios = setTimeout(() => {
-    document.querySelectorAll(".content.iframe:not(.unloaded), .content.imagen:not(.unloaded), .content.multimedia:not(.unloaded), .content.audio:not(.unloaded), .content.video:not(.unloaded)")
-      .forEach(actualizarAlturaReservadaMedio);
+    document.querySelectorAll(".content.iframe:not(.unloaded), .content.imagen:not(.unloaded), .content.multimedia:not(.unloaded), .content.audio:not(.unloaded), .content.video:not(.unloaded), .content.custom:not(.unloaded)")
+      .forEach(elemento => { if (!elemento.classList.contains("custom") || elemento.querySelector(":scope > .contenido img")) actualizarAlturaReservadaMedio(elemento); });
   }, 120);
 });
 
@@ -12279,7 +14600,25 @@ function unloadContent(element) {
 
   saveContentCache(element, true);
   liberarMediosEn(element);
-  element.querySelectorAll("img, video, audio, iframe").forEach((medio) => medio.remove());
+  if (element.matches(".custom")) {
+    const cached = elementCache.get(element.id);
+    // Conserva los nodos y sus eventos; solo se retiran los recursos de imagen.
+    cached.desplazamientos = Array.from(element.querySelectorAll(":scope > .contenido *"))
+      .filter((nodo) => nodo.scrollTop || nodo.scrollLeft)
+      .map((nodo) => ({ nodo, top: nodo.scrollTop, left: nodo.scrollLeft }));
+    cached.imagenesPersonalizadas = Array.from(element.querySelectorAll(":scope > .contenido img")).map((imagen) => {
+      const marcador = document.createComment("imagen descargada");
+      const fuentes = [imagen, ...Array.from(imagen.parentElement?.matches("picture")
+        ? imagen.parentElement.querySelectorAll("source") : [])].map((nodo) => ({
+          nodo, src: nodo.getAttribute("src"), srcset: nodo.getAttribute("srcset")
+        }));
+      imagen.replaceWith(marcador);
+      fuentes.forEach(({ nodo }) => { nodo.removeAttribute("src"); nodo.removeAttribute("srcset"); });
+      return { imagen, marcador, fuentes };
+    });
+  } else {
+    element.querySelectorAll("img, video, audio, iframe").forEach((medio) => medio.remove());
+  }
 
   element.classList.add('unloaded');
   const areaContenido = element.querySelector(".contenido");
@@ -12303,6 +14642,34 @@ function restoreContent(element) {
   const cached = elementCache.get(elementId);
 
   if (typeof cached?.html === "string") {
+    if (cached.imagenesPersonalizadas) {
+      cached.imagenesPersonalizadas.forEach(({ imagen, marcador, fuentes }) => {
+        if (!marcador.parentNode) return;
+        marcador.replaceWith(imagen);
+        fuentes.forEach(({ nodo, src, srcset }) => {
+          if (src !== null) nodo.setAttribute("src", src);
+          if (srcset !== null) nodo.setAttribute("srcset", srcset);
+        });
+      });
+      const desplazamientos = cached.desplazamientos || [];
+      const restaurarDesplazamientos = () => desplazamientos.forEach(({ nodo, top, left }) => {
+        if (nodo.isConnected) { nodo.scrollTop = top; nodo.scrollLeft = left; }
+      });
+      cached.imagenesPersonalizadas = null;
+      cached.desplazamientos = null;
+      cached.html = null;
+      element.classList.remove("unloaded");
+      const area = element.querySelector(":scope > .contenido");
+      if (area) {
+        area.style.minHeight = cached.originalContentMinHeight;
+        area.style.transition = cached.originalContentTransition;
+        if (!area.style.length) area.removeAttribute("style");
+      }
+      restaurarDesplazamientos();
+      observarDimensionesMedios(element);
+      requestAnimationFrame(() => { if (element.isConnected) restaurarDesplazamientos(); });
+      return;
+    }
     const areaAnterior = element.querySelector(".contenido");
     if (areaAnterior) resizeObserverMedios?.unobserve(areaAnterior);
     element.innerHTML = cached.html;
@@ -12339,15 +14706,46 @@ function restoreContent(element) {
   }
 }
 
+// Los metadatos de los reproductores diferidos se solicitan al acercarse a la vista.
+// Cada reproductor se observa una sola vez; una reproducción manual sigue siendo inmediata.
+const observadorPrecargaMedios = typeof IntersectionObserver === "function" ? new IntersectionObserver((entradas, observador) => {
+  entradas.forEach(({ target, isIntersecting }) => {
+    if (!target.isConnected) { observador.unobserve(target); return; }
+    if (!isIntersecting) return;
+    observador.unobserve(target);
+    if (target.preload === "none") {
+      target.setAttribute("data-neodoc-precarga-temporal", "");
+      target.preload = "metadata";
+    }
+  });
+}, { rootMargin: "100px" }) : null;
+// La precarga es solo un estado visual temporal, no un cambio del documento.
+function normalizarPrecargaTemporal(raiz) {
+  raiz.querySelectorAll("audio[data-neodoc-precarga-temporal], video[data-neodoc-precarga-temporal]").forEach(medio => {
+    medio.setAttribute("preload", "none");
+    medio.removeAttribute("data-neodoc-precarga-temporal");
+  });
+}
+function observarPrecargaMedios(raiz) {
+  if (!observadorPrecargaMedios || !(raiz instanceof Element)) return;
+  const medios = [...(raiz.matches("audio, video") ? [raiz] : []), ...raiz.querySelectorAll("audio, video")];
+  medios.forEach(medio => { if (medio.preload === "none") observadorPrecargaMedios.observe(medio); });
+}
+
 // Inicializar observador cuando el DOM esté listo
 // Finalidad: Inicializa la observación y caché de los contenidos pesados.
 function initMemoryOptimization() {
+  const raiz = document.getElementById("conten");
+  if (raiz && observadorPrecargaMedios) {
+    observarPrecargaMedios(raiz);
+    new MutationObserver(registros => registros.forEach(registro => registro.addedNodes.forEach(observarPrecargaMedios)))
+      .observe(raiz, { childList: true, subtree: true });
+  }
   normalizarBloquesMultimedia();
   document.querySelectorAll(".content.imagen").forEach(aplicarAccionImagenContenido);
   const contentElements = document.querySelectorAll('.content');
   contentElements.forEach(element => {
-    const contentType = element.dataset.info ? JSON.parse(element.dataset.info).tipo : null;
-    if (optimizableTypes.includes(contentType)) {
+    if (esContenidoOptimizable(element)) {
       elementObserver.observe(element);
       saveContentCache(element);
       observarVideosDelContenido(element);
@@ -12359,12 +14757,21 @@ function initMemoryOptimization() {
 // Agregar observador a nuevos elementos dinámicos
 // Finalidad: Registra un contenido nuevo en el sistema de optimización de memoria.
 function observeNewContent(element) {
-  const contentType = element.dataset.info ? JSON.parse(element.dataset.info).tipo : null;
-  if (optimizableTypes.includes(contentType)) {
+  if (element.classList.contains("unloaded")) {
+    elementObserver.observe(element);
+    return;
+  }
+  if (esContenidoOptimizable(element)) {
     elementObserver.observe(element);
     saveContentCache(element);
     observarVideosDelContenido(element);
     observarDimensionesMedios(element);
+  } else if (element.matches(".custom")) {
+    elementObserver.unobserve(element);
+    const area = element.querySelector(":scope > .contenido");
+    if (area) resizeObserverMedios?.unobserve(area);
+    liberarMediosEn(element);
+    if (element.id && elementCache.get(element.id)?.elemento === element) elementCache.delete(element.id);
   }
 }
 
@@ -12546,6 +14953,30 @@ const NIVELES_RETENCION_HISTORIAL = [
 ];
 
 // Finalidad: Actualiza índices versiones historial.
+// Los identificadores internos permiten distinguir secciones anidadas idénticas.
+const idsSeccionesHistorial = new WeakMap();
+const prefijoSeccionHistorial = `seccion-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-`;
+let secuenciaSeccionHistorial = 0;
+function seccionesDelHistorial(contenido) {
+  return Array.from(contenido.querySelectorAll(".seccion"))
+    .filter(seccion => !seccion.closest(".content.custom"));
+}
+function idSeccionHistorial(seccion) {
+  let id = idsSeccionesHistorial.get(seccion);
+  if (!id) { id = prefijoSeccionHistorial + (++secuenciaSeccionHistorial); idsSeccionesHistorial.set(seccion, id); }
+  return id;
+}
+function claveVersionContenidoHistorial(secciones) {
+  return Array.isArray(secciones) ? JSON.stringify(secciones) : "sin-identificadores";
+}
+function asignarIdsSeccionesHistorial(contenido, version) {
+  if (!Array.isArray(version?.seccionesAnidadas)) return;
+  const secciones = seccionesDelHistorial(contenido);
+  const ids = version.seccionesAnidadas;
+  if (secciones.length !== ids.length || ids.some(id => typeof id !== "string") || new Set(ids).size !== ids.length) return;
+  secciones.forEach((seccion, indice) => idsSeccionesHistorial.set(seccion, ids[indice]));
+}
+
 function actualizarIndicesVersionesHistorial() {
   historialDocumento.indiceVersionesContenido.clear();
   historialDocumento.versionesPorId.clear();
@@ -12555,7 +14986,9 @@ function actualizarIndicesVersionesHistorial() {
       versiones = new Map();
       historialDocumento.indiceVersionesContenido.set(version.contenidoId, versiones);
     }
-    versiones.set(version.html, version);
+    let versionesHTML = versiones.get(version.html);
+    if (!versionesHTML) { versionesHTML = new Map(); versiones.set(version.html, versionesHTML); }
+    versionesHTML.set(claveVersionContenidoHistorial(version.seccionesAnidadas), version);
     historialDocumento.versionesPorId.set(version.id, version);
   });
 }
@@ -12611,11 +15044,7 @@ function recortarHistorialPersistido() {
     const indicesRevisiones = indicesConservados(
       estructuraOriginal, (revision) => revision.fecha, nivel, historialDocumento.revisionActual
     );
-    const indicesAcciones = indicesConservados(
-      accionesOriginales,
-      (accion) => accion.fecha || accion.despues?.fecha || 0,
-      nivel
-    );
+
     historialDocumento.estructura = indicesRevisiones.map((indice) => {
       const revision = estructuraOriginal[indice];
       const esPuntoAntiguo = revision.tipo !== "Estado inicial"
@@ -12626,8 +15055,12 @@ function recortarHistorialPersistido() {
         ? revision
         : { ...revision, puntoGuardado: esPuntoAntiguo };
     });
-    historialDocumento.acciones = indicesAcciones.map((indice) => accionesOriginales[indice]);
-    historialDocumento.posicionAcciones = indicesAcciones.filter((indice) => indice < posicionOriginal).length;
+    // Las acciones deben ser consecutivas: deshacer y rehacer dependen de su orden.
+    const inicioDeseado = Math.max(0, posicionOriginal - Math.ceil(LIMITE_REVISIONES_HISTORIAL / 2));
+    const fin = Math.min(accionesOriginales.length, inicioDeseado + LIMITE_REVISIONES_HISTORIAL);
+    const inicio = Math.max(0, fin - LIMITE_REVISIONES_HISTORIAL);
+    historialDocumento.acciones = accionesOriginales.slice(inicio, fin);
+    historialDocumento.posicionAcciones = Math.max(0, posicionOriginal - inicio);
     podarVersionesSinReferencias(versionesOriginales);
     nivelAplicado = nivel;
     if (historialDocumento.estructura.length <= LIMITE_REVISIONES_HISTORIAL
@@ -12644,13 +15077,18 @@ function recortarHistorialPersistido() {
     historialDocumento.estructura = [...indices].sort((a, b) => a - b)
       .map((indice) => historialDocumento.estructura[indice]);
   }
-  if (historialDocumento.acciones.length > LIMITE_REVISIONES_HISTORIAL) {
-    const paso = (historialDocumento.acciones.length - 1) / (LIMITE_REVISIONES_HISTORIAL - 1);
-    const indices = new Set(Array.from({ length: LIMITE_REVISIONES_HISTORIAL }, (_, indice) => Math.round(indice * paso)));
-    const indicesOrdenados = [...indices].sort((a, b) => a - b);
-    historialDocumento.acciones = indicesOrdenados.map((indice) => historialDocumento.acciones[indice]);
-    historialDocumento.posicionAcciones = indicesOrdenados
-      .filter((indice) => indice < historialDocumento.posicionAcciones).length;
+  // Si el historial aún supera el límite, retira primero el extremo más alejado
+  // del punto actual sin dejar saltos entre las acciones conservadas.
+  while (historialDocumento.acciones.length && contarCaracteres() > LIMITE_CARACTERES_HISTORIAL) {
+    const antes = historialDocumento.posicionAcciones;
+    const despues = historialDocumento.acciones.length - antes;
+    if (antes >= despues && antes > 0) {
+      historialDocumento.acciones.shift();
+      historialDocumento.posicionAcciones--;
+    } else {
+      historialDocumento.acciones.pop();
+    }
+    podarVersionesSinReferencias(versionesOriginales);
   }
 
   podarVersionesSinReferencias(historialDocumento.contenidos);
@@ -12673,8 +15111,8 @@ async function escribirHistorialArchivo(alSalir = false) {
   escrituraHistorialArchivo = true;
   const aviso = document.getElementById("historial-conflicto");
   try {
-    recortarHistorialPersistido();
     if (!estadoNeoDoc.autorizado || !estadoNeoDoc.historialCargado) return;
+    recortarHistorialPersistido();
     const historial = datosHistorialActuales();
     if (!historialPersistidoValido(historial)) return;
     const datos = JSON.stringify(historial);
@@ -12809,6 +15247,7 @@ function contenidoHTMLExportable() {
   const raiz = document.querySelector("#conten");
   if (!raiz) throw new Error("No se encontró el contenido del documento.");
   const copia = raiz.cloneNode(true);
+  normalizarPrecargaTemporal(copia);
   copia.querySelectorAll(".content[id], .content.unloaded").forEach((elemento) => {
     const cache = elementCache.get(elemento.id);
     if (!elemento.classList.contains("unloaded")) {
@@ -12820,6 +15259,7 @@ function contenidoHTMLExportable() {
     elemento.classList.remove("unloaded");
     normalizarReservaEnCopia(elemento, cache, true);
   });
+  normalizarPrecargaTemporal(copia);
   copia.querySelectorAll(".section-drag, .neodoc-marquee").forEach((elemento) => elemento.remove());
   copia.querySelectorAll(".neodoc-selected, .openConfig, .section-drag-hover, .moveUP, .moveDOWN").forEach((elemento) => {
     elemento.classList.remove("neodoc-selected", "openConfig", "section-drag-hover", "moveUP", "moveDOWN");
@@ -12827,28 +15267,107 @@ function contenidoHTMLExportable() {
   return copia.innerHTML;
 }
 
+// Mantiene el indicador de la pestaña sincronizado con el punto de guardar.
+function tituloSinIndicadorNeoDoc(titulo = document.title) {
+  return titulo.replace(/^(?:●|🔵) /u, "");
+}
+let revisionIndicadorIconoNeoDoc = 0;
+let iconoPendienteNeoDoc = null;
+function actualizarTituloPendienteNeoDoc() {
+  const titulo = tituloSinIndicadorNeoDoc();
+  if (document.title !== titulo) document.title = titulo;
+  const revision = ++revisionIndicadorIconoNeoDoc;
+  if (!document.body.classList.contains("documento-pendiente") || !enlaceIconoNeoDoc) {
+    iconoPendienteNeoDoc?.remove();
+    iconoPendienteNeoDoc = null;
+    if (enlaceIconoNeoDoc?.hasAttribute("data-neodoc-icono-oculto")) {
+      enlaceIconoNeoDoc.rel = "icon";
+      enlaceIconoNeoDoc.removeAttribute("data-neodoc-icono-oculto");
+    }
+    return;
+  }
+  const fuente = enlaceIconoNeoDoc.getAttribute("href") || iconoOriginalNeoDoc;
+  const imagen = new Image();
+  imagen.onload = () => {
+    if (revision !== revisionIndicadorIconoNeoDoc || !document.body.classList.contains("documento-pendiente")) return;
+    const canvas = document.createElement("canvas"); canvas.width = canvas.height = 64;
+    const ctx = canvas.getContext("2d"); if (!ctx) return;
+    const escala = Math.min(64 / imagen.naturalWidth, 64 / imagen.naturalHeight);
+    const ancho = imagen.naturalWidth * escala, alto = imagen.naturalHeight * escala;
+    ctx.drawImage(imagen, (64 - ancho) / 2, (64 - alto) / 2, ancho, alto);
+    ctx.beginPath(); ctx.arc(53, 11, 10, 0, Math.PI * 2); ctx.fillStyle = "#258cff"; ctx.fill();
+    const nuevoIcono = document.createElement("link");
+    nuevoIcono.rel = "icon"; nuevoIcono.type = "image/png";
+    nuevoIcono.dataset.neodocTemporal = "";
+    nuevoIcono.href = canvas.toDataURL("image/png");
+    enlaceIconoNeoDoc.dataset.neodocIconoOculto = "";
+    enlaceIconoNeoDoc.rel = "alternate";
+    iconoPendienteNeoDoc?.remove();
+    iconoPendienteNeoDoc = nuevoIcono;
+    document.head.append(nuevoIcono);
+  };
+  imagen.src = fuente;
+}
+const observadorTituloPendienteNeoDoc = new MutationObserver(actualizarTituloPendienteNeoDoc);
+observadorTituloPendienteNeoDoc.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+observadorTituloPendienteNeoDoc.observe(document.querySelector("title"), { childList: true, characterData: true, subtree: true });
+if (enlaceIconoNeoDoc) observadorTituloPendienteNeoDoc.observe(enlaceIconoNeoDoc, { attributes: true, attributeFilter: ["href", "type"] });
+actualizarTituloPendienteNeoDoc();
+
+let estadoGuardadoNeoDoc = null;
+
 // Finalidad: Actualiza punto segun historial.
 function actualizarPuntoSegunHistorial() {
-  const ultimaRevision = historialDocumento.estructura.at(-1);
-  const descripcion = ultimaRevision?.descripcion?.trim() || "";
-  const equivaleEstadoInicial = ultimaRevision?.tipo === "Estado inicial"
-    || /^Restaurado al estado inicial\.?$/i.test(descripcion);
-  document.body.classList.toggle("documento-pendiente", Boolean(ultimaRevision && !equivaleEstadoInicial));
+  if (!historialDocumento.estadoActual || !estadoGuardadoNeoDoc) return;
+  document.body.classList.toggle("documento-pendiente", !sonEstadosIguales(historialDocumento.estadoActual, estadoGuardadoNeoDoc));
 }
 
 // Finalidad: Exporta el título, contenido y plantillas del documento en formato JSON.
+// Los datos personalizados pertenecen al documento; el motor de NeoDoc pertenece al archivo de destino.
+function configuracionExportableNeoDoc() {
+  return {
+    apariencia: document.getElementById("CustomStyle").textContent,
+    css: obtenerEstiloManualCustom()?.textContent || "",
+    javascript: leerCodigoPersonalizadoNeoDoc()
+  };
+}
+function validarConfiguracionImportadaNeoDoc(config) {
+  if (config === undefined) return null; // Exportaciones anteriores a esta opción.
+  if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error("La configuración del documento no es válida.");
+  for (const campo of ["apariencia", "css", "javascript"]) {
+    if (typeof config[campo] !== "string" || new TextEncoder().encode(config[campo]).length > 1024 * 1024)
+      throw new Error("La configuración del documento no es válida o supera 1 MiB por campo.");
+  }
+  return config;
+}
+function aplicarConfiguracionImportadaNeoDoc(config) {
+  document.getElementById("CustomStyle").textContent = config.apariencia;
+  obtenerEstiloManualCustom().textContent = config.css;
+  const bytes = new TextEncoder().encode(config.javascript);
+  let binario = "";
+  for (let i = 0; i < bytes.length; i += 32768) binario += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  document.getElementById("NeoDocCustomScript").textContent = btoa(binario);
+  customStyleConfig = parseCustomStyleConfig(config.apariencia);
+  const css = document.getElementById("CustomStyleEdit");
+  const js = document.getElementById("CustomScriptEdit");
+  if (css) css.value = config.css;
+  if (js) js.value = config.javascript;
+  renderCustomStyleControls();
+}
+
 function ExportarJSON() {
   try {
     const paquete = {
       formato: "NeoDoc",
       version: 1,
       exportado: Date.now(),
-      titulo: document.title,
+      titulo: tituloSinIndicadorNeoDoc(),
+      iconoPestana: enlaceIconoNeoDoc?.getAttribute("type") === "image/png" ? enlaceIconoNeoDoc.getAttribute("href") : null,
       plantillasPersonalizadas: plantillasPersonalizadas,
-      documento: { html: contenidoHTMLExportable() }
+      documento: { html: contenidoHTMLExportable(), configuracion: configuracionExportableNeoDoc(), indiceDesplegable: document.getElementById("conten").hasAttribute("data-indice-desplegable") }
     };
     const blob = new Blob([JSON.stringify(paquete, null, 2)], { type: "application/json;charset=utf-8" });
-    const nombre = (document.title || "documento").replace(/[<>:"/\\|?*\x00-\x1F]/g, "_").trim() || "documento";
+    const nombre = (tituloSinIndicadorNeoDoc() || "documento").replace(/[<>:"/\\|?*\x00-\x1F]/g, "_").trim() || "documento";
     descargarBlobNeoDoc(blob, `${nombre}.json`);
   } catch (error) {
     console.error("No se pudo exportar el documento JSON.", error);
@@ -12914,6 +15433,10 @@ function ImportarJSON(input) {
         || typeof paquete.documento?.html !== "string") {
         throw new Error("El archivo no tiene un formato NeoDoc válido.");
       }
+      if (paquete.iconoPestana != null && (typeof paquete.iconoPestana !== "string" || paquete.iconoPestana.length > 1024 * 1024 || !/^data:image\/png;base64,[a-z0-9+/=]+$/i.test(paquete.iconoPestana))) {
+        throw new Error("El icono del documento no es válido.");
+      }
+      const configuracionImportada = validarConfiguracionImportadaNeoDoc(paquete.documento.configuracion);
       const plantilla = document.createElement("template");
       plantilla.content.appendChild(fragmentoPersonalizadoNeoDoc(paquete.documento.html, true));
       const raiz = document.querySelector("#conten");
@@ -12927,11 +15450,13 @@ function ImportarJSON(input) {
       historialDocumento.observador?.takeRecords();
       respaldoImportacion = {
         contenido: raiz.cloneNode(true),
-        titulo: document.title,
+        titulo: tituloSinIndicadorNeoDoc(),
         nombrePagina: document.querySelector("#menu-lateral .nombre p")?.textContent || "NeoDoc",
         historialEnMemoria: historialActivo ? JSON.parse(JSON.stringify(datosHistorialActuales())) : null,
         cacheContenido: Array.from(elementCache.entries()),
-        plantillasPersonalizadas: JSON.parse(JSON.stringify(plantillasPersonalizadas))
+        plantillasPersonalizadas: JSON.parse(JSON.stringify(plantillasPersonalizadas)),
+        configuracion: configuracionExportableNeoDoc(),
+        indiceDesplegable: raiz.hasAttribute("data-indice-desplegable")
       };
 
       documentoImportacionIniciado = true;
@@ -12941,7 +15466,11 @@ function ImportarJSON(input) {
       elementosSeleccionadosNeoDoc.clear();
       reiniciarDatosHistorial();
       raiz.replaceChildren(plantilla.content);
+      if (typeof paquete.documento.indiceDesplegable === "boolean") raiz.toggleAttribute("data-indice-desplegable", paquete.documento.indiceDesplegable);
+      const controlIndiceDesplegable = document.getElementById("indice-desplegable");
+      if (controlIndiceDesplegable) controlIndiceDesplegable.checked = raiz.hasAttribute("data-indice-desplegable");
       establecerPlantillasPersonalizadas(paquete.plantillasPersonalizadas || []);
+      if (configuracionImportada) aplicarConfiguracionImportadaNeoDoc(configuracionImportada);
       if (typeof paquete.titulo === "string" && paquete.titulo.trim()) {
         document.title = paquete.titulo.trim();
         const nombre = document.querySelector("#menu-lateral .nombre p");
@@ -12960,8 +15489,12 @@ function ImportarJSON(input) {
         historialDocumento.observador = new MutationObserver(programarCapturaHistorial);
       }
       if (historialActivo) observarCambiosHistorial(raiz);
+      if (Object.prototype.hasOwnProperty.call(paquete, "iconoPestana")) establecerIconoNeoDoc(paquete.iconoPestana || "");
       input.value = "";
-      notificarNeoDoc("Documento JSON importado correctamente.", "exito");
+      const javascriptCambiado = configuracionImportada && configuracionImportada.javascript !== respaldoImportacion.configuracion.javascript;
+      notificarNeoDoc(javascriptCambiado
+        ? "Documento JSON importado correctamente. Guarda el documento y recarga para aplicar el JavaScript personalizado."
+        : "Documento JSON importado correctamente.", "exito");
     } catch (error) {
       if (respaldoImportacion && documentoImportacionIniciado) {
         try {
@@ -12969,7 +15502,9 @@ function ImportarJSON(input) {
           if (raizActual) liberarRecursosContenidos(raizActual);
           elementObserver.disconnect();
           const raiz = document.querySelector("#conten");
-          if (raiz) raiz.replaceChildren(...Array.from(respaldoImportacion.contenido.childNodes));
+          if (raiz) { raiz.replaceChildren(...Array.from(respaldoImportacion.contenido.childNodes)); raiz.toggleAttribute("data-indice-desplegable", respaldoImportacion.indiceDesplegable); }
+          const controlIndiceDesplegable = document.getElementById("indice-desplegable");
+          if (controlIndiceDesplegable) controlIndiceDesplegable.checked = respaldoImportacion.indiceDesplegable;
           document.title = respaldoImportacion.titulo;
           const nombrePagina = document.querySelector("#menu-lateral .nombre p");
           if (nombrePagina) nombrePagina.textContent = respaldoImportacion.nombrePagina;
@@ -12980,6 +15515,7 @@ function ImportarJSON(input) {
           });
           elementosSeleccionadosNeoDoc.clear();
           establecerPlantillasPersonalizadas(respaldoImportacion.plantillasPersonalizadas);
+          aplicarConfiguracionImportadaNeoDoc(respaldoImportacion.configuracion);
 
           reiniciarDatosHistorial();
           let historialAnteriorRestaurado = false;
@@ -13040,28 +15576,55 @@ function idContenidoHistorial(contenido) {
   return id;
 }
 
+// Las copias del historial se construyen sin contexto de navegación: así los
+// reproductores clonados no solicitan de nuevo sus fuentes al normalizarlos.
+const documentoInerteHistorial = document.implementation.createHTMLDocument("");
 // Finalidad: Normaliza el HTML de un contenido antes de compararlo y almacenarlo.
 function htmlContenidoHistorial(contenido) {
   const cache = elementCache.get(contenido.id);
   const descargado = contenido.classList.contains("unloaded") && typeof cache?.html === "string";
-  const copia = contenido.cloneNode(!descargado);
+  // No asignar fuentes reales a los nodos temporales: algunos navegadores
+  // solicitan audio incluso cuando el documento de destino no está conectado.
+  const htmlOriginal = contenido.outerHTML + (descargado ? cache.html : "");
+  let prefijo = "data-neodoc-copia-recurso-";
+  while (htmlOriginal.includes(prefijo)) prefijo += "x-";
+  const recursos = new Set(["src", "srcset", "poster"]);
+  function copiarSinCargar(nodo, profundo = true) {
+    if (nodo.nodeType !== Node.ELEMENT_NODE) return documentoInerteHistorial.importNode(nodo, false);
+    const nombreEtiqueta = nodo.prefix ? `${nodo.prefix}:${nodo.localName}` : nodo.localName;
+    const clon = documentoInerteHistorial.createElementNS(nodo.namespaceURI, nombreEtiqueta);
+    const esMedio = /^(AUDIO|VIDEO|SOURCE|IMG|IFRAME|TRACK|EMBED)$/i.test(nodo.tagName);
+    Array.from(nodo.attributes).forEach(({ name, value, namespaceURI }) => {
+      const nombre = esMedio && recursos.has(name.toLowerCase()) ? prefijo + name.toLowerCase() : name;
+      if (namespaceURI) clon.setAttributeNS(namespaceURI, nombre, value); else clon.setAttribute(nombre, value);
+    });
+    if (profundo) nodo.childNodes.forEach(hijo => clon.appendChild(copiarSinCargar(hijo)));
+    return clon;
+  }
+  const copia = copiarSinCargar(contenido, !descargado);
   if (descargado) {
-    copia.innerHTML = cache.html;
+    const plantilla = documentoInerteHistorial.createElement("template");
+    plantilla.innerHTML = cache.html;
+    plantilla.content.childNodes.forEach(hijo => copia.appendChild(copiarSinCargar(hijo)));
   }
   normalizarReservaEnCopia(copia, cache, descargado);
+  normalizarPrecargaTemporal(copia);
+  document.dispatchEvent(new CustomEvent("neodoc:normalizar-copia", { detail: copia }));
   copia.classList.remove("neodoc-selected", "unloaded", "openConfig", "section-drag-hover", "moveUP", "moveDOWN");
+  copia.querySelectorAll(".formula-activa").forEach(formula => formula.classList.remove("formula-activa"));
   if (copia.id.startsWith("elem-")) copia.removeAttribute("id");
   copia.querySelectorAll(".neodoc-selected, .openConfig, .section-drag-hover, .moveUP, .moveDOWN").forEach((elemento) => {
     elemento.classList.remove("neodoc-selected", "openConfig", "section-drag-hover", "moveUP", "moveDOWN");
   });
-  copia.querySelectorAll("[contenteditable]").forEach((elemento) => elemento.setAttribute("contenteditable", "true"));
+  copia.querySelectorAll("[contenteditable]").forEach((elemento) => elemento.setAttribute("contenteditable", elemento.closest(".neodoc-formula") ? "false" : "true"));
   copia.querySelectorAll(".section-drag").forEach((elemento) => elemento.remove());
   if (copia.classList.contains("multimedia")) {
     copia.querySelectorAll(".contenido audio").forEach((audio) => {
-      const fuente = audio.querySelector("source[src]") || audio;
-      const tipo = fuente.getAttribute("type") || obtenerTipoFuenteMultimedia(fuente.getAttribute("src") || "", copia);
+      const fuente = audio.querySelector(`source[src], source[${prefijo}src]`) || audio;
+      const origen = fuente.getAttribute("src") || fuente.getAttribute(prefijo + "src") || "";
+      const tipo = fuente.getAttribute("type") || obtenerTipoFuenteMultimedia(origen, copia);
       if (/^audio\//i.test(tipo)) return;
-      const video = document.createElement("video");
+      const video = copia.ownerDocument.createElement("video");
       Array.from(audio.attributes).forEach((atributo) => video.setAttribute(atributo.name, atributo.value));
       Array.from(audio.childNodes).forEach((nodo) => video.appendChild(nodo.cloneNode(true)));
       audio.replaceWith(video);
@@ -13085,7 +15648,9 @@ function htmlContenidoHistorial(contenido) {
     atributos.forEach(([nombre]) => elemento.removeAttribute(nombre));
     atributos.forEach(([nombre, valor]) => elemento.setAttribute(nombre, valor));
   });
-  return copia.outerHTML;
+  let html = copia.outerHTML;
+  for (const atributo of recursos) html = html.replaceAll(`${prefijo}${atributo}=`, `${atributo}=`);
+  return html;
 }
 
 // Finalidad: Crea estado historial.
@@ -13095,7 +15660,16 @@ function crearEstadoHistorial() {
 
   const copiasContenido = Array.from(raiz.querySelectorAll(".content"))
     .filter((contenido) => !contenido.parentElement?.closest(".content"));
-  const copiaEstructura = raiz.cloneNode(true);
+  // La estructura solo necesita las raíces de contenido como marcadores.
+  // No se clonan sus hijos: evita crear reproductores y reduce trabajo y memoria.
+  function clonarEstructura(nodo) {
+    const copia = nodo.cloneNode(false);
+    if (!(nodo instanceof Element && nodo.classList.contains("content"))) {
+      nodo.childNodes.forEach(hijo => copia.appendChild(clonarEstructura(hijo)));
+    }
+    return copia;
+  }
+  const copiaEstructura = clonarEstructura(raiz);
   const contenidosEstructura = Array.from(copiaEstructura.querySelectorAll(".content"))
     .filter((contenido) => !contenido.parentElement?.closest(".content"));
   const referencias = {};
@@ -13108,11 +15682,26 @@ function crearEstadoHistorial() {
       versionesContenido = new Map();
       historialDocumento.indiceVersionesContenido.set(id, versionesContenido);
     }
-    let version = versionesContenido.get(html);
+    const seccionesAnidadas = contenido.querySelector(".agrupados, .desplegado, .desplegado-titulo, .panel-pestana")
+      ? seccionesDelHistorial(contenido).map(idSeccionHistorial) : null;
+    let versionesHTML = versionesContenido.get(html);
+    if (!versionesHTML) { versionesHTML = new Map(); versionesContenido.set(html, versionesHTML); }
+    const claveVersion = claveVersionContenidoHistorial(seccionesAnidadas);
+    let version = versionesHTML.get(claveVersion);
+    // Una revisión anterior a los identificadores se adopta sin crear un cambio.
+    // No se considera fiable para identificar nodos en revisiones anteriores.
+    const previa = historialDocumento.versionesPorId.get(historialDocumento.estadoActual?.referencias?.[id]);
+    if (!version && seccionesAnidadas && previa && previa.html === html && !Array.isArray(previa.seccionesAnidadas)) {
+      if (versionesHTML.get(claveVersionContenidoHistorial(null)) === previa) versionesHTML.delete(claveVersionContenidoHistorial(null));
+      previa.seccionesAnidadas = seccionesAnidadas;
+      previa.identidadAnidadaAntigua = true;
+      versionesHTML.set(claveVersion, previa);
+      version = previa;
+    }
     if (!version) {
-      version = { id: `contenido-version-${++historialDocumento.secuenciaVersion}`, contenidoId: id, html, fecha: Date.now() };
+      version = { id: `contenido-version-${++historialDocumento.secuenciaVersion}`, contenidoId: id, html, fecha: Date.now(), ...(seccionesAnidadas ? {seccionesAnidadas} : {}) };
       historialDocumento.contenidos.push(version);
-      versionesContenido.set(html, version);
+      versionesHTML.set(claveVersion, version);
       historialDocumento.versionesPorId.set(version.id, version);
     }
     referencias[id] = version.id;
@@ -13132,9 +15721,12 @@ function crearEstadoHistorial() {
   copiaEstructura.querySelectorAll(".neodoc-selected, .openConfig, .section-drag-hover, .moveUP, .moveDOWN").forEach((elemento) => {
     elemento.classList.remove("neodoc-selected", "openConfig", "section-drag-hover", "moveUP", "moveDOWN");
   });
-  const nombrePagina = document.querySelector("#menu-lateral .nombre p")?.textContent.trim() || document.title || "NeoDoc";
+  const nombrePagina = document.querySelector("#menu-lateral .nombre p")?.textContent.trim() || tituloSinIndicadorNeoDoc() || "NeoDoc";
   return {
     estructura: copiaEstructura.innerHTML,
+    indiceNumerado: raiz.hasAttribute("data-indice-numerado"),
+    indiceUnaLinea: raiz.hasAttribute("data-indice-una-linea"),
+    indiceDesplegable: raiz.hasAttribute("data-indice-desplegable"),
     referencias,
     nombrePagina,
     plantillasPersonalizadas: normalizarPlantillasPersonalizadas(plantillasPersonalizadas),
@@ -13143,9 +15735,31 @@ function crearEstadoHistorial() {
 }
 
 // Finalidad: Comprueba si dos estados del documento son equivalentes.
+// Solo se normalizan las copias del historial, sin modificar el documento visible.
+function normalizarAtributosHistorial(raiz) {
+  raiz.querySelectorAll("*").forEach(elemento => {
+    if (elemento.hasAttribute("class")) {
+      elemento.setAttribute("class", elemento.getAttribute("class").split(/\s+/).filter(Boolean).sort().join(" "));
+    }
+    const atributos = Array.from(elemento.attributes).map(a => ({nombre:a.name, valor:a.value, espacio:a.namespaceURI}));
+    atributos.sort((a,b) => a.nombre.localeCompare(b.nombre));
+    atributos.forEach(a => elemento.removeAttribute(a.nombre));
+    atributos.forEach(a => a.espacio ? elemento.setAttributeNS(a.espacio, a.nombre, a.valor) : elemento.setAttribute(a.nombre, a.valor));
+  });
+}
+function estructurasHistorialIguales(a,b) {
+  if (a === b) return true;
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  const normalizar = html => {const t = document.createElement("template"); t.innerHTML = html; normalizarAtributosHistorial(t.content); return t.innerHTML;};
+  return normalizar(a) === normalizar(b);
+}
+
 function sonEstadosIguales(primero, segundo) {
-  return !!primero && !!segundo && primero.estructura === segundo.estructura
+  return !!primero && !!segundo && estructurasHistorialIguales(primero.estructura, segundo.estructura)
     && primero.nombrePagina === segundo.nombrePagina
+    && Boolean(primero.indiceNumerado) === Boolean(segundo.indiceNumerado)
+    && Boolean(primero.indiceUnaLinea) === Boolean(segundo.indiceUnaLinea)
+    && Boolean(primero.indiceDesplegable) === Boolean(segundo.indiceDesplegable)
     && JSON.stringify(primero.plantillasPersonalizadas || []) === JSON.stringify(segundo.plantillasPersonalizadas || [])
     && referenciasHistorialIguales(primero.referencias, segundo.referencias);
 }
@@ -13165,6 +15779,9 @@ function revisionHistorialDeEstado(estado, tipo, descripcion = "") {
     estructura: estado.estructura,
     referencias: { ...estado.referencias },
     nombrePagina: estado.nombrePagina,
+    indiceNumerado: estado.indiceNumerado,
+    indiceUnaLinea: estado.indiceUnaLinea,
+    indiceDesplegable: estado.indiceDesplegable,
     plantillasPersonalizadas: normalizarPlantillasPersonalizadas(estado.plantillasPersonalizadas || []),
     tipo,
     fecha,
@@ -13296,9 +15913,531 @@ function registrarAccionHistorial(tipo, antes, despues, descripcion = "", regist
 }
 
 // Finalidad: Restaura estado historial.
+// Restauración localizada para un único bloque de texto o título sin contenido anidado.
+function restaurarBloqueSimpleHistorial(estado) {
+  const actual = historialDocumento.estadoActual, raiz = document.querySelector("#conten");
+  if (!actual || !raiz || actual.nombrePagina !== estado.nombrePagina
+      || Boolean(actual.indiceNumerado) !== Boolean(estado.indiceNumerado)
+      || Boolean(actual.indiceUnaLinea) !== Boolean(estado.indiceUnaLinea)
+      || Boolean(actual.indiceDesplegable) !== Boolean(estado.indiceDesplegable)
+      || JSON.stringify(actual.plantillasPersonalizadas || []) !== JSON.stringify(estado.plantillasPersonalizadas || [])) return null;
+  if (!estructurasHistorialIguales(actual.estructura, estado.estructura)) {
+    const estructuraSinAtributosContenido = html => {
+      const plantilla = document.createElement("template");
+      plantilla.content.appendChild(fragmentoPersonalizadoNeoDoc(html, true));
+      plantilla.content.querySelectorAll("[data-history-ref]").forEach(marcador => {
+        const id = marcador.getAttribute("data-history-ref");
+        Array.from(marcador.attributes).forEach(atributo => marcador.removeAttribute(atributo.name));
+        marcador.setAttribute("data-history-ref", id);
+      });
+      return plantilla.innerHTML;
+    };
+    if (estructuraSinAtributosContenido(actual.estructura) !== estructuraSinAtributosContenido(estado.estructura)) return null;
+  }
+  const ids = Object.keys(estado.referencias || {});
+  if (ids.length !== Object.keys(actual.referencias || {}).length) return null;
+  const cambios = ids.filter(id => actual.referencias[id] !== estado.referencias[id]);
+  if (cambios.length !== 1 || ids.some(id => !Object.prototype.hasOwnProperty.call(actual.referencias, id))) return null;
+  const id = cambios[0];
+  const anterior = Array.from(raiz.querySelectorAll(".content")).find(elemento => historialDocumento.idsContenido.get(elemento) === id);
+  const version = historialDocumento.versionesPorId.get(estado.referencias[id]);
+  if (!anterior || !version || !anterior.matches(".content.texto, .content.titulo, .content.imagen, .content.audio, .content.video, .content.multimedia, .content.iframe, .content.custom, .content.agrupacion, .content.pestanas, .content.desplegable") || anterior.querySelector(".math")) return null;
+  const plantilla = document.createElement("template");
+  plantilla.content.appendChild(fragmentoPersonalizadoNeoDoc(version.html, true));
+  const nuevo = plantilla.content.firstElementChild;
+  if (!nuevo || !nuevo.matches(".content.texto, .content.titulo, .content.imagen, .content.audio, .content.video, .content.multimedia, .content.iframe, .content.custom, .content.agrupacion, .content.pestanas, .content.desplegable") || nuevo.querySelector(".math")) return null;
+  const seleccion = window.getSelection();
+  const nodoSeleccion = seleccion?.anchorNode;
+  const origenSeleccion = nodoSeleccion?.nodeType === Node.ELEMENT_NODE ? nodoSeleccion : nodoSeleccion?.parentElement;
+  const candidato = origenSeleccion?.closest?.("[contenteditable=true]");
+  const editables = Array.from(anterior.querySelectorAll("[contenteditable=true]"));
+  const indiceEditable = candidato && anterior.contains(candidato) ? editables.indexOf(candidato) : -1;
+  const editableAnterior = indiceEditable >= 0 ? candidato : null;
+  let posicion = null;
+  if (editableAnterior && seleccion && seleccion.rangeCount && editableAnterior.contains(seleccion.anchorNode) && editableAnterior.contains(seleccion.focusNode)) {
+    const rango = seleccion.getRangeAt(0), contar = nodo => {
+      const prueba = document.createRange(); prueba.selectNodeContents(editableAnterior);
+      prueba.setEnd(nodo === "inicio" ? rango.startContainer : rango.endContainer, nodo === "inicio" ? rango.startOffset : rango.endOffset);
+      return prueba.toString().length;
+    };
+    posicion = [contar("inicio"), contar("fin")];
+  }
+  historialDocumento.restaurando = true;
+  historialDocumento.observador?.disconnect();
+  try {
+    historialDocumento.idsContenido.set(nuevo, id);
+    asignarIdsSeccionesHistorial(nuevo, version);
+    const seleccionado = elementosSeleccionadosNeoDoc.has(anterior);
+    const necesitaMedios = anterior.matches(".content.imagen, .content.audio, .content.video, .content.multimedia, .content.iframe, .content.custom, .content.agrupacion, .content.pestanas, .content.desplegable") || !!anterior.querySelector(".content");
+    if (necesitaMedios) liberarRecursosContenidos(anterior);
+    anterior.replaceWith(nuevo);
+    if (seleccionado) { elementosSeleccionadosNeoDoc.delete(anterior); elementosSeleccionadosNeoDoc.add(nuevo); nuevo.classList.add("neodoc-selected"); }
+    aplicarEditabilidad(nuevo, document.body.classList.contains("Edit"));
+    if (necesitaMedios) {
+      observeNewContent(nuevo);
+      if (nuevo.matches(".content.imagen")) aplicarAccionImagenContenido(nuevo);
+      nuevo.querySelectorAll(".content:not(.unloaded)").forEach(observeNewContent);
+      nuevo.querySelectorAll(".content.imagen").forEach(aplicarAccionImagenContenido);
+      if (nuevo.matches(".content.pestanas")) prepararSelectorPestanas(nuevo);
+      nuevo.querySelectorAll(".content.pestanas").forEach(prepararSelectorPestanas);
+      asegurarControlesArrastreSeccion(nuevo);
+    }
+    if (nuevo.classList.contains("titulo")) UpdateTitulos();
+    if (posicion) {
+      const editable = nuevo.querySelectorAll("[contenteditable=true]")[indiceEditable];
+      if (editable) {
+        const punto = longitud => {
+          const caminante = document.createTreeWalker(editable, NodeFilter.SHOW_TEXT);
+          let nodo, ultimo = null;
+          while ((nodo = caminante.nextNode())) { ultimo = nodo; if (longitud <= nodo.length) return [nodo, longitud]; longitud -= nodo.length; }
+          return ultimo ? [ultimo, ultimo.length] : [editable, 0];
+        };
+        const inicio = punto(posicion[0]), fin = punto(posicion[1]), rango = document.createRange();
+        rango.setStart(inicio[0], inicio[1]); rango.setEnd(fin[0], fin[1]);
+        editable.focus({ preventScroll:true }); seleccion.removeAllRanges(); seleccion.addRange(rango);
+      }
+    }
+    historialDocumento.estadoActual = crearEstadoHistorial() || estado;
+    return historialDocumento.estadoActual;
+  } finally {
+    historialDocumento.restaurando = false;
+    if (historialActivo) observarCambiosHistorial(raiz);
+  }
+}
+
+// Conserva las secciones existentes cuando solo cambia el orden de una de ellas.
+function restaurarMovimientoSimpleHistorial(estado) {
+  const actual = historialDocumento.estadoActual, raiz = document.querySelector("#conten");
+  if (!actual || !raiz || actual.nombrePagina !== estado.nombrePagina
+      || Boolean(actual.indiceNumerado) !== Boolean(estado.indiceNumerado)
+      || Boolean(actual.indiceUnaLinea) !== Boolean(estado.indiceUnaLinea)
+      || Boolean(actual.indiceDesplegable) !== Boolean(estado.indiceDesplegable)
+      || JSON.stringify(actual.plantillasPersonalizadas || []) !== JSON.stringify(estado.plantillasPersonalizadas || [])
+      || !referenciasHistorialIguales(actual.referencias, estado.referencias)) return null;
+  const leer = html => {
+    const plantilla = document.createElement("template");
+    plantilla.content.appendChild(fragmentoPersonalizadoNeoDoc(html, true));
+    const secciones = Array.from(plantilla.content.children);
+    if (!secciones.length || secciones.some(seccion => !seccion.matches(".seccion"))) return null;
+    const items = secciones.map(seccion => {
+      const refs = seccion.querySelectorAll("[data-history-ref]");
+      return refs.length === 1 ? {id:refs[0].getAttribute("data-history-ref"), html:seccion.outerHTML} : null;
+    });
+    return items.some(item => !item) || new Set(items.map(item => item.id)).size !== items.length ? null : items;
+  };
+  const antes = leer(actual.estructura), despues = leer(estado.estructura);
+  if (!antes || !despues || antes.length !== despues.length) return null;
+  const mapa = new Map(antes.map(item => [item.id, item.html]));
+  if (despues.some(item => mapa.get(item.id) !== item.html)) return null;
+  const ordenAntes = antes.map(item => item.id), ordenDespues = despues.map(item => item.id);
+  const mover = ordenAntes.find(id => ordenAntes.filter(x => x !== id).join("\0") === ordenDespues.filter(x => x !== id).join("\0"));
+  if (!mover || ordenAntes.every((id, i) => id === ordenDespues[i])) return null;
+  const nodos = new Map();
+  for (const seccion of raiz.children) {
+    if (!seccion.matches(".seccion")) return null;
+    const contenidos = Array.from(seccion.querySelectorAll(".content")).filter(item => !item.parentElement?.closest(".content"));
+    if (contenidos.length !== 1) return null;
+    const id = historialDocumento.idsContenido.get(contenidos[0]);
+    if (!id || nodos.has(id)) return null;
+    nodos.set(id, seccion);
+  }
+  if (nodos.size !== antes.length || ordenDespues.some(id => !nodos.has(id))) return null;
+  const posicion = ordenDespues.indexOf(mover), siguiente = nodos.get(ordenDespues[posicion + 1]) || null;
+  historialDocumento.restaurando = true;
+  historialDocumento.observador?.disconnect();
+  try {
+    raiz.insertBefore(nodos.get(mover), siguiente);
+    UpdateTitulos();
+    historialDocumento.estadoActual = crearEstadoHistorial() || estado;
+    return historialDocumento.estadoActual;
+  } finally {
+    historialDocumento.restaurando = false;
+    if (historialActivo) observarCambiosHistorial(raiz);
+  }
+}
+
+// Añade o elimina una sección aislada sin reconstruir las demás.
+function restaurarAltaBajaSimpleHistorial(estado) {
+  const actual = historialDocumento.estadoActual, raiz = document.querySelector("#conten");
+  if (!actual || !raiz || actual.nombrePagina !== estado.nombrePagina
+      || Boolean(actual.indiceNumerado) !== Boolean(estado.indiceNumerado)
+      || Boolean(actual.indiceUnaLinea) !== Boolean(estado.indiceUnaLinea)
+      || Boolean(actual.indiceDesplegable) !== Boolean(estado.indiceDesplegable)
+      || JSON.stringify(actual.plantillasPersonalizadas || []) !== JSON.stringify(estado.plantillasPersonalizadas || [])) return null;
+  const leer = html => {
+    const plantilla = document.createElement("template");
+    plantilla.content.appendChild(fragmentoPersonalizadoNeoDoc(html, true));
+    const secciones = Array.from(plantilla.content.children);
+    if (!secciones.length || secciones.some(seccion => !seccion.matches(".seccion"))) return null;
+    const items = secciones.map(seccion => {
+      const refs = seccion.querySelectorAll("[data-history-ref]");
+      return refs.length === 1 ? {id:refs[0].getAttribute("data-history-ref"), html:seccion.outerHTML, seccion, marcador:refs[0]} : null;
+    });
+    return items.some(item => !item) || new Set(items.map(item => item.id)).size !== items.length ? null : items;
+  };
+  const antes = leer(actual.estructura), despues = leer(estado.estructura);
+  if (!antes || !despues || Math.abs(antes.length - despues.length) !== 1) return null;
+  const idsAntes = new Set(antes.map(item => item.id)), idsDespues = new Set(despues.map(item => item.id));
+  const agregados = despues.filter(item => !idsAntes.has(item.id)), eliminados = antes.filter(item => !idsDespues.has(item.id));
+  if (agregados.length + eliminados.length !== 1) return null;
+  const comunesAntes = antes.filter(item => idsDespues.has(item.id));
+  const comunesDespues = despues.filter(item => idsAntes.has(item.id));
+  if (comunesAntes.some((item, i) => item.id !== comunesDespues[i].id || item.html !== comunesDespues[i].html
+      || actual.referencias[item.id] !== estado.referencias[item.id])) return null;
+  const nodos = new Map();
+  for (const seccion of raiz.children) {
+    if (!seccion.matches(".seccion")) return null;
+    const contenidos = Array.from(seccion.querySelectorAll(".content")).filter(item => !item.parentElement?.closest(".content"));
+    if (contenidos.length !== 1) return null;
+    const id = historialDocumento.idsContenido.get(contenidos[0]);
+    if (!id || nodos.has(id)) return null;
+    nodos.set(id, seccion);
+  }
+  if (nodos.size !== antes.length || antes.some(item => !nodos.has(item.id))) return null;
+  let nuevaSeccion = null;
+  if (agregados.length) {
+    const item = agregados[0], version = historialDocumento.versionesPorId.get(estado.referencias[item.id]);
+    if (!version) return null;
+    const fragmento = document.createElement("template");
+    fragmento.content.appendChild(fragmentoPersonalizadoNeoDoc(version.html, true));
+    const contenido = fragmento.content.firstElementChild;
+    if (!contenido?.matches(".content")) return null;
+    historialDocumento.idsContenido.set(contenido, item.id);
+    asignarIdsSeccionesHistorial(contenido, version);
+    item.marcador.replaceWith(contenido); nuevaSeccion = item.seccion;
+  }
+  historialDocumento.restaurando = true;
+  historialDocumento.observador?.disconnect();
+  try {
+    if (eliminados.length) {
+      const seccion = nodos.get(eliminados[0].id);
+      liberarRecursosContenidos(seccion); seccion.remove();
+    } else {
+      const posicion = despues.findIndex(item => item.id === agregados[0].id);
+      const siguiente = nodos.get(despues[posicion + 1]?.id) || null;
+      raiz.insertBefore(nuevaSeccion, siguiente);
+      aplicarEditabilidad(nuevaSeccion, document.body.classList.contains("Edit"));
+      nuevaSeccion.querySelectorAll(".content.pestanas").forEach(prepararSelectorPestanas);
+      asegurarControlesArrastreSeccion(nuevaSeccion);
+      nuevaSeccion.querySelectorAll(".content:not(.unloaded)").forEach(observeNewContent);
+      nuevaSeccion.querySelectorAll(".content.imagen").forEach(aplicarAccionImagenContenido);
+    }
+    UpdateTitulos();
+    historialDocumento.estadoActual = crearEstadoHistorial() || estado;
+    return historialDocumento.estadoActual;
+  } finally {
+    historialDocumento.restaurando = false;
+    if (historialActivo) observarCambiosHistorial(raiz);
+  }
+}
+
+// Reconcilia secciones superiores y conserva los nodos cuyas versiones no cambian.
+function reconciliarSeccionesHistorial(estado) {
+  const actual = historialDocumento.estadoActual, raiz = document.querySelector("#conten");
+  if (!actual || !raiz || actual.nombrePagina !== estado.nombrePagina
+      || Boolean(actual.indiceNumerado) !== Boolean(estado.indiceNumerado)
+      || Boolean(actual.indiceUnaLinea) !== Boolean(estado.indiceUnaLinea)
+      || Boolean(actual.indiceDesplegable) !== Boolean(estado.indiceDesplegable)
+      || JSON.stringify(actual.plantillasPersonalizadas || []) !== JSON.stringify(estado.plantillasPersonalizadas || [])) return null;
+  const leer = html => {
+    const plantilla = document.createElement("template");
+    plantilla.content.appendChild(fragmentoPersonalizadoNeoDoc(html, true));
+    const secciones = Array.from(plantilla.content.children);
+    if (!secciones.length || secciones.some(seccion => !seccion.matches(".seccion"))) return null;
+    const lista = secciones.map(seccion => ({seccion, estructura:seccion.outerHTML,
+      ids:Array.from(seccion.querySelectorAll("[data-history-ref]"), nodo => nodo.getAttribute("data-history-ref"))}));
+    const ids = lista.flatMap(item => item.ids);
+    return lista.some(item => !item.ids.length) || new Set(ids).size !== ids.length ? null : lista;
+  };
+  const antes = leer(actual.estructura), despues = leer(estado.estructura), vivas = Array.from(raiz.children);
+  if (!antes || !despues || vivas.length !== antes.length || vivas.some(nodo => !nodo.matches(".seccion"))) return null;
+  for (let i=0; i<antes.length; i++) {
+    const contenidos = Array.from(vivas[i].querySelectorAll(".content")).filter(item => !item.parentElement?.closest(".content"));
+    if (contenidos.length !== antes[i].ids.length || contenidos.some((item, j) => historialDocumento.idsContenido.get(item) !== antes[i].ids[j])) return null;
+    antes[i].viva = vivas[i];
+  }
+  const clave = ids => ids.join("\0");
+  const anteriores = new Map(antes.map(item => [clave(item.ids), item]));
+  const reutilizadas = new Set(), nuevas = [], reemplazos = [];
+  for (const destino of despues) {
+    const previo = anteriores.get(clave(destino.ids));
+    if (previo && estructurasHistorialIguales(previo.estructura, destino.estructura)) {
+      const contenidos = Array.from(previo.viva.querySelectorAll(".content")).filter(item => !item.parentElement?.closest(".content"));
+      for (let i=0; i<destino.ids.length; i++) {
+        const id = destino.ids[i];
+        if (actual.referencias[id] === estado.referencias[id]) continue;
+        const version = historialDocumento.versionesPorId.get(estado.referencias[id]);
+        if (!version) return null;
+        const fragmento = document.createElement("template");
+        fragmento.content.appendChild(fragmentoPersonalizadoNeoDoc(version.html, true));
+        const contenido = fragmento.content.firstElementChild;
+        if (!contenido?.matches(".content")) return null;
+        historialDocumento.idsContenido.set(contenido, id);
+      asignarIdsSeccionesHistorial(contenido, version);
+        reemplazos.push({anterior:contenidos[i], nuevo:contenido});
+      }
+      destino.viva = previo.viva; reutilizadas.add(previo.viva); continue;
+    }
+    const marcadores = Array.from(destino.seccion.querySelectorAll("[data-history-ref]"));
+    for (const marcador of marcadores) {
+      const id = marcador.getAttribute("data-history-ref"), version = historialDocumento.versionesPorId.get(estado.referencias[id]);
+      if (!version) return null;
+      const fragmento = document.createElement("template");
+      fragmento.content.appendChild(fragmentoPersonalizadoNeoDoc(version.html, true));
+      const contenido = fragmento.content.firstElementChild;
+      if (!contenido?.matches(".content")) return null;
+      historialDocumento.idsContenido.set(contenido, id);
+      asignarIdsSeccionesHistorial(contenido, version);
+      marcador.replaceWith(contenido);
+    }
+    destino.viva = destino.seccion; nuevas.push(destino.viva);
+  }
+  historialDocumento.restaurando = true;
+  historialDocumento.observador?.disconnect();
+  try {
+    for (const {anterior, nuevo} of reemplazos) {
+      liberarRecursosContenidos(anterior); anterior.replaceWith(nuevo);
+      aplicarEditabilidad(nuevo, document.body.classList.contains("Edit"));
+      if (nuevo.matches(".content.pestanas")) prepararSelectorPestanas(nuevo);
+      nuevo.querySelectorAll(".content.pestanas").forEach(prepararSelectorPestanas);
+      asegurarControlesArrastreSeccion(nuevo);
+      observeNewContent(nuevo);
+      nuevo.querySelectorAll(".content:not(.unloaded)").forEach(observeNewContent);
+      if (nuevo.matches(".content.imagen")) aplicarAccionImagenContenido(nuevo);
+      nuevo.querySelectorAll(".content.imagen").forEach(aplicarAccionImagenContenido);
+    }
+    for (const seccion of vivas) if (!reutilizadas.has(seccion)) { liberarRecursosContenidos(seccion); seccion.remove(); }
+    // Conserva la subsecuencia más larga en su sitio para no mover multimedia ajena al cambio.
+    const posiciones = new Map(despues.map((item, indice) => [item.viva, indice]));
+    const actuales = Array.from(raiz.children).filter(nodo => reutilizadas.has(nodo));
+    const colas = [], indicesColas = [], anteriores = [];
+    actuales.forEach((nodo, indice) => {
+      const posicion = posiciones.get(nodo);
+      let inicio = 0, fin = colas.length;
+      while (inicio < fin) { const medio = (inicio + fin) >> 1; if (colas[medio] < posicion) inicio = medio + 1; else fin = medio; }
+      anteriores[indice] = inicio ? indicesColas[inicio - 1] : -1;
+      colas[inicio] = posicion; indicesColas[inicio] = indice;
+    });
+    const conservar = new Set();
+    for (let indice = indicesColas[colas.length - 1]; indice !== undefined && indice >= 0; indice = anteriores[indice]) conservar.add(actuales[indice]);
+    let siguiente = null;
+    for (let i=despues.length-1; i>=0; i--) {
+      const nodo = despues[i].viva;
+      if (!conservar.has(nodo)) raiz.insertBefore(nodo, siguiente);
+      siguiente = nodo;
+    }
+    for (const seccion of nuevas) {
+      aplicarEditabilidad(seccion, document.body.classList.contains("Edit"));
+      seccion.querySelectorAll(".content.pestanas").forEach(prepararSelectorPestanas);
+      asegurarControlesArrastreSeccion(seccion);
+      seccion.querySelectorAll(".content:not(.unloaded)").forEach(observeNewContent);
+      seccion.querySelectorAll(".content.imagen").forEach(aplicarAccionImagenContenido);
+    }
+    UpdateTitulos();
+    historialDocumento.estadoActual = crearEstadoHistorial() || estado;
+    return historialDocumento.estadoActual;
+  } finally {
+    historialDocumento.restaurando = false;
+    if (historialActivo) observarCambiosHistorial(raiz);
+  }
+}
+
+// Reconcilia los bloques hijos cuando la estructura del contenedor no ha cambiado.
+function restaurarHijosAnidadosHistorial(estado) {
+  const actual = historialDocumento.estadoActual, raiz = document.querySelector("#conten");
+  if (!actual || !raiz || !estructurasHistorialIguales(actual.estructura, estado.estructura) || actual.nombrePagina !== estado.nombrePagina
+      || Boolean(actual.indiceNumerado) !== Boolean(estado.indiceNumerado)
+      || Boolean(actual.indiceUnaLinea) !== Boolean(estado.indiceUnaLinea)
+      || Boolean(actual.indiceDesplegable) !== Boolean(estado.indiceDesplegable)
+      || JSON.stringify(actual.plantillasPersonalizadas || []) !== JSON.stringify(estado.plantillasPersonalizadas || [])) return null;
+  const ids = Object.keys(estado.referencias || {});
+  if (ids.length !== Object.keys(actual.referencias || {}).length || ids.some(id => !Object.prototype.hasOwnProperty.call(actual.referencias, id))) return null;
+  const cambios = ids.filter(id => actual.referencias[id] !== estado.referencias[id]);
+  if (cambios.length !== 1) return null;
+  const id = cambios[0], anterior = historialDocumento.versionesPorId.get(actual.referencias[id]);
+  const destino = historialDocumento.versionesPorId.get(estado.referencias[id]);
+  const vivo = Array.from(raiz.querySelectorAll(".content")).find(item => historialDocumento.idsContenido.get(item) === id);
+  if (!anterior || !destino || !vivo || !vivo.querySelector(".columna > .content") || vivo.querySelector(".unloaded") || htmlContenidoHistorial(vivo) !== anterior.html) return null;
+  if (Array.isArray(anterior.seccionesAnidadas) && Array.isArray(destino.seccionesAnidadas)
+      && !anterior.identidadAnidadaAntigua && !destino.identidadAnidadaAntigua
+      && JSON.stringify(anterior.seccionesAnidadas) !== JSON.stringify(destino.seccionesAnidadas)) return null;
+  const leer = html => { const plantilla = document.createElement("template"); plantilla.content.appendChild(fragmentoPersonalizadoNeoDoc(html, true)); return plantilla.content.firstElementChild; };
+  const copiaAntes = leer(anterior.html), copiaDespues = leer(destino.html);
+  if (!copiaAntes || !copiaDespues) return null;
+  const hojas = elemento => Array.from(elemento.querySelectorAll(".columna > .content")).filter(item => !item.querySelector(".columna > .content"));
+  const previas = hojas(copiaAntes), futuras = hojas(copiaDespues), actuales = hojas(vivo);
+  if (!previas.length || previas.length !== futuras.length || previas.length !== actuales.length) return null;
+  const esqueleto = elemento => {
+    const copia = elemento.cloneNode(true);
+    hojas(copia).forEach((item, indice) => { const marca = copia.ownerDocument.createElement("span"); marca.setAttribute("data-neodoc-hoja", String(indice)); item.replaceWith(marca); });
+    return copia.outerHTML;
+  };
+  if (esqueleto(copiaAntes) !== esqueleto(copiaDespues)) return null;
+  const cambiosHijos = [];
+  for (let i=0; i<previas.length; i++) {
+    if (previas[i].outerHTML === futuras[i].outerHTML) continue;
+    if (!actuales[i].matches(".content") || !futuras[i].matches(".content")) return null;
+    cambiosHijos.push({anterior:actuales[i], nuevo:futuras[i].cloneNode(true)});
+  }
+  if (!cambiosHijos.length) return null;
+  const seleccion = window.getSelection();
+  if (seleccion?.rangeCount) {
+    const rango = seleccion.getRangeAt(0);
+    for (const cambio of cambiosHijos) {
+      const nodo = seleccion.anchorNode;
+      const elemento = nodo?.nodeType === Node.ELEMENT_NODE ? nodo : nodo?.parentElement;
+      const editable = elemento?.closest?.("[contenteditable=true]");
+      if (!editable || !cambio.anterior.contains(editable) || !editable.contains(rango.startContainer) || !editable.contains(rango.endContainer)) continue;
+      const medir = (nodo, desplazamiento) => { const r = document.createRange(); r.selectNodeContents(editable); r.setEnd(nodo, desplazamiento); return r.toString().length; };
+      cambio.posicion = {indice:Array.from(cambio.anterior.querySelectorAll("[contenteditable=true]")).indexOf(editable), inicio:medir(rango.startContainer, rango.startOffset), fin:medir(rango.endContainer, rango.endOffset)};
+    }
+  }
+  historialDocumento.restaurando = true;
+  historialDocumento.observador?.disconnect();
+  try {
+    for (const cambio of cambiosHijos) {
+      const seleccionado = elementosSeleccionadosNeoDoc.has(cambio.anterior);
+      liberarRecursosContenidos(cambio.anterior);
+      cambio.anterior.replaceWith(cambio.nuevo);
+      if (seleccionado) { elementosSeleccionadosNeoDoc.add(cambio.nuevo); cambio.nuevo.classList.add("neodoc-selected"); }
+      aplicarEditabilidad(cambio.nuevo, document.body.classList.contains("Edit"));
+      if (cambio.nuevo.matches(".content.pestanas")) prepararSelectorPestanas(cambio.nuevo);
+      asegurarControlesArrastreSeccion(cambio.nuevo.closest(".seccion") || cambio.nuevo);
+      observeNewContent(cambio.nuevo);
+      if (cambio.nuevo.matches(".content.imagen")) aplicarAccionImagenContenido(cambio.nuevo);
+      if (cambio.posicion) {
+        const editable = cambio.nuevo.querySelectorAll("[contenteditable=true]")[cambio.posicion.indice];
+        if (editable) {
+          const punto = longitud => { const caminante = document.createTreeWalker(editable, NodeFilter.SHOW_TEXT); let nodo, ultimo = null; while ((nodo = caminante.nextNode())) { ultimo = nodo; if (longitud <= nodo.length) return [nodo,longitud]; longitud -= nodo.length; } return ultimo ? [ultimo,ultimo.length] : [editable,0]; };
+          const inicio = punto(cambio.posicion.inicio), fin = punto(cambio.posicion.fin), rango = document.createRange();
+          rango.setStart(inicio[0], inicio[1]); rango.setEnd(fin[0], fin[1]); editable.focus({preventScroll:true}); seleccion.removeAllRanges(); seleccion.addRange(rango);
+        }
+      }
+    }
+    UpdateTitulos();
+    historialDocumento.estadoActual = crearEstadoHistorial() || estado;
+    return historialDocumento.estadoActual;
+  } finally {
+    historialDocumento.restaurando = false;
+    if (historialActivo) observarCambiosHistorial(raiz);
+  }
+}
+
+// Conserva las secciones hijas idénticas al restaurar una agrupación anidada.
+function restaurarEstructuraAnidadaHistorial(estado) {
+  const actual = historialDocumento.estadoActual, raiz = document.querySelector("#conten");
+  if (!actual || !raiz || !estructurasHistorialIguales(actual.estructura, estado.estructura) || actual.nombrePagina !== estado.nombrePagina
+      || Boolean(actual.indiceNumerado) !== Boolean(estado.indiceNumerado)
+      || Boolean(actual.indiceUnaLinea) !== Boolean(estado.indiceUnaLinea)
+      || Boolean(actual.indiceDesplegable) !== Boolean(estado.indiceDesplegable)
+      || JSON.stringify(actual.plantillasPersonalizadas || []) !== JSON.stringify(estado.plantillasPersonalizadas || [])) return null;
+  const ids = Object.keys(estado.referencias || {});
+  if (ids.length !== Object.keys(actual.referencias || {}).length || ids.some(id => !Object.prototype.hasOwnProperty.call(actual.referencias, id))) return null;
+  const cambios = ids.filter(id => actual.referencias[id] !== estado.referencias[id]);
+  if (cambios.length !== 1) return null;
+  const id = cambios[0], anterior = historialDocumento.versionesPorId.get(actual.referencias[id]), destino = historialDocumento.versionesPorId.get(estado.referencias[id]);
+  const vivo = Array.from(raiz.querySelectorAll(".content")).find(item => historialDocumento.idsContenido.get(item) === id);
+  if (!anterior || !destino || !vivo || vivo.querySelector(".unloaded") || htmlContenidoHistorial(vivo) !== anterior.html) return null;
+  const leer = html => { const plantilla = document.createElement("template"); plantilla.content.appendChild(fragmentoPersonalizadoNeoDoc(html, true)); return plantilla.content.firstElementChild; };
+  const viejo = leer(anterior.html), nuevo = leer(destino.html);
+  if (!viejo || !nuevo) return null;
+  const selector = ".agrupados, .desplegado, .desplegado-titulo, .panel-pestana";
+  const contenedores = elemento => Array.from(elemento.querySelectorAll(selector));
+  const viejos = contenedores(viejo), nuevos = contenedores(nuevo), reales = contenedores(vivo);
+  if (viejos.length !== nuevos.length || viejos.length !== reales.length) return null;
+  const secciones = elemento => Array.from(elemento.children).filter(hijo => hijo.classList.contains("seccion"));
+  const mascara = (elemento, indice) => {
+    const copia = elemento.cloneNode(true), contenedor = contenedores(copia)[indice];
+    if (!contenedor) return "";
+    const lista = secciones(contenedor), marca = copia.ownerDocument.createElement("span");
+    marca.setAttribute("data-neodoc-lista-secciones", "");
+    if (lista.length) { lista[0].replaceWith(marca); lista.slice(1).forEach(item => item.remove()); }
+    else contenedor.appendChild(marca);
+    return copia.outerHTML;
+  };
+  let elegido = -1;
+  for (let i=0; i<viejos.length; i++) {
+    if (viejos[i].querySelector(selector) || nuevos[i].querySelector(selector)) continue;
+    const idsViejos = anterior.seccionesAnidadas, idsNuevos = destino.seccionesAnidadas;
+    const todasViejas = seccionesDelHistorial(viejo), todasNuevas = seccionesDelHistorial(nuevo);
+    const tienenIds = !anterior.identidadAnidadaAntigua && !destino.identidadAnidadaAntigua && Array.isArray(idsViejos) && Array.isArray(idsNuevos) && idsViejos.length === todasViejas.length && idsNuevos.length === todasNuevas.length;
+    const ordenViejo = tienenIds ? secciones(viejos[i]).map(item => idsViejos[todasViejas.indexOf(item)]) : null;
+    const ordenNuevo = tienenIds ? secciones(nuevos[i]).map(item => idsNuevos[todasNuevas.indexOf(item)]) : null;
+    if (viejos[i].outerHTML === nuevos[i].outerHTML && (!tienenIds || JSON.stringify(ordenViejo) === JSON.stringify(ordenNuevo))) continue;
+    if (mascara(viejo, i) === mascara(nuevo, i)) { if (elegido !== -1) return null; elegido = i; }
+  }
+  if (elegido < 0) return null;
+  const anteriores = secciones(viejos[elegido]), deseadas = secciones(nuevos[elegido]), vivas = secciones(reales[elegido]);
+  if (anteriores.length !== vivas.length) return null;
+  if ([viejos[elegido], nuevos[elegido], reales[elegido]].some(item => Array.from(item.children).some(hijo => !hijo.classList.contains("seccion")))) return null;
+  const firmas = anteriores.map(item => item.outerHTML), destinoFirmas = deseadas.map(item => item.outerHTML);
+  const seccionesViejas = seccionesDelHistorial(viejo), seccionesNuevas = seccionesDelHistorial(nuevo);
+  const idsViejos = anterior.seccionesAnidadas, idsNuevos = destino.seccionesAnidadas;
+  const conIds = !anterior.identidadAnidadaAntigua && !destino.identidadAnidadaAntigua && Array.isArray(idsViejos) && Array.isArray(idsNuevos)
+    && idsViejos.length === seccionesViejas.length && idsNuevos.length === seccionesNuevas.length
+    && idsViejos.every(id => typeof id === "string") && idsNuevos.every(id => typeof id === "string")
+    && new Set(idsViejos).size === idsViejos.length && new Set(idsNuevos).size === idsNuevos.length;
+  if (!conIds && (new Set(firmas).size !== firmas.length || new Set(destinoFirmas).size !== destinoFirmas.length)) return null;
+  const seccionesVivas = seccionesDelHistorial(vivo);
+  if (conIds && (seccionesVivas.length !== idsViejos.length || seccionesVivas.some((item, indice) => idsSeccionesHistorial.get(item) !== idsViejos[indice]))) return null;
+  const clave = (item, lista, identificadores) => conIds ? JSON.stringify([identificadores[lista.indexOf(item)], item.outerHTML]) : item.outerHTML;
+  const porFirma = new Map(anteriores.map((item, indice) => [clave(item, seccionesViejas, idsViejos), vivas[indice]]));
+  const conservar = new Set(), nuevas = [];
+  const orden = deseadas.map(item => {
+    const existente = porFirma.get(clave(item, seccionesNuevas, idsNuevos));
+    if (existente) { conservar.add(existente); return existente; }
+    const copia = item.cloneNode(true); nuevas.push(copia); return copia;
+  });
+  historialDocumento.restaurando = true;
+  historialDocumento.observador?.disconnect();
+  try {
+    vivas.forEach(item => { if (!conservar.has(item)) { liberarRecursosContenidos(item); item.remove(); } });
+    const padres = reales[elegido];
+    const posiciones = new Map(orden.map((item, indice) => [item, indice]));
+    const actuales = secciones(padres).filter(item => conservar.has(item));
+    const colas = [], indicesColas = [], anterioresIndices = [];
+    actuales.forEach((item, indice) => {
+      const posicion = posiciones.get(item); let inicio = 0, fin = colas.length;
+      while (inicio < fin) { const medio = (inicio + fin) >> 1; if (colas[medio] < posicion) inicio = medio + 1; else fin = medio; }
+      anterioresIndices[indice] = inicio ? indicesColas[inicio - 1] : -1;
+      colas[inicio] = posicion; indicesColas[inicio] = indice;
+    });
+    const inmoviles = new Set();
+    for (let indice = indicesColas[colas.length - 1]; indice !== undefined && indice >= 0; indice = anterioresIndices[indice]) inmoviles.add(actuales[indice]);
+    let siguiente = null;
+    for (let i=orden.length-1; i>=0; i--) {
+      const item = orden[i];
+      if (!inmoviles.has(item)) padres.insertBefore(item, siguiente);
+      siguiente = item;
+    }
+    nuevas.forEach(seccion => {
+      aplicarEditabilidad(seccion, document.body.classList.contains("Edit"));
+      seccion.querySelectorAll(".content.pestanas").forEach(prepararSelectorPestanas);
+      asegurarControlesArrastreSeccion(seccion);
+      seccion.querySelectorAll(".content:not(.unloaded)").forEach(observeNewContent);
+      seccion.querySelectorAll(".content.imagen").forEach(aplicarAccionImagenContenido);
+    });
+    asignarIdsSeccionesHistorial(vivo, destino);
+    UpdateTitulos(); historialDocumento.estadoActual = crearEstadoHistorial() || estado;
+    return historialDocumento.estadoActual;
+  } finally { historialDocumento.restaurando = false; if (historialActivo) observarCambiosHistorial(raiz); }
+}
+
 function restaurarEstadoHistorial(estado, persistirPlantillas = true) {
   const raiz = document.querySelector("#conten");
   if (!raiz || !estado) return;
+  const hijosAnidados = restaurarHijosAnidadosHistorial(estado);
+  if (hijosAnidados) return hijosAnidados;
+  const estructuraAnidada = restaurarEstructuraAnidadaHistorial(estado);
+  if (estructuraAnidada) return estructuraAnidada;
+  const localizado = restaurarBloqueSimpleHistorial(estado);
+  if (localizado) return localizado;
+  const movimiento = restaurarMovimientoSimpleHistorial(estado);
+  if (movimiento) return movimiento;
+  const altaBaja = restaurarAltaBajaSimpleHistorial(estado);
+  if (altaBaja) return altaBaja;
+  const reconciliado = reconciliarSeccionesHistorial(estado);
+  if (reconciliado) return reconciliado;
   const plantilla = document.createElement("template");
   plantilla.content.appendChild(fragmentoPersonalizadoNeoDoc(estado.estructura, true));
 
@@ -13317,6 +16456,7 @@ function restaurarEstadoHistorial(estado, persistirPlantillas = true) {
       throw new Error(`La versión ${versionId} del contenido ${id} está vacía o no es válida.`);
     }
     historialDocumento.idsContenido.set(contenido, id);
+      asignarIdsSeccionesHistorial(contenido, version);
     return { marcador, contenido };
   });
 
@@ -13335,6 +16475,17 @@ function restaurarEstadoHistorial(estado, persistirPlantillas = true) {
   try {
     liberarRecursosContenidos(raiz);
     raiz.replaceChildren(plantilla.content);
+    raiz.toggleAttribute("data-indice-desplegable", Boolean(estado.indiceDesplegable));
+    const controlDesplegable = document.getElementById("indice-desplegable");
+    if (controlDesplegable) controlDesplegable.checked = Boolean(estado.indiceDesplegable);
+    raiz.toggleAttribute("data-indice-una-linea", Boolean(estado.indiceUnaLinea));
+    const controlUnaLinea = document.getElementById("indice-una-linea");
+    if (controlUnaLinea) controlUnaLinea.checked = Boolean(estado.indiceUnaLinea);
+    if (typeof estado.indiceNumerado === "boolean") {
+      raiz.toggleAttribute("data-indice-numerado", estado.indiceNumerado);
+      const control = document.getElementById("indice-numeracion");
+      if (control) control.checked = estado.indiceNumerado;
+    }
     testContenedor();
     document.querySelectorAll("#conten .content:not(.unloaded)").forEach(observeNewContent);
     if (document.body.classList.contains("Edit")) ModeEditar();
@@ -13392,9 +16543,12 @@ function renderizarHistorialDocumento() {
     texto.append(tipo, fecha);
     const accion = document.createElement("span");
     accion.className = "historial-item-accion";
-    accion.textContent = revision.id === historialDocumento.revisionActual ? "Actual" : "Restaurar";
+    accion.textContent = revision.tipo === "Estado inicial" ? "Restaurar" : (revision.id === historialDocumento.revisionActual ? "Actual" : "Restaurar");
     boton.append(texto, accion);
-    boton.addEventListener("click", () => restaurarRevisionHistorial(revision));
+    boton.addEventListener("click", () => {
+      if (revision.tipo === "Estado inicial") restaurarGuardadoInicial();
+      else restaurarRevisionHistorial(revision);
+    });
     lista.appendChild(boton);
   });
   actualizarPuntoSegunHistorial();
@@ -13410,6 +16564,10 @@ function restaurarRevisionHistorial(revision) {
     estructura: revision.estructura,
     referencias: { ...revision.referencias },
     nombrePagina: revision.nombrePagina ?? historialDocumento.estadoActual?.nombrePagina,
+    indiceNumerado: revision.indiceNumerado,
+    indiceUnaLinea: revision.indiceUnaLinea,
+    indiceDesplegable: revision.indiceDesplegable,
+    plantillasPersonalizadas: revision.plantillasPersonalizadas,
     fecha: Date.now()
   };
   const estadoRestaurado = restaurarEstadoHistorial(despues);
@@ -13422,14 +16580,113 @@ function restaurarRevisionHistorial(revision) {
 }
 
 // Finalidad: Restaura guardado inicial.
-function restaurarGuardadoInicial() {
-  const revisionInicial = historialDocumento.estructura.find((revision) => revision.tipo === "Estado inicial")
-    || historialDocumento.estructura[0];
-  restaurarRevisionHistorial(revisionInicial);
+// Conserva el documento recibido antes de restaurar historiales del navegador.
+const documentoGuardadoAlAbrir = document.documentElement.outerHTML;
+
+// Evita solapar lecturas si se pulsa varias veces durante la restauración.
+let restauracionGuardadoEnCurso = false;
+async function restaurarGuardadoInicial() {
+  if (restauracionGuardadoEnCurso) return;
+  restauracionGuardadoEnCurso = true;
+  try { await aplicarRestauracionGuardada(); }
+  finally { restauracionGuardadoEnCurso = false; }
 }
 
+// Restaura el contenido del archivo actual, no una revisión antigua del historial.
+async function aplicarRestauracionGuardada() {
+  let html = documentoGuardadoAlAbrir;
+  if (location.protocol === "http:" || location.protocol === "https:") {
+    try {
+      const respuesta = await fetch(location.href, { cache: "no-store", credentials: "same-origin" });
+      if (!respuesta.ok) throw new Error();
+      html = await respuesta.text();
+    } catch {
+      notificarNeoDoc("No se pudo leer el documento guardado. Comprueba la conexión e inténtalo de nuevo.");
+      return;
+    }
+  }
+  const documento = new DOMParser().parseFromString(html, "text/html");
+  const origen = documento.querySelector("#conten");
+  const raiz = document.querySelector("#conten");
+  if (!origen || !raiz) {
+    notificarNeoDoc("No se encontró el contenido del documento guardado.");
+    return;
+  }
+  const fragmento = fragmentoPersonalizadoNeoDoc(origen.innerHTML, true);
+  const nombre = documento.querySelector("#menu-lateral .nombre p")?.textContent.trim() || documento.title || "NeoDoc";
+  const plantillas = decodificarPlantillasPersonalizadas(documento.getElementById("NeoDocCustomTemplates")?.textContent);
+  clearTimeout(historialDocumento.temporizador);
+  procesarMutacionesHistorial();
+  let antes = historialActivo ? historialDocumento.estadoActual : null;
+  const ultimaRevision = historialActivo ? historialDocumento.estructura.at(-1) : null;
+  const ultimaAccion = historialActivo ? historialDocumento.acciones.at(-1) : null;
+  const sustituirRestauracion = ultimaRevision?.id === historialDocumento.revisionActual
+    && ultimaRevision?.descripcion === "Restaurado desde el archivo guardado."
+    && ultimaAccion?.descripcion === "Restaurado desde el archivo guardado."
+    && historialDocumento.posicionAcciones === historialDocumento.acciones.length;
+  historialDocumento.restaurando = true;
+  historialDocumento.observador?.disconnect();
+  try {
+    liberarRecursosContenidos(raiz);
+    raiz.replaceChildren(fragmento);
+    raiz.toggleAttribute("data-indice-desplegable", origen.hasAttribute("data-indice-desplegable"));
+    const controlDesplegable = document.getElementById("indice-desplegable");
+    if (controlDesplegable) controlDesplegable.checked = raiz.hasAttribute("data-indice-desplegable");
+    raiz.toggleAttribute("data-indice-una-linea", origen.hasAttribute("data-indice-una-linea"));
+    const controlUnaLinea = document.getElementById("indice-una-linea");
+    if (controlUnaLinea) controlUnaLinea.checked = raiz.hasAttribute("data-indice-una-linea");
+    raiz.toggleAttribute("data-indice-numerado", origen.hasAttribute("data-indice-numerado"));
+    const control = document.getElementById("indice-numeracion");
+    if (control) control.checked = raiz.hasAttribute("data-indice-numerado");
+    const campoNombre = document.querySelector("#menu-lateral .nombre p");
+    if (campoNombre) campoNombre.textContent = nombre;
+    document.title = nombre;
+    establecerPlantillasPersonalizadas(plantillas || []);
+    for (const id of ["CustomStyle", "CustomStyleManual", "NeoDocCustomScript"]) {
+      const actual = document.getElementById(id);
+      const guardado = documento.getElementById(id);
+      if (actual && guardado) actual.textContent = guardado.textContent;
+    }
+    customStyleConfig = parseCustomStyleConfig(document.getElementById("CustomStyle").textContent);
+    const editorCss = document.getElementById("CustomStyleEdit");
+    const editorJs = document.getElementById("CustomScriptEdit");
+    if (editorCss) editorCss.value = obtenerEstiloManualCustom().textContent.trim();
+    if (editorJs) editorJs.value = leerCodigoPersonalizadoNeoDoc();
+    renderCustomStyleControls();
+    testContenedor();
+    document.querySelectorAll("#conten .content:not(.unloaded)").forEach(observeNewContent);
+    if (document.body.classList.contains("Edit")) ModeEditar(); else ModeView();
+    UpdateTitulos();
+  } finally {
+    historialDocumento.restaurando = false;
+    if (historialActivo) observarCambiosHistorial(raiz);
+  }
+  if (historialActivo) {
+    const despues = crearEstadoHistorial();
+    estadoGuardadoNeoDoc = despues;
+    if (sustituirRestauracion) {
+      antes = ultimaAccion.antes;
+      historialDocumento.acciones.pop();
+      historialDocumento.posicionAcciones = historialDocumento.acciones.length;
+      historialDocumento.estructura.pop();
+      historialDocumento.revisionActual = historialDocumento.estructura.at(-1)?.id || null;
+    }
+    if (antes && despues && sonEstadosIguales(antes, despues)) {
+      historialDocumento.estadoActual = despues;
+      renderizarHistorialDocumento();
+      guardarHistorialPersistido();
+    } else {
+      registrarAccionHistorial("Restauración", antes, despues, "Restaurado desde el archivo guardado.");
+    }
+    actualizarPuntoSegunHistorial();
+  } else {
+    document.body.classList.remove("documento-pendiente");
+  }
+}
+
+
 // Finalidad: Limpia historial documento.
-function limpiarHistorialDocumento() {
+async function limpiarHistorialDocumento() {
   if (!window.confirm("Se borrarán los pasos intermedios y se conservarán el estado inicial del archivo y el actual. Esta acción no se puede deshacer desde el historial. ¿Continuar?")) return;
   clearTimeout(historialDocumento.temporizador);
   procesarMutacionesHistorial();
@@ -13446,8 +16703,14 @@ function limpiarHistorialDocumento() {
   const estadoRevisionActual = revisionActual && {
     estructura: revisionActual.estructura,
     referencias: revisionActual.referencias,
-    nombrePagina: revisionActual.nombrePagina
+    nombrePagina: revisionActual.nombrePagina,
+    indiceNumerado: revisionActual.indiceNumerado,
+    indiceUnaLinea: revisionActual.indiceUnaLinea,
+    indiceDesplegable: revisionActual.indiceDesplegable,
+    plantillasPersonalizadas: revisionActual.plantillasPersonalizadas
   };
+  const estadoRestauradoDelArchivo = revisionActual?.descripcion === "Restaurado desde el archivo guardado."
+    && sonEstadosIguales(estadoActual, estadoRevisionActual);
   const revisionConservada = revisionActual && sonEstadosIguales(estadoActual, estadoRevisionActual)
     ? revisionActual
     : {
@@ -13455,17 +16718,25 @@ function limpiarHistorialDocumento() {
         estructura: estadoActual.estructura,
         referencias: { ...estadoActual.referencias },
         nombrePagina: estadoActual.nombrePagina,
+        indiceNumerado: estadoActual.indiceNumerado,
+    indiceUnaLinea: estadoActual.indiceUnaLinea,
+    indiceDesplegable: estadoActual.indiceDesplegable,
+        plantillasPersonalizadas: estadoActual.plantillasPersonalizadas,
         tipo: "Punto de guardado",
         fecha: Date.now(),
         descripcion: "Punto de guardado"
       };
 
-  const revisionesConservadas = revisionInicialConservada && revisionInicialConservada.id !== revisionConservada.id
-    ? [revisionInicialConservada, revisionConservada]
-    : [revisionConservada];
+  const revisionFinal = estadoRestauradoDelArchivo
+    ? { ...revisionConservada, tipo: "Estado inicial", descripcion: "Estado inicial", puntoGuardado: false }
+    : revisionConservada;
+  const revisionesConservadas = estadoRestauradoDelArchivo ? [revisionFinal]
+    : revisionInicialConservada && revisionInicialConservada.id !== revisionFinal.id
+      ? [revisionInicialConservada, revisionFinal]
+      : [revisionFinal];
   historialDocumento.estadoActual = estadoActual;
   historialDocumento.estructura = revisionesConservadas;
-  historialDocumento.revisionActual = revisionConservada.id;
+  historialDocumento.revisionActual = revisionFinal.id;
   historialDocumento.acciones = [];
   historialDocumento.posicionAcciones = 0;
   const versionesConservadas = new Set(revisionesConservadas.flatMap((revision) => Object.values(revision.referencias || {})));
@@ -13473,17 +16744,41 @@ function limpiarHistorialDocumento() {
   historialDocumento.nivelRetencion = null;
   actualizarIndicesVersionesHistorial();
   renderizarHistorialDocumento();
-  guardarHistorialPersistido();
+  if (!estadoRestauradoDelArchivo) { guardarHistorialPersistido(); return; }
+  try {
+    clearTimeout(temporizadorHistorialArchivo);
+    clearTimeout(estadoNeoDoc.temporizador);
+    for (let i = 0; i < 100 && (escrituraHistorialArchivo || SaveHTML.enCurso); i++) {
+      await new Promise((resolver) => setTimeout(resolver, 50));
+    }
+    if (escrituraHistorialArchivo || SaveHTML.enCurso) throw new Error("Hay un guardado en curso. Inténtalo de nuevo.");
+    if (estadoNeoDoc.autorizado) {
+      await escribirHistorialArchivo();
+      if (!document.getElementById("historial-conflicto").hidden) throw new Error("No se pudo guardar el historial en el servidor.");
+    }
+    const respuesta = await peticionNeoDoc("cerrar");
+    if (respuesta.status !== 204) throw new Error("No se pudo cerrar la sesión.");
+    estadoNeoDoc.automatico = false;
+    estadoNeoDoc.recordado = false;
+    estadoNeoDoc.autorizado = false;
+    estadoNeoDoc.historialCargado = false;
+    document.getElementById("guardado-automatico-activo").checked = false;
+    indicarGuardadoAutomatico("Sesión cerrada. Vuelve a identificarte para guardar.");
+    localStorage.removeItem(CLAVE_HISTORIAL_DOCUMENTO);
+    sessionStorage.removeItem(CLAVE_BORRADOR_HISTORIAL);
+  } catch (error) {
+    notificarNeoDoc(error.message || "No se pudieron eliminar los datos de sesión.");
+  }
 }
 
 // Finalidad: Procesa mutaciones historial.
-function procesarMutacionesHistorial() {
+function procesarMutacionesHistorial(descripcion = "") {
   if (!historialActivo || historialDocumento.restaurando) return;
   const antes = historialDocumento.estadoActual;
   const despues = crearEstadoHistorial();
   if (!antes || !despues || sonEstadosIguales(antes, despues)) return;
   const tipo = tipoCambioHistorial(antes, despues);
-  registrarAccionHistorial(tipo, antes, despues, descripcionCambioHistorial(tipo, antes, despues));
+  registrarAccionHistorial(tipo, antes, despues, typeof descripcion === "string" && descripcion ? descripcion : descripcionCambioHistorial(tipo, antes, despues));
 }
 
 // Finalidad: Programa captura historial.
@@ -13502,6 +16797,8 @@ function deshacerRehacerHistorial(event) {
   const objetivo = event.target instanceof Element ? event.target : null;
   const estaEditandoNombrePagina = objetivo?.closest("#menu-lateral .nombre p");
   if (!objetivo) return;
+  // El editor de ecuaciones dispone de su propio historial y cursor.
+  if (objetivo.closest(".content.ecuacion .math")) return;
   const dentroDelDocumento = objetivo.closest("#conten");
   const dentroDeCampoDeConfiguracion = objetivo.closest("input, textarea, select, [contenteditable='true']");
   if (!dentroDelDocumento && !estaEditandoNombrePagina
@@ -13540,6 +16837,7 @@ function iniciarHistorialDocumento() {
 
   if (historialActivo) {
     const inicial = crearEstadoHistorial();
+    estadoGuardadoNeoDoc = inicial;
     historialDocumento.estadoActual = inicial;
     if (inicial) revisionHistorialDeEstado(inicial, "Estado inicial");
   }
@@ -13573,7 +16871,7 @@ function iniciarHistorialDocumento() {
         programarGuardadoAutomatico();
       }
     });
-    document.querySelectorAll("#conten, #menu-lateral .nombre p, #CustomStyle, #CustomStyleManual, #NeoDocCustomTemplates")
+    document.querySelectorAll("#conten, #menu-lateral .nombre p, #CustomStyle, #CustomStyleManual, #NeoDocCustomScript, #NeoDocCustomTemplates")
       .forEach((elemento) => observarGuardado.observe(elemento, { subtree: true, childList: true, characterData: true, attributes: true }));
     observarGuardado.observe(document.body, { attributes: true, attributeFilter: ["class"], attributeOldValue: true });
     cargarEstadoNeoDoc().then(async () => {
@@ -13688,13 +16986,7 @@ async function CopyCode(button) {
 }
 
 
-/*
------------------------------------------
-  Highlight.js v11.8.0 (git: 65687a907b)
-  (c) 2006-2023 undefined and other contributors
-  License: BSD-3-Clause
------------------------------------------
-*/
+/* Highlight.js 11.8.0: licencia BSD-3-Clause en la cabecera. */
 var hljs=function(){"use strict";function e(n){return n instanceof Map?n.clear=n.delete=n.set=()=>{throw Error("map is read-only")}:n instanceof Set&&(n.add=n.clear=n.delete=()=>{throw Error("set is read-only")}),Object.freeze(n),Object.getOwnPropertyNames(n).forEach((t=>{const a=n[t],i=typeof a;"object"!==i&&"function"!==i||Object.isFrozen(a)||e(a)})),n}class n{constructor(e){void 0===e.data&&(e.data={}),this.data=e.data,this.isMatchIgnored=!1}ignoreMatch(){this.isMatchIgnored=!0}}function t(e){return e.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#x27;")}function a(e,...n){const t=Object.create(null);for(const n in e)t[n]=e[n];return n.forEach((e=>{for(const n in e)t[n]=e[n]})),t}const i=e=>!!e.scope;class r{constructor(e,n){this.buffer="",this.classPrefix=n.classPrefix,e.walk(this)}addText(e){this.buffer+=t(e)}openNode(e){if(!i(e))return;const n=((e,{prefix:n})=>{if(e.startsWith("language:"))return e.replace("language:","language-");if(e.includes(".")){const t=e.split(".");return[`${n}${t.shift()}`,...t.map(((e,n)=>`${e}${"_".repeat(n+1)}`))].join(" ")}return`${n}${e}`})(e.scope,{prefix:this.classPrefix});this.span(n)}closeNode(e){i(e)&&(this.buffer+="</span>")}value(){return this.buffer}span(e){this.buffer+=`<span class="${e}">`}}const s=(e={})=>{const n={children:[]};return Object.assign(n,e),n};class o{constructor(){this.rootNode=s(),this.stack=[this.rootNode]}get top(){return this.stack[this.stack.length-1]}get root(){return this.rootNode}add(e){this.top.children.push(e)}openNode(e){const n=s({scope:e});this.add(n),this.stack.push(n)}closeNode(){if(this.stack.length>1)return this.stack.pop()}closeAllNodes(){for(;this.closeNode(););}toJSON(){return JSON.stringify(this.rootNode,null,4)}walk(e){return this.constructor._walk(e,this.rootNode)}static _walk(e,n){return"string"==typeof n?e.addText(n):n.children&&(e.openNode(n),n.children.forEach((n=>this._walk(e,n))),e.closeNode(n)),e}static _collapse(e){"string"!=typeof e&&e.children&&(e.children.every((e=>"string"==typeof e))?e.children=[e.children.join("")]:e.children.forEach((e=>{o._collapse(e)})))}}class l extends o{constructor(e){super(),this.options=e}addText(e){""!==e&&this.add(e)}startScope(e){this.openNode(e)}endScope(){this.closeNode()}__addSublanguage(e,n){const t=e.root;n&&(t.scope="language:"+n),this.add(t)}toHTML(){return new r(this,this.options).value()}finalize(){return this.closeAllNodes(),!0}}function c(e){return e?"string"==typeof e?e:e.source:null}function d(e){return b("(?=",e,")")}function g(e){return b("(?:",e,")*")}function u(e){return b("(?:",e,")?")}function b(...e){return e.map((e=>c(e))).join("")}function m(...e){const n=(e=>{const n=e[e.length-1];return"object"==typeof n&&n.constructor===Object?(e.splice(e.length-1,1),n):{}})(e);return"("+(n.capture?"":"?:")+e.map((e=>c(e))).join("|")+")"}function p(e){return RegExp(e.toString()+"|").exec("").length-1}const _=/\[(?:[^\\\]]|\\.)*\]|\(\??|\\([1-9][0-9]*)|\\./;function h(e,{joinWith:n}){let t=0;return e.map((e=>{t+=1;const n=t;let a=c(e),i="";for(;a.length>0;){const e=_.exec(a);if(!e){i+=a;break}i+=a.substring(0,e.index),a=a.substring(e.index+e[0].length),"\\"===e[0][0]&&e[1]?i+="\\"+(Number(e[1])+n):(i+=e[0],"("===e[0]&&t++)}return i})).map((e=>`(${e})`)).join(n)}const f="[a-zA-Z]\\w*",E="[a-zA-Z_]\\w*",y="\\b\\d+(\\.\\d+)?",N="(-?)(\\b0[xX][a-fA-F0-9]+|(\\b\\d+(\\.\\d*)?|\\.\\d+)([eE][-+]?\\d+)?)",w="\\b(0b[01]+)",v={begin:"\\\\[\\s\\S]",relevance:0},O={scope:"string",begin:"'",end:"'",illegal:"\\n",contains:[v]},k={scope:"string",begin:'"',end:'"',illegal:"\\n",contains:[v]},x=(e,n,t={})=>{const i=a({scope:"comment",begin:e,end:n,contains:[]},t);i.contains.push({scope:"doctag",begin:"[ ]*(?=(TODO|FIXME|NOTE|BUG|OPTIMIZE|HACK|XXX):)",end:/(TODO|FIXME|NOTE|BUG|OPTIMIZE|HACK|XXX):/,excludeBegin:!0,relevance:0});const r=m("I","a","is","so","us","to","at","if","in","it","on",/[A-Za-z]+['](d|ve|re|ll|t|s|n)/,/[A-Za-z]+[-][a-z]+/,/[A-Za-z][a-z]{2,}/);return i.contains.push({begin:b(/[ ]+/,"(",r,/[.]?[:]?([.][ ]|[ ])/,"){3}")}),i},M=x("//","$"),S=x("/\\*","\\*/"),A=x("#","$");var C=Object.freeze({__proto__:null,MATCH_NOTHING_RE:/\b\B/,IDENT_RE:f,UNDERSCORE_IDENT_RE:E,NUMBER_RE:y,C_NUMBER_RE:N,BINARY_NUMBER_RE:w,RE_STARTERS_RE:"!|!=|!==|%|%=|&|&&|&=|\\*|\\*=|\\+|\\+=|,|-|-=|/=|/|:|;|<<|<<=|<=|<|===|==|=|>>>=|>>=|>=|>>>|>>|>|\\?|\\[|\\{|\\(|\\^|\\^=|\\||\\|=|\\|\\||~",SHEBANG:(e={})=>{const n=/^#![ ]*\//;return e.binary&&(e.begin=b(n,/.*\b/,e.binary,/\b.*/)),a({scope:"meta",begin:n,end:/$/,relevance:0,"on:begin":(e,n)=>{0!==e.index&&n.ignoreMatch()}},e)},BACKSLASH_ESCAPE:v,APOS_STRING_MODE:O,QUOTE_STRING_MODE:k,PHRASAL_WORDS_MODE:{begin:/\b(a|an|the|are|I'm|isn't|don't|doesn't|won't|but|just|should|pretty|simply|enough|gonna|going|wtf|so|such|will|you|your|they|like|more)\b/},COMMENT:x,C_LINE_COMMENT_MODE:M,C_BLOCK_COMMENT_MODE:S,HASH_COMMENT_MODE:A,NUMBER_MODE:{scope:"number",begin:y,relevance:0},C_NUMBER_MODE:{scope:"number",begin:N,relevance:0},BINARY_NUMBER_MODE:{scope:"number",begin:w,relevance:0},REGEXP_MODE:{begin:/(?=\/[^/\n]*\/)/,contains:[{scope:"regexp",begin:/\//,end:/\/[gimuy]*/,illegal:/\n/,contains:[v,{begin:/\[/,end:/\]/,relevance:0,contains:[v]}]}]},TITLE_MODE:{scope:"title",begin:f,relevance:0},UNDERSCORE_TITLE_MODE:{scope:"title",begin:E,relevance:0},METHOD_GUARD:{begin:"\\.\\s*"+E,relevance:0},END_SAME_AS_BEGIN:e=>Object.assign(e,{"on:begin":(e,n)=>{n.data._beginMatch=e[1]},"on:end":(e,n)=>{n.data._beginMatch!==e[1]&&n.ignoreMatch()}})});function T(e,n){"."===e.input[e.index-1]&&n.ignoreMatch()}function R(e,n){void 0!==e.className&&(e.scope=e.className,delete e.className)}function D(e,n){n&&e.beginKeywords&&(e.begin="\\b("+e.beginKeywords.split(" ").join("|")+")(?!\\.)(?=\\b|\\s)",e.__beforeBegin=T,e.keywords=e.keywords||e.beginKeywords,delete e.beginKeywords,void 0===e.relevance&&(e.relevance=0))}function I(e,n){Array.isArray(e.illegal)&&(e.illegal=m(...e.illegal))}function L(e,n){if(e.match){if(e.begin||e.end)throw Error("begin & end are not supported with match");e.begin=e.match,delete e.match}}function B(e,n){void 0===e.relevance&&(e.relevance=1)}const $=(e,n)=>{if(!e.beforeMatch)return;if(e.starts)throw Error("beforeMatch cannot be used with starts");const t=Object.assign({},e);Object.keys(e).forEach((n=>{delete e[n]})),e.keywords=t.keywords,e.begin=b(t.beforeMatch,d(t.begin)),e.starts={relevance:0,contains:[Object.assign(t,{endsParent:!0})]},e.relevance=0,delete t.beforeMatch},z=["of","and","for","in","not","or","if","then","parent","list","value"],F="keyword";function U(e,n,t=F){const a=Object.create(null);return"string"==typeof e?i(t,e.split(" ")):Array.isArray(e)?i(t,e):Object.keys(e).forEach((t=>{Object.assign(a,U(e[t],n,t))})),a;function i(e,t){n&&(t=t.map((e=>e.toLowerCase()))),t.forEach((n=>{const t=n.split("|");a[t[0]]=[e,j(t[0],t[1])]}))}}function j(e,n){return n?Number(n):(e=>z.includes(e.toLowerCase()))(e)?0:1}const P={},K=e=>{console.error(e)},q=(e,...n)=>{console.log("WARN: "+e,...n)},H=(e,n)=>{P[`${e}/${n}`]||(console.log(`Deprecated as of ${e}. ${n}`),P[`${e}/${n}`]=!0)},G=Error();function Z(e,n,{key:t}){let a=0;const i=e[t],r={},s={};for(let e=1;e<=n.length;e++)s[e+a]=i[e],r[e+a]=!0,a+=p(n[e-1]);e[t]=s,e[t]._emit=r,e[t]._multi=!0}function W(e){(e=>{e.scope&&"object"==typeof e.scope&&null!==e.scope&&(e.beginScope=e.scope,delete e.scope)})(e),"string"==typeof e.beginScope&&(e.beginScope={_wrap:e.beginScope}),"string"==typeof e.endScope&&(e.endScope={_wrap:e.endScope}),(e=>{if(Array.isArray(e.begin)){if(e.skip||e.excludeBegin||e.returnBegin)throw K("skip, excludeBegin, returnBegin not compatible with beginScope: {}"),G;if("object"!=typeof e.beginScope||null===e.beginScope)throw K("beginScope must be object"),G;Z(e,e.begin,{key:"beginScope"}),e.begin=h(e.begin,{joinWith:""})}})(e),(e=>{if(Array.isArray(e.end)){if(e.skip||e.excludeEnd||e.returnEnd)throw K("skip, excludeEnd, returnEnd not compatible with endScope: {}"),G;if("object"!=typeof e.endScope||null===e.endScope)throw K("endScope must be object"),G;Z(e,e.end,{key:"endScope"}),e.end=h(e.end,{joinWith:""})}})(e)}function Q(e){function n(n,t){return RegExp(c(n),"m"+(e.case_insensitive?"i":"")+(e.unicodeRegex?"u":"")+(t?"g":""))}class t{constructor(){this.matchIndexes={},this.regexes=[],this.matchAt=1,this.position=0}addRule(e,n){n.position=this.position++,this.matchIndexes[this.matchAt]=n,this.regexes.push([n,e]),this.matchAt+=p(e)+1}compile(){0===this.regexes.length&&(this.exec=()=>null);const e=this.regexes.map((e=>e[1]));this.matcherRe=n(h(e,{joinWith:"|"}),!0),this.lastIndex=0}exec(e){this.matcherRe.lastIndex=this.lastIndex;const n=this.matcherRe.exec(e);if(!n)return null;const t=n.findIndex(((e,n)=>n>0&&void 0!==e)),a=this.matchIndexes[t];return n.splice(0,t),Object.assign(n,a)}}class i{constructor(){this.rules=[],this.multiRegexes=[],this.count=0,this.lastIndex=0,this.regexIndex=0}getMatcher(e){if(this.multiRegexes[e])return this.multiRegexes[e];const n=new t;return this.rules.slice(e).forEach((([e,t])=>n.addRule(e,t))),n.compile(),this.multiRegexes[e]=n,n}resumingScanAtSamePosition(){return 0!==this.regexIndex}considerAll(){this.regexIndex=0}addRule(e,n){this.rules.push([e,n]),"begin"===n.type&&this.count++}exec(e){const n=this.getMatcher(this.regexIndex);n.lastIndex=this.lastIndex;let t=n.exec(e);if(this.resumingScanAtSamePosition())if(t&&t.index===this.lastIndex);else{const n=this.getMatcher(0);n.lastIndex=this.lastIndex+1,t=n.exec(e)}return t&&(this.regexIndex+=t.position+1,this.regexIndex===this.count&&this.considerAll()),t}}if(e.compilerExtensions||(e.compilerExtensions=[]),e.contains&&e.contains.includes("self"))throw Error("ERR: contains `self` is not supported at the top-level of a language.  See documentation.");return e.classNameAliases=a(e.classNameAliases||{}),function t(r,s){const o=r;if(r.isCompiled)return o;[R,L,W,$].forEach((e=>e(r,s))),e.compilerExtensions.forEach((e=>e(r,s))),r.__beforeBegin=null,[D,I,B].forEach((e=>e(r,s))),r.isCompiled=!0;let l=null;return"object"==typeof r.keywords&&r.keywords.$pattern&&(r.keywords=Object.assign({},r.keywords),l=r.keywords.$pattern,delete r.keywords.$pattern),l=l||/\w+/,r.keywords&&(r.keywords=U(r.keywords,e.case_insensitive)),o.keywordPatternRe=n(l,!0),s&&(r.begin||(r.begin=/\B|\b/),o.beginRe=n(o.begin),r.end||r.endsWithParent||(r.end=/\B|\b/),r.end&&(o.endRe=n(o.end)),o.terminatorEnd=c(o.end)||"",r.endsWithParent&&s.terminatorEnd&&(o.terminatorEnd+=(r.end?"|":"")+s.terminatorEnd)),r.illegal&&(o.illegalRe=n(r.illegal)),r.contains||(r.contains=[]),r.contains=[].concat(...r.contains.map((e=>(e=>(e.variants&&!e.cachedVariants&&(e.cachedVariants=e.variants.map((n=>a(e,{variants:null},n)))),e.cachedVariants?e.cachedVariants:X(e)?a(e,{starts:e.starts?a(e.starts):null}):Object.isFrozen(e)?a(e):e))("self"===e?r:e)))),r.contains.forEach((e=>{t(e,o)})),r.starts&&t(r.starts,s),o.matcher=(e=>{const n=new i;return e.contains.forEach((e=>n.addRule(e.begin,{rule:e,type:"begin"}))),e.terminatorEnd&&n.addRule(e.terminatorEnd,{type:"end"}),e.illegal&&n.addRule(e.illegal,{type:"illegal"}),n})(o),o}(e)}function X(e){return!!e&&(e.endsWithParent||X(e.starts))}class V extends Error{constructor(e,n){super(e),this.name="HTMLInjectionError",this.html=n}}const J=t,Y=a,ee=Symbol("nomatch"),ne=t=>{const a=Object.create(null),i=Object.create(null),r=[];let s=!0;const o="Could not find the language '{}', did you forget to load/include a language module?",c={disableAutodetect:!0,name:"Plain text",contains:[]};let p={ignoreUnescapedHTML:!1,throwUnescapedHTML:!1,noHighlightRe:/^(no-?highlight)$/i,languageDetectRe:/\blang(?:uage)?-([\w-]+)\b/i,classPrefix:"hljs-",cssSelector:"pre code",languages:null,__emitter:l};function _(e){return p.noHighlightRe.test(e)}function h(e,n,t){let a="",i="";"object"==typeof n?(a=e,t=n.ignoreIllegals,i=n.language):(H("10.7.0","highlight(lang, code, ...args) has been deprecated."),H("10.7.0","Please use highlight(code, options) instead.\nhttps://github.com/highlightjs/highlight.js/issues/2277"),i=e,a=n),void 0===t&&(t=!0);const r={code:a,language:i};x("before:highlight",r);const s=r.result?r.result:f(r.language,r.code,t);return s.code=r.code,x("after:highlight",s),s}function f(e,t,i,r){const l=Object.create(null);function c(){if(!x.keywords)return void S.addText(A);let e=0;x.keywordPatternRe.lastIndex=0;let n=x.keywordPatternRe.exec(A),t="";for(;n;){t+=A.substring(e,n.index);const i=w.case_insensitive?n[0].toLowerCase():n[0],r=(a=i,x.keywords[a]);if(r){const[e,a]=r;if(S.addText(t),t="",l[i]=(l[i]||0)+1,l[i]<=7&&(C+=a),e.startsWith("_"))t+=n[0];else{const t=w.classNameAliases[e]||e;g(n[0],t)}}else t+=n[0];e=x.keywordPatternRe.lastIndex,n=x.keywordPatternRe.exec(A)}var a;t+=A.substring(e),S.addText(t)}function d(){null!=x.subLanguage?(()=>{if(""===A)return;let e=null;if("string"==typeof x.subLanguage){if(!a[x.subLanguage])return void S.addText(A);e=f(x.subLanguage,A,!0,M[x.subLanguage]),M[x.subLanguage]=e._top}else e=E(A,x.subLanguage.length?x.subLanguage:null);x.relevance>0&&(C+=e.relevance),S.__addSublanguage(e._emitter,e.language)})():c(),A=""}function g(e,n){""!==e&&(S.startScope(n),S.addText(e),S.endScope())}function u(e,n){let t=1;const a=n.length-1;for(;t<=a;){if(!e._emit[t]){t++;continue}const a=w.classNameAliases[e[t]]||e[t],i=n[t];a?g(i,a):(A=i,c(),A=""),t++}}function b(e,n){return e.scope&&"string"==typeof e.scope&&S.openNode(w.classNameAliases[e.scope]||e.scope),e.beginScope&&(e.beginScope._wrap?(g(A,w.classNameAliases[e.beginScope._wrap]||e.beginScope._wrap),A=""):e.beginScope._multi&&(u(e.beginScope,n),A="")),x=Object.create(e,{parent:{value:x}}),x}function m(e,t,a){let i=((e,n)=>{const t=e&&e.exec(n);return t&&0===t.index})(e.endRe,a);if(i){if(e["on:end"]){const a=new n(e);e["on:end"](t,a),a.isMatchIgnored&&(i=!1)}if(i){for(;e.endsParent&&e.parent;)e=e.parent;return e}}if(e.endsWithParent)return m(e.parent,t,a)}function _(e){return 0===x.matcher.regexIndex?(A+=e[0],1):(D=!0,0)}function h(e){const n=e[0],a=t.substring(e.index),i=m(x,e,a);if(!i)return ee;const r=x;x.endScope&&x.endScope._wrap?(d(),g(n,x.endScope._wrap)):x.endScope&&x.endScope._multi?(d(),u(x.endScope,e)):r.skip?A+=n:(r.returnEnd||r.excludeEnd||(A+=n),d(),r.excludeEnd&&(A=n));do{x.scope&&S.closeNode(),x.skip||x.subLanguage||(C+=x.relevance),x=x.parent}while(x!==i.parent);return i.starts&&b(i.starts,e),r.returnEnd?0:n.length}let y={};function N(a,r){const o=r&&r[0];if(A+=a,null==o)return d(),0;if("begin"===y.type&&"end"===r.type&&y.index===r.index&&""===o){if(A+=t.slice(r.index,r.index+1),!s){const n=Error(`0 width match regex (${e})`);throw n.languageName=e,n.badRule=y.rule,n}return 1}if(y=r,"begin"===r.type)return(e=>{const t=e[0],a=e.rule,i=new n(a),r=[a.__beforeBegin,a["on:begin"]];for(const n of r)if(n&&(n(e,i),i.isMatchIgnored))return _(t);return a.skip?A+=t:(a.excludeBegin&&(A+=t),d(),a.returnBegin||a.excludeBegin||(A=t)),b(a,e),a.returnBegin?0:t.length})(r);if("illegal"===r.type&&!i){const e=Error('Illegal lexeme "'+o+'" for mode "'+(x.scope||"<unnamed>")+'"');throw e.mode=x,e}if("end"===r.type){const e=h(r);if(e!==ee)return e}if("illegal"===r.type&&""===o)return 1;if(R>1e5&&R>3*r.index)throw Error("potential infinite loop, way more iterations than matches");return A+=o,o.length}const w=v(e);if(!w)throw K(o.replace("{}",e)),Error('Unknown language: "'+e+'"');const O=Q(w);let k="",x=r||O;const M={},S=new p.__emitter(p);(()=>{const e=[];for(let n=x;n!==w;n=n.parent)n.scope&&e.unshift(n.scope);e.forEach((e=>S.openNode(e)))})();let A="",C=0,T=0,R=0,D=!1;try{if(w.__emitTokens)w.__emitTokens(t,S);else{for(x.matcher.considerAll();;){R++,D?D=!1:x.matcher.considerAll(),x.matcher.lastIndex=T;const e=x.matcher.exec(t);if(!e)break;const n=N(t.substring(T,e.index),e);T=e.index+n}N(t.substring(T))}return S.finalize(),k=S.toHTML(),{language:e,value:k,relevance:C,illegal:!1,_emitter:S,_top:x}}catch(n){if(n.message&&n.message.includes("Illegal"))return{language:e,value:J(t),illegal:!0,relevance:0,_illegalBy:{message:n.message,index:T,context:t.slice(T-100,T+100),mode:n.mode,resultSoFar:k},_emitter:S};if(s)return{language:e,value:J(t),illegal:!1,relevance:0,errorRaised:n,_emitter:S,_top:x};throw n}}function E(e,n){n=n||p.languages||Object.keys(a);const t=(e=>{const n={value:J(e),illegal:!1,relevance:0,_top:c,_emitter:new p.__emitter(p)};return n._emitter.addText(e),n})(e),i=n.filter(v).filter(k).map((n=>f(n,e,!1)));i.unshift(t);const r=i.sort(((e,n)=>{if(e.relevance!==n.relevance)return n.relevance-e.relevance;if(e.language&&n.language){if(v(e.language).supersetOf===n.language)return 1;if(v(n.language).supersetOf===e.language)return-1}return 0})),[s,o]=r,l=s;return l.secondBest=o,l}function y(e){let n=null;const t=(e=>{let n=e.className+" ";n+=e.parentNode?e.parentNode.className:"";const t=p.languageDetectRe.exec(n);if(t){const n=v(t[1]);return n||(q(o.replace("{}",t[1])),q("Falling back to no-highlight mode for this block.",e)),n?t[1]:"no-highlight"}return n.split(/\s+/).find((e=>_(e)||v(e)))})(e);if(_(t))return;if(x("before:highlightElement",{el:e,language:t}),e.children.length>0&&(p.ignoreUnescapedHTML||(console.warn("One of your code blocks includes unescaped HTML. This is a potentially serious security risk."),console.warn("https://github.com/highlightjs/highlight.js/wiki/security"),console.warn("The element with unescaped HTML:"),console.warn(e)),p.throwUnescapedHTML))throw new V("One of your code blocks includes unescaped HTML.",e.innerHTML);n=e;const a=n.textContent,r=t?h(a,{language:t,ignoreIllegals:!0}):E(a);e.innerHTML=r.value,((e,n,t)=>{const a=n&&i[n]||t;e.classList.add("hljs"),e.classList.add("language-"+a)})(e,t,r.language),e.result={language:r.language,re:r.relevance,relevance:r.relevance},r.secondBest&&(e.secondBest={language:r.secondBest.language,relevance:r.secondBest.relevance}),x("after:highlightElement",{el:e,result:r,text:a})}let N=!1;function w(){"loading"!==document.readyState?document.querySelectorAll(p.cssSelector).forEach(y):N=!0}function v(e){return e=(e||"").toLowerCase(),a[e]||a[i[e]]}function O(e,{languageName:n}){"string"==typeof e&&(e=[e]),e.forEach((e=>{i[e.toLowerCase()]=n}))}function k(e){const n=v(e);return n&&!n.disableAutodetect}function x(e,n){const t=e;r.forEach((e=>{e[t]&&e[t](n)}))}"undefined"!=typeof window&&window.addEventListener&&window.addEventListener("DOMContentLoaded",(()=>{N&&w()}),!1),Object.assign(t,{highlight:h,highlightAuto:E,highlightAll:w,highlightElement:y,highlightBlock:e=>(H("10.7.0","highlightBlock will be removed entirely in v12.0"),H("10.7.0","Please use highlightElement now."),y(e)),configure:e=>{p=Y(p,e)},initHighlighting:()=>{w(),H("10.6.0","initHighlighting() deprecated.  Use highlightAll() now.")},initHighlightingOnLoad:()=>{w(),H("10.6.0","initHighlightingOnLoad() deprecated.  Use highlightAll() now.")},registerLanguage:(e,n)=>{let i=null;try{i=n(t)}catch(n){if(K("Language definition for '{}' could not be registered.".replace("{}",e)),!s)throw n;K(n),i=c}i.name||(i.name=e),a[e]=i,i.rawDefinition=n.bind(null,t),i.aliases&&O(i.aliases,{languageName:e})},unregisterLanguage:e=>{delete a[e];for(const n of Object.keys(i))i[n]===e&&delete i[n]},listLanguages:()=>Object.keys(a),getLanguage:v,registerAliases:O,autoDetection:k,inherit:Y,addPlugin:e=>{(e=>{e["before:highlightBlock"]&&!e["before:highlightElement"]&&(e["before:highlightElement"]=n=>{e["before:highlightBlock"](Object.assign({block:n.el},n))}),e["after:highlightBlock"]&&!e["after:highlightElement"]&&(e["after:highlightElement"]=n=>{e["after:highlightBlock"](Object.assign({block:n.el},n))})})(e),r.push(e)},removePlugin:e=>{const n=r.indexOf(e);-1!==n&&r.splice(n,1)}}),t.debugMode=()=>{s=!1},t.safeMode=()=>{s=!0},t.versionString="11.8.0",t.regex={concat:b,lookahead:d,either:m,optional:u,anyNumberOfTimes:g};for(const n in C)"object"==typeof C[n]&&e(C[n]);return Object.assign(t,C),t},te=ne({});te.newInstance=()=>ne({});var ae=te;const ie=e=>({IMPORTANT:{scope:"meta",begin:"!important"},BLOCK_COMMENT:e.C_BLOCK_COMMENT_MODE,HEXCOLOR:{scope:"number",begin:/#(([0-9a-fA-F]{3,4})|(([0-9a-fA-F]{2}){3,4}))\b/},FUNCTION_DISPATCH:{className:"built_in",begin:/[\w-]+(?=\()/},ATTRIBUTE_SELECTOR_MODE:{scope:"selector-attr",begin:/\[/,end:/\]/,illegal:"$",contains:[e.APOS_STRING_MODE,e.QUOTE_STRING_MODE]},CSS_NUMBER_MODE:{scope:"number",begin:e.NUMBER_RE+"(%|em|ex|ch|rem|vw|vh|vmin|vmax|cm|mm|in|pt|pc|px|deg|grad|rad|turn|s|ms|Hz|kHz|dpi|dpcm|dppx)?",relevance:0},CSS_VARIABLE:{className:"attr",begin:/--[A-Za-z][A-Za-z0-9_-]*/}}),re=["a","abbr","address","article","aside","audio","b","blockquote","body","button","canvas","caption","cite","code","dd","del","details","dfn","div","dl","dt","em","fieldset","figcaption","figure","footer","form","h1","h2","h3","h4","h5","h6","header","hgroup","html","i","iframe","img","input","ins","kbd","label","legend","li","main","mark","menu","nav","object","ol","p","q","quote","samp","section","span","strong","summary","sup","table","tbody","td","textarea","tfoot","th","thead","time","tr","ul","var","video"],se=["any-hover","any-pointer","aspect-ratio","color","color-gamut","color-index","device-aspect-ratio","device-height","device-width","display-mode","forced-colors","grid","height","hover","inverted-colors","monochrome","orientation","overflow-block","overflow-inline","pointer","prefers-color-scheme","prefers-contrast","prefers-reduced-motion","prefers-reduced-transparency","resolution","scan","scripting","update","width","min-width","max-width","min-height","max-height"],oe=["active","any-link","blank","checked","current","default","defined","dir","disabled","drop","empty","enabled","first","first-child","first-of-type","fullscreen","future","focus","focus-visible","focus-within","has","host","host-context","hover","indeterminate","in-range","invalid","is","lang","last-child","last-of-type","left","link","local-link","not","nth-child","nth-col","nth-last-child","nth-last-col","nth-last-of-type","nth-of-type","only-child","only-of-type","optional","out-of-range","past","placeholder-shown","read-only","read-write","required","right","root","scope","target","target-within","user-invalid","valid","visited","where"],le=["after","backdrop","before","cue","cue-region","first-letter","first-line","grammar-error","marker","part","placeholder","selection","slotted","spelling-error"],ce=["align-content","align-items","align-self","all","animation","animation-delay","animation-direction","animation-duration","animation-fill-mode","animation-iteration-count","animation-name","animation-play-state","animation-timing-function","backface-visibility","background","background-attachment","background-blend-mode","background-clip","background-color","background-image","background-origin","background-position","background-repeat","background-size","block-size","border","border-block","border-block-color","border-block-end","border-block-end-color","border-block-end-style","border-block-end-width","border-block-start","border-block-start-color","border-block-start-style","border-block-start-width","border-block-style","border-block-width","border-bottom","border-bottom-color","border-bottom-left-radius","border-bottom-right-radius","border-bottom-style","border-bottom-width","border-collapse","border-color","border-image","border-image-outset","border-image-repeat","border-image-slice","border-image-source","border-image-width","border-inline","border-inline-color","border-inline-end","border-inline-end-color","border-inline-end-style","border-inline-end-width","border-inline-start","border-inline-start-color","border-inline-start-style","border-inline-start-width","border-inline-style","border-inline-width","border-left","border-left-color","border-left-style","border-left-width","border-radius","border-right","border-right-color","border-right-style","border-right-width","border-spacing","border-style","border-top","border-top-color","border-top-left-radius","border-top-right-radius","border-top-style","border-top-width","border-width","bottom","box-decoration-break","box-shadow","box-sizing","break-after","break-before","break-inside","caption-side","caret-color","clear","clip","clip-path","clip-rule","color","column-count","column-fill","column-gap","column-rule","column-rule-color","column-rule-style","column-rule-width","column-span","column-width","columns","contain","content","content-visibility","counter-increment","counter-reset","cue","cue-after","cue-before","cursor","direction","display","empty-cells","filter","flex","flex-basis","flex-direction","flex-flow","flex-grow","flex-shrink","flex-wrap","float","flow","font","font-display","font-family","font-feature-settings","font-kerning","font-language-override","font-size","font-size-adjust","font-smoothing","font-stretch","font-style","font-synthesis","font-variant","font-variant-caps","font-variant-east-asian","font-variant-ligatures","font-variant-numeric","font-variant-position","font-variation-settings","font-weight","gap","glyph-orientation-vertical","grid","grid-area","grid-auto-columns","grid-auto-flow","grid-auto-rows","grid-column","grid-column-end","grid-column-start","grid-gap","grid-row","grid-row-end","grid-row-start","grid-template","grid-template-areas","grid-template-columns","grid-template-rows","hanging-punctuation","height","hyphens","icon","image-orientation","image-rendering","image-resolution","ime-mode","inline-size","isolation","justify-content","left","letter-spacing","line-break","line-height","list-style","list-style-image","list-style-position","list-style-type","margin","margin-block","margin-block-end","margin-block-start","margin-bottom","margin-inline","margin-inline-end","margin-inline-start","margin-left","margin-right","margin-top","marks","mask","mask-border","mask-border-mode","mask-border-outset","mask-border-repeat","mask-border-slice","mask-border-source","mask-border-width","mask-clip","mask-composite","mask-image","mask-mode","mask-origin","mask-position","mask-repeat","mask-size","mask-type","max-block-size","max-height","max-inline-size","max-width","min-block-size","min-height","min-inline-size","min-width","mix-blend-mode","nav-down","nav-index","nav-left","nav-right","nav-up","none","normal","object-fit","object-position","opacity","order","orphans","outline","outline-color","outline-offset","outline-style","outline-width","overflow","overflow-wrap","overflow-x","overflow-y","padding","padding-block","padding-block-end","padding-block-start","padding-bottom","padding-inline","padding-inline-end","padding-inline-start","padding-left","padding-right","padding-top","page-break-after","page-break-before","page-break-inside","pause","pause-after","pause-before","perspective","perspective-origin","pointer-events","position","quotes","resize","rest","rest-after","rest-before","right","row-gap","scroll-margin","scroll-margin-block","scroll-margin-block-end","scroll-margin-block-start","scroll-margin-bottom","scroll-margin-inline","scroll-margin-inline-end","scroll-margin-inline-start","scroll-margin-left","scroll-margin-right","scroll-margin-top","scroll-padding","scroll-padding-block","scroll-padding-block-end","scroll-padding-block-start","scroll-padding-bottom","scroll-padding-inline","scroll-padding-inline-end","scroll-padding-inline-start","scroll-padding-left","scroll-padding-right","scroll-padding-top","scroll-snap-align","scroll-snap-stop","scroll-snap-type","scrollbar-color","scrollbar-gutter","scrollbar-width","shape-image-threshold","shape-margin","shape-outside","speak","speak-as","src","tab-size","table-layout","text-align","text-align-all","text-align-last","text-combine-upright","text-decoration","text-decoration-color","text-decoration-line","text-decoration-style","text-emphasis","text-emphasis-color","text-emphasis-position","text-emphasis-style","text-indent","text-justify","text-orientation","text-overflow","text-rendering","text-shadow","text-transform","text-underline-position","top","transform","transform-box","transform-origin","transform-style","transition","transition-delay","transition-duration","transition-property","transition-timing-function","unicode-bidi","vertical-align","visibility","voice-balance","voice-duration","voice-family","voice-pitch","voice-range","voice-rate","voice-stress","voice-volume","white-space","widows","width","will-change","word-break","word-spacing","word-wrap","writing-mode","z-index"].reverse(),de=oe.concat(le);var ge="[0-9](_*[0-9])*",ue=`\\.(${ge})`,be="[0-9a-fA-F](_*[0-9a-fA-F])*",me={className:"number",variants:[{begin:`(\\b(${ge})((${ue})|\\.)?|(${ue}))[eE][+-]?(${ge})[fFdD]?\\b`},{begin:`\\b(${ge})((${ue})[fFdD]?\\b|\\.([fFdD]\\b)?)`},{begin:`(${ue})[fFdD]?\\b`},{begin:`\\b(${ge})[fFdD]\\b`},{begin:`\\b0[xX]((${be})\\.?|(${be})?\\.(${be}))[pP][+-]?(${ge})[fFdD]?\\b`},{begin:"\\b(0|[1-9](_*[0-9])*)[lL]?\\b"},{begin:`\\b0[xX](${be})[lL]?\\b`},{begin:"\\b0(_*[0-7])*[lL]?\\b"},{begin:"\\b0[bB][01](_*[01])*[lL]?\\b"}],relevance:0};function pe(e,n,t){return-1===t?"":e.replace(n,(a=>pe(e,n,t-1)))}const _e="[A-Za-z$_][0-9A-Za-z$_]*",he=["as","in","of","if","for","while","finally","var","new","function","do","return","void","else","break","catch","instanceof","with","throw","case","default","try","switch","continue","typeof","delete","let","yield","const","class","debugger","async","await","static","import","from","export","extends"],fe=["true","false","null","undefined","NaN","Infinity"],Ee=["Object","Function","Boolean","Symbol","Math","Date","Number","BigInt","String","RegExp","Array","Float32Array","Float64Array","Int8Array","Uint8Array","Uint8ClampedArray","Int16Array","Int32Array","Uint16Array","Uint32Array","BigInt64Array","BigUint64Array","Set","Map","WeakSet","WeakMap","ArrayBuffer","SharedArrayBuffer","Atomics","DataView","JSON","Promise","Generator","GeneratorFunction","AsyncFunction","Reflect","Proxy","Intl","WebAssembly"],ye=["Error","EvalError","InternalError","RangeError","ReferenceError","SyntaxError","TypeError","URIError"],Ne=["setInterval","setTimeout","clearInterval","clearTimeout","require","exports","eval","isFinite","isNaN","parseFloat","parseInt","decodeURI","decodeURIComponent","encodeURI","encodeURIComponent","escape","unescape"],we=["arguments","this","super","console","window","document","localStorage","sessionStorage","module","global"],ve=[].concat(Ne,Ee,ye);function Oe(e){const n=e.regex,t=_e,a={begin:/<[A-Za-z0-9\\._:-]+/,end:/\/[A-Za-z0-9\\._:-]+>|\/>/,isTrulyOpeningTag:(e,n)=>{const t=e[0].length+e.index,a=e.input[t];if("<"===a||","===a)return void n.ignoreMatch();let i;">"===a&&(((e,{after:n})=>{const t="</"+e[0].slice(1);return-1!==e.input.indexOf(t,n)})(e,{after:t})||n.ignoreMatch());const r=e.input.substring(t);((i=r.match(/^\s*=/))||(i=r.match(/^\s+extends\s+/))&&0===i.index)&&n.ignoreMatch()}},i={$pattern:_e,keyword:he,literal:fe,built_in:ve,"variable.language":we},r="[0-9](_?[0-9])*",s=`\\.(${r})`,o="0|[1-9](_?[0-9])*|0[0-7]*[89][0-9]*",l={className:"number",variants:[{begin:`(\\b(${o})((${s})|\\.)?|(${s}))[eE][+-]?(${r})\\b`},{begin:`\\b(${o})\\b((${s})\\b|\\.)?|(${s})\\b`},{begin:"\\b(0|[1-9](_?[0-9])*)n\\b"},{begin:"\\b0[xX][0-9a-fA-F](_?[0-9a-fA-F])*n?\\b"},{begin:"\\b0[bB][0-1](_?[0-1])*n?\\b"},{begin:"\\b0[oO][0-7](_?[0-7])*n?\\b"},{begin:"\\b0[0-7]+n?\\b"}],relevance:0},c={className:"subst",begin:"\\$\\{",end:"\\}",keywords:i,contains:[]},d={begin:"html`",end:"",starts:{end:"`",returnEnd:!1,contains:[e.BACKSLASH_ESCAPE,c],subLanguage:"xml"}},g={begin:"css`",end:"",starts:{end:"`",returnEnd:!1,contains:[e.BACKSLASH_ESCAPE,c],subLanguage:"css"}},u={begin:"gql`",end:"",starts:{end:"`",returnEnd:!1,contains:[e.BACKSLASH_ESCAPE,c],subLanguage:"graphql"}},b={className:"string",begin:"`",end:"`",contains:[e.BACKSLASH_ESCAPE,c]},m={className:"comment",variants:[e.COMMENT(/\/\*\*(?!\/)/,"\\*/",{relevance:0,contains:[{begin:"(?=@[A-Za-z]+)",relevance:0,contains:[{className:"doctag",begin:"@[A-Za-z]+"},{className:"type",begin:"\\{",end:"\\}",excludeEnd:!0,excludeBegin:!0,relevance:0},{className:"variable",begin:t+"(?=\\s*(-)|$)",endsParent:!0,relevance:0},{begin:/(?=[^\n])\s/,relevance:0}]}]}),e.C_BLOCK_COMMENT_MODE,e.C_LINE_COMMENT_MODE]},p=[e.APOS_STRING_MODE,e.QUOTE_STRING_MODE,d,g,u,b,{match:/\$\d+/},l];c.contains=p.concat({begin:/\{/,end:/\}/,keywords:i,contains:["self"].concat(p)});const _=[].concat(m,c.contains),h=_.concat([{begin:/\(/,end:/\)/,keywords:i,contains:["self"].concat(_)}]),f={className:"params",begin:/\(/,end:/\)/,excludeBegin:!0,excludeEnd:!0,keywords:i,contains:h},E={variants:[{match:[/class/,/\s+/,t,/\s+/,/extends/,/\s+/,n.concat(t,"(",n.concat(/\./,t),")*")],scope:{1:"keyword",3:"title.class",5:"keyword",7:"title.class.inherited"}},{match:[/class/,/\s+/,t],scope:{1:"keyword",3:"title.class"}}]},y={relevance:0,match:n.either(/\bJSON/,/\b[A-Z][a-z]+([A-Z][a-z]*|\d)*/,/\b[A-Z]{2,}([A-Z][a-z]+|\d)+([A-Z][a-z]*)*/,/\b[A-Z]{2,}[a-z]+([A-Z][a-z]+|\d)*([A-Z][a-z]*)*/),className:"title.class",keywords:{_:[...Ee,...ye]}},N={variants:[{match:[/function/,/\s+/,t,/(?=\s*\()/]},{match:[/function/,/\s*(?=\()/]}],className:{1:"keyword",3:"title.function"},label:"func.def",contains:[f],illegal:/%/},w={match:n.concat(/\b/,(v=[...Ne,"super","import"],n.concat("(?!",v.join("|"),")")),t,n.lookahead(/\(/)),className:"title.function",relevance:0};var v;const O={begin:n.concat(/\./,n.lookahead(n.concat(t,/(?![0-9A-Za-z$_(])/))),end:t,excludeBegin:!0,keywords:"prototype",className:"property",relevance:0},k={match:[/get|set/,/\s+/,t,/(?=\()/],className:{1:"keyword",3:"title.function"},contains:[{begin:/\(\)/},f]},x="(\\([^()]*(\\([^()]*(\\([^()]*\\)[^()]*)*\\)[^()]*)*\\)|"+e.UNDERSCORE_IDENT_RE+")\\s*=>",M={match:[/const|var|let/,/\s+/,t,/\s*/,/=\s*/,/(async\s*)?/,n.lookahead(x)],keywords:"async",className:{1:"keyword",3:"title.function"},contains:[f]};return{name:"JavaScript",aliases:["js","jsx","mjs","cjs"],keywords:i,exports:{PARAMS_CONTAINS:h,CLASS_REFERENCE:y},illegal:/#(?![$_A-z])/,contains:[e.SHEBANG({label:"shebang",binary:"node",relevance:5}),{label:"use_strict",className:"meta",relevance:10,begin:/^\s*['"]use (strict|asm)['"]/},e.APOS_STRING_MODE,e.QUOTE_STRING_MODE,d,g,u,b,m,{match:/\$\d+/},l,y,{className:"attr",begin:t+n.lookahead(":"),relevance:0},M,{begin:"("+e.RE_STARTERS_RE+"|\\b(case|return|throw)\\b)\\s*",keywords:"return throw case",relevance:0,contains:[m,e.REGEXP_MODE,{className:"function",begin:x,returnBegin:!0,end:"\\s*=>",contains:[{className:"params",variants:[{begin:e.UNDERSCORE_IDENT_RE,relevance:0},{className:null,begin:/\(\s*\)/,skip:!0},{begin:/\(/,end:/\)/,excludeBegin:!0,excludeEnd:!0,keywords:i,contains:h}]}]},{begin:/,/,relevance:0},{match:/\s+/,relevance:0},{variants:[{begin:"<>",end:"</>"},{match:/<[A-Za-z0-9\\._:-]+\s*\/>/},{begin:a.begin,"on:begin":a.isTrulyOpeningTag,end:a.end}],subLanguage:"xml",contains:[{begin:a.begin,end:a.end,skip:!0,contains:["self"]}]}]},N,{beginKeywords:"while if switch catch for"},{begin:"\\b(?!function)"+e.UNDERSCORE_IDENT_RE+"\\([^()]*(\\([^()]*(\\([^()]*\\)[^()]*)*\\)[^()]*)*\\)\\s*\\{",returnBegin:!0,label:"func.def",contains:[f,e.inherit(e.TITLE_MODE,{begin:t,className:"title.function"})]},{match:/\.\.\./,relevance:0},O,{match:"\\$"+t,relevance:0},{match:[/\bconstructor(?=\s*\()/],className:{1:"title.function"},contains:[f]},w,{relevance:0,match:/\b[A-Z][A-Z_0-9]+\b/,className:"variable.constant"},E,k,{match:/\$[(.]/}]}}const ke=e=>b(/\b/,e,/\w$/.test(e)?/\b/:/\B/),xe=["Protocol","Type"].map(ke),Me=["init","self"].map(ke),Se=["Any","Self"],Ae=["actor","any","associatedtype","async","await",/as\?/,/as!/,"as","break","case","catch","class","continue","convenience","default","defer","deinit","didSet","distributed","do","dynamic","else","enum","extension","fallthrough",/fileprivate\(set\)/,"fileprivate","final","for","func","get","guard","if","import","indirect","infix",/init\?/,/init!/,"inout",/internal\(set\)/,"internal","in","is","isolated","nonisolated","lazy","let","mutating","nonmutating",/open\(set\)/,"open","operator","optional","override","postfix","precedencegroup","prefix",/private\(set\)/,"private","protocol",/public\(set\)/,"public","repeat","required","rethrows","return","set","some","static","struct","subscript","super","switch","throws","throw",/try\?/,/try!/,"try","typealias",/unowned\(safe\)/,/unowned\(unsafe\)/,"unowned","var","weak","where","while","willSet"],Ce=["false","nil","true"],Te=["assignment","associativity","higherThan","left","lowerThan","none","right"],Re=["#colorLiteral","#column","#dsohandle","#else","#elseif","#endif","#error","#file","#fileID","#fileLiteral","#filePath","#function","#if","#imageLiteral","#keyPath","#line","#selector","#sourceLocation","#warn_unqualified_access","#warning"],De=["abs","all","any","assert","assertionFailure","debugPrint","dump","fatalError","getVaList","isKnownUniquelyReferenced","max","min","numericCast","pointwiseMax","pointwiseMin","precondition","preconditionFailure","print","readLine","repeatElement","sequence","stride","swap","swift_unboxFromSwiftValueWithType","transcode","type","unsafeBitCast","unsafeDowncast","withExtendedLifetime","withUnsafeMutablePointer","withUnsafePointer","withVaList","withoutActuallyEscaping","zip"],Ie=m(/[/=\-+!*%<>&|^~?]/,/[\u00A1-\u00A7]/,/[\u00A9\u00AB]/,/[\u00AC\u00AE]/,/[\u00B0\u00B1]/,/[\u00B6\u00BB\u00BF\u00D7\u00F7]/,/[\u2016-\u2017]/,/[\u2020-\u2027]/,/[\u2030-\u203E]/,/[\u2041-\u2053]/,/[\u2055-\u205E]/,/[\u2190-\u23FF]/,/[\u2500-\u2775]/,/[\u2794-\u2BFF]/,/[\u2E00-\u2E7F]/,/[\u3001-\u3003]/,/[\u3008-\u3020]/,/[\u3030]/),Le=m(Ie,/[\u0300-\u036F]/,/[\u1DC0-\u1DFF]/,/[\u20D0-\u20FF]/,/[\uFE00-\uFE0F]/,/[\uFE20-\uFE2F]/),Be=b(Ie,Le,"*"),$e=m(/[a-zA-Z_]/,/[\u00A8\u00AA\u00AD\u00AF\u00B2-\u00B5\u00B7-\u00BA]/,/[\u00BC-\u00BE\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF]/,/[\u0100-\u02FF\u0370-\u167F\u1681-\u180D\u180F-\u1DBF]/,/[\u1E00-\u1FFF]/,/[\u200B-\u200D\u202A-\u202E\u203F-\u2040\u2054\u2060-\u206F]/,/[\u2070-\u20CF\u2100-\u218F\u2460-\u24FF\u2776-\u2793]/,/[\u2C00-\u2DFF\u2E80-\u2FFF]/,/[\u3004-\u3007\u3021-\u302F\u3031-\u303F\u3040-\uD7FF]/,/[\uF900-\uFD3D\uFD40-\uFDCF\uFDF0-\uFE1F\uFE30-\uFE44]/,/[\uFE47-\uFEFE\uFF00-\uFFFD]/),ze=m($e,/\d/,/[\u0300-\u036F\u1DC0-\u1DFF\u20D0-\u20FF\uFE20-\uFE2F]/),Fe=b($e,ze,"*"),Ue=b(/[A-Z]/,ze,"*"),je=["autoclosure",b(/convention\(/,m("swift","block","c"),/\)/),"discardableResult","dynamicCallable","dynamicMemberLookup","escaping","frozen","GKInspectable","IBAction","IBDesignable","IBInspectable","IBOutlet","IBSegueAction","inlinable","main","nonobjc","NSApplicationMain","NSCopying","NSManaged",b(/objc\(/,Fe,/\)/),"objc","objcMembers","propertyWrapper","requires_stored_property_inits","resultBuilder","testable","UIApplicationMain","unknown","usableFromInline"],Pe=["iOS","iOSApplicationExtension","macOS","macOSApplicationExtension","macCatalyst","macCatalystApplicationExtension","watchOS","watchOSApplicationExtension","tvOS","tvOSApplicationExtension","swift"];var Ke=Object.freeze({__proto__:null,grmr_bash:e=>{const n=e.regex,t={},a={begin:/\$\{/,end:/\}/,contains:["self",{begin:/:-/,contains:[t]}]};Object.assign(t,{className:"variable",variants:[{begin:n.concat(/\$[\w\d#@][\w\d_]*/,"(?![\\w\\d])(?![$])")},a]});const i={className:"subst",begin:/\$\(/,end:/\)/,contains:[e.BACKSLASH_ESCAPE]},r={begin:/<<-?\s*(?=\w+)/,starts:{contains:[e.END_SAME_AS_BEGIN({begin:/(\w+)/,end:/(\w+)/,className:"string"})]}},s={className:"string",begin:/"/,end:/"/,contains:[e.BACKSLASH_ESCAPE,t,i]};i.contains.push(s);const o={begin:/\$?\(\(/,end:/\)\)/,contains:[{begin:/\d+#[0-9a-f]+/,className:"number"},e.NUMBER_MODE,t]},l=e.SHEBANG({binary:"(fish|bash|zsh|sh|csh|ksh|tcsh|dash|scsh)",relevance:10}),c={className:"function",begin:/\w[\w\d_]*\s*\(\s*\)\s*\{/,returnBegin:!0,contains:[e.inherit(e.TITLE_MODE,{begin:/\w[\w\d_]*/})],relevance:0};return{name:"Bash",aliases:["sh"],keywords:{$pattern:/\b[a-z][a-z0-9._-]+\b/,keyword:["if","then","else","elif","fi","for","while","until","in","do","done","case","esac","function","select"],literal:["true","false"],built_in:["break","cd","continue","eval","exec","exit","export","getopts","hash","pwd","readonly","return","shift","test","times","trap","umask","unset","alias","bind","builtin","caller","command","declare","echo","enable","help","let","local","logout","mapfile","printf","read","readarray","source","type","typeset","ulimit","unalias","set","shopt","autoload","bg","bindkey","bye","cap","chdir","clone","comparguments","compcall","compctl","compdescribe","compfiles","compgroups","compquote","comptags","comptry","compvalues","dirs","disable","disown","echotc","echoti","emulate","fc","fg","float","functions","getcap","getln","history","integer","jobs","kill","limit","log","noglob","popd","print","pushd","pushln","rehash","sched","setcap","setopt","stat","suspend","ttyctl","unfunction","unhash","unlimit","unsetopt","vared","wait","whence","where","which","zcompile","zformat","zftp","zle","zmodload","zparseopts","zprof","zpty","zregexparse","zsocket","zstyle","ztcp","chcon","chgrp","chown","chmod","cp","dd","df","dir","dircolors","ln","ls","mkdir","mkfifo","mknod","mktemp","mv","realpath","rm","rmdir","shred","sync","touch","truncate","vdir","b2sum","base32","base64","cat","cksum","comm","csplit","cut","expand","fmt","fold","head","join","md5sum","nl","numfmt","od","paste","ptx","pr","sha1sum","sha224sum","sha256sum","sha384sum","sha512sum","shuf","sort","split","sum","tac","tail","tr","tsort","unexpand","uniq","wc","arch","basename","chroot","date","dirname","du","echo","env","expr","factor","groups","hostid","id","link","logname","nice","nohup","nproc","pathchk","pinky","printenv","printf","pwd","readlink","runcon","seq","sleep","stat","stdbuf","stty","tee","test","timeout","tty","uname","unlink","uptime","users","who","whoami","yes"]},contains:[l,e.SHEBANG(),c,o,e.HASH_COMMENT_MODE,r,{match:/(\/[a-z._-]+)+/},s,{className:"",begin:/\\"/},{className:"string",begin:/'/,end:/'/},t]}},grmr_c:e=>{const n=e.regex,t=e.COMMENT("//","$",{contains:[{begin:/\\\n/}]}),a="decltype\\(auto\\)",i="[a-zA-Z_]\\w*::",r="("+a+"|"+n.optional(i)+"[a-zA-Z_]\\w*"+n.optional("<[^<>]+>")+")",s={className:"type",variants:[{begin:"\\b[a-z\\d_]*_t\\b"},{match:/\batomic_[a-z]{3,6}\b/}]},o={className:"string",variants:[{begin:'(u8?|U|L)?"',end:'"',illegal:"\\n",contains:[e.BACKSLASH_ESCAPE]},{begin:"(u8?|U|L)?'(\\\\(x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4,8}|[0-7]{3}|\\S)|.)",end:"'",illegal:"."},e.END_SAME_AS_BEGIN({begin:/(?:u8?|U|L)?R"([^()\\ ]{0,16})\(/,end:/\)([^()\\ ]{0,16})"/})]},l={className:"number",variants:[{begin:"\\b(0b[01']+)"},{begin:"(-?)\\b([\\d']+(\\.[\\d']*)?|\\.[\\d']+)((ll|LL|l|L)(u|U)?|(u|U)(ll|LL|l|L)?|f|F|b|B)"},{begin:"(-?)(\\b0[xX][a-fA-F0-9']+|(\\b[\\d']+(\\.[\\d']*)?|\\.[\\d']+)([eE][-+]?[\\d']+)?)"}],relevance:0},c={className:"meta",begin:/#\s*[a-z]+\b/,end:/$/,keywords:{keyword:"if else elif endif define undef warning error line pragma _Pragma ifdef ifndef include"},contains:[{begin:/\\\n/,relevance:0},e.inherit(o,{className:"string"}),{className:"string",begin:/<.*?>/},t,e.C_BLOCK_COMMENT_MODE]},d={className:"title",begin:n.optional(i)+e.IDENT_RE,relevance:0},g=n.optional(i)+e.IDENT_RE+"\\s*\\(",u={keyword:["asm","auto","break","case","continue","default","do","else","enum","extern","for","fortran","goto","if","inline","register","restrict","return","sizeof","struct","switch","typedef","union","volatile","while","_Alignas","_Alignof","_Atomic","_Generic","_Noreturn","_Static_assert","_Thread_local","alignas","alignof","noreturn","static_assert","thread_local","_Pragma"],type:["float","double","signed","unsigned","int","short","long","char","void","_Bool","_Complex","_Imaginary","_Decimal32","_Decimal64","_Decimal128","const","static","complex","bool","imaginary"],literal:"true false NULL",built_in:"std string wstring cin cout cerr clog stdin stdout stderr stringstream istringstream ostringstream auto_ptr deque list queue stack vector map set pair bitset multiset multimap unordered_set unordered_map unordered_multiset unordered_multimap priority_queue make_pair array shared_ptr abort terminate abs acos asin atan2 atan calloc ceil cosh cos exit exp fabs floor fmod fprintf fputs free frexp fscanf future isalnum isalpha iscntrl isdigit isgraph islower isprint ispunct isspace isupper isxdigit tolower toupper labs ldexp log10 log malloc realloc memchr memcmp memcpy memset modf pow printf putchar puts scanf sinh sin snprintf sprintf sqrt sscanf strcat strchr strcmp strcpy strcspn strlen strncat strncmp strncpy strpbrk strrchr strspn strstr tanh tan vfprintf vprintf vsprintf endl initializer_list unique_ptr"},b=[c,s,t,e.C_BLOCK_COMMENT_MODE,l,o],m={variants:[{begin:/=/,end:/;/},{begin:/\(/,end:/\)/},{beginKeywords:"new throw return else",end:/;/}],keywords:u,contains:b.concat([{begin:/\(/,end:/\)/,keywords:u,contains:b.concat(["self"]),relevance:0}]),relevance:0},p={begin:"("+r+"[\\*&\\s]+)+"+g,returnBegin:!0,end:/[{;=]/,excludeEnd:!0,keywords:u,illegal:/[^\w\s\*&:<>.]/,contains:[{begin:a,keywords:u,relevance:0},{begin:g,returnBegin:!0,contains:[e.inherit(d,{className:"title.function"})],relevance:0},{relevance:0,match:/,/},{className:"params",begin:/\(/,end:/\)/,keywords:u,relevance:0,contains:[t,e.C_BLOCK_COMMENT_MODE,o,l,s,{begin:/\(/,end:/\)/,keywords:u,relevance:0,contains:["self",t,e.C_BLOCK_COMMENT_MODE,o,l,s]}]},s,t,e.C_BLOCK_COMMENT_MODE,c]};return{name:"C",aliases:["h"],keywords:u,disableAutodetect:!0,illegal:"</",contains:[].concat(m,p,b,[c,{begin:e.IDENT_RE+"::",keywords:u},{className:"class",beginKeywords:"enum class struct union",end:/[{;:<>=]/,contains:[{beginKeywords:"final class struct"},e.TITLE_MODE]}]),exports:{preprocessor:c,strings:o,keywords:u}}},grmr_cpp:e=>{const n=e.regex,t=e.COMMENT("//","$",{contains:[{begin:/\\\n/}]}),a="decltype\\(auto\\)",i="[a-zA-Z_]\\w*::",r="(?!struct)("+a+"|"+n.optional(i)+"[a-zA-Z_]\\w*"+n.optional("<[^<>]+>")+")",s={className:"type",begin:"\\b[a-z\\d_]*_t\\b"},o={className:"string",variants:[{begin:'(u8?|U|L)?"',end:'"',illegal:"\\n",contains:[e.BACKSLASH_ESCAPE]},{begin:"(u8?|U|L)?'(\\\\(x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4,8}|[0-7]{3}|\\S)|.)",end:"'",illegal:"."},e.END_SAME_AS_BEGIN({begin:/(?:u8?|U|L)?R"([^()\\ ]{0,16})\(/,end:/\)([^()\\ ]{0,16})"/})]},l={className:"number",variants:[{begin:"\\b(0b[01']+)"},{begin:"(-?)\\b([\\d']+(\\.[\\d']*)?|\\.[\\d']+)((ll|LL|l|L)(u|U)?|(u|U)(ll|LL|l|L)?|f|F|b|B)"},{begin:"(-?)(\\b0[xX][a-fA-F0-9']+|(\\b[\\d']+(\\.[\\d']*)?|\\.[\\d']+)([eE][-+]?[\\d']+)?)"}],relevance:0},c={className:"meta",begin:/#\s*[a-z]+\b/,end:/$/,keywords:{keyword:"if else elif endif define undef warning error line pragma _Pragma ifdef ifndef include"},contains:[{begin:/\\\n/,relevance:0},e.inherit(o,{className:"string"}),{className:"string",begin:/<.*?>/},t,e.C_BLOCK_COMMENT_MODE]},d={className:"title",begin:n.optional(i)+e.IDENT_RE,relevance:0},g=n.optional(i)+e.IDENT_RE+"\\s*\\(",u={type:["bool","char","char16_t","char32_t","char8_t","double","float","int","long","short","void","wchar_t","unsigned","signed","const","static"],keyword:["alignas","alignof","and","and_eq","asm","atomic_cancel","atomic_commit","atomic_noexcept","auto","bitand","bitor","break","case","catch","class","co_await","co_return","co_yield","compl","concept","const_cast|10","consteval","constexpr","constinit","continue","decltype","default","delete","do","dynamic_cast|10","else","enum","explicit","export","extern","false","final","for","friend","goto","if","import","inline","module","mutable","namespace","new","noexcept","not","not_eq","nullptr","operator","or","or_eq","override","private","protected","public","reflexpr","register","reinterpret_cast|10","requires","return","sizeof","static_assert","static_cast|10","struct","switch","synchronized","template","this","thread_local","throw","transaction_safe","transaction_safe_dynamic","true","try","typedef","typeid","typename","union","using","virtual","volatile","while","xor","xor_eq"],literal:["NULL","false","nullopt","nullptr","true"],built_in:["_Pragma"],_type_hints:["any","auto_ptr","barrier","binary_semaphore","bitset","complex","condition_variable","condition_variable_any","counting_semaphore","deque","false_type","future","imaginary","initializer_list","istringstream","jthread","latch","lock_guard","multimap","multiset","mutex","optional","ostringstream","packaged_task","pair","promise","priority_queue","queue","recursive_mutex","recursive_timed_mutex","scoped_lock","set","shared_future","shared_lock","shared_mutex","shared_timed_mutex","shared_ptr","stack","string_view","stringstream","timed_mutex","thread","true_type","tuple","unique_lock","unique_ptr","unordered_map","unordered_multimap","unordered_multiset","unordered_set","variant","vector","weak_ptr","wstring","wstring_view"]},b={className:"function.dispatch",relevance:0,keywords:{_hint:["abort","abs","acos","apply","as_const","asin","atan","atan2","calloc","ceil","cerr","cin","clog","cos","cosh","cout","declval","endl","exchange","exit","exp","fabs","floor","fmod","forward","fprintf","fputs","free","frexp","fscanf","future","invoke","isalnum","isalpha","iscntrl","isdigit","isgraph","islower","isprint","ispunct","isspace","isupper","isxdigit","labs","launder","ldexp","log","log10","make_pair","make_shared","make_shared_for_overwrite","make_tuple","make_unique","malloc","memchr","memcmp","memcpy","memset","modf","move","pow","printf","putchar","puts","realloc","scanf","sin","sinh","snprintf","sprintf","sqrt","sscanf","std","stderr","stdin","stdout","strcat","strchr","strcmp","strcpy","strcspn","strlen","strncat","strncmp","strncpy","strpbrk","strrchr","strspn","strstr","swap","tan","tanh","terminate","to_underlying","tolower","toupper","vfprintf","visit","vprintf","vsprintf"]},begin:n.concat(/\b/,/(?!decltype)/,/(?!if)/,/(?!for)/,/(?!switch)/,/(?!while)/,e.IDENT_RE,n.lookahead(/(<[^<>]+>|)\s*\(/))},m=[b,c,s,t,e.C_BLOCK_COMMENT_MODE,l,o],p={variants:[{begin:/=/,end:/;/},{begin:/\(/,end:/\)/},{beginKeywords:"new throw return else",end:/;/}],keywords:u,contains:m.concat([{begin:/\(/,end:/\)/,keywords:u,contains:m.concat(["self"]),relevance:0}]),relevance:0},_={className:"function",begin:"("+r+"[\\*&\\s]+)+"+g,returnBegin:!0,end:/[{;=]/,excludeEnd:!0,keywords:u,illegal:/[^\w\s\*&:<>.]/,contains:[{begin:a,keywords:u,relevance:0},{begin:g,returnBegin:!0,contains:[d],relevance:0},{begin:/::/,relevance:0},{begin:/:/,endsWithParent:!0,contains:[o,l]},{relevance:0,match:/,/},{className:"params",begin:/\(/,end:/\)/,keywords:u,relevance:0,contains:[t,e.C_BLOCK_COMMENT_MODE,o,l,s,{begin:/\(/,end:/\)/,keywords:u,relevance:0,contains:["self",t,e.C_BLOCK_COMMENT_MODE,o,l,s]}]},s,t,e.C_BLOCK_COMMENT_MODE,c]};return{name:"C++",aliases:["cc","c++","h++","hpp","hh","hxx","cxx"],keywords:u,illegal:"</",classNameAliases:{"function.dispatch":"built_in"},contains:[].concat(p,_,b,m,[c,{begin:"\\b(deque|list|queue|priority_queue|pair|stack|vector|map|set|bitset|multiset|multimap|unordered_map|unordered_set|unordered_multiset|unordered_multimap|array|tuple|optional|variant|function)\\s*<(?!<)",end:">",keywords:u,contains:["self",s]},{begin:e.IDENT_RE+"::",keywords:u},{match:[/\b(?:enum(?:\s+(?:class|struct))?|class|struct|union)/,/\s+/,/\w+/],className:{1:"keyword",3:"title.class"}}])}},grmr_csharp:e=>{const n={keyword:["abstract","as","base","break","case","catch","class","const","continue","do","else","event","explicit","extern","finally","fixed","for","foreach","goto","if","implicit","in","interface","internal","is","lock","namespace","new","operator","out","override","params","private","protected","public","readonly","record","ref","return","scoped","sealed","sizeof","stackalloc","static","struct","switch","this","throw","try","typeof","unchecked","unsafe","using","virtual","void","volatile","while"].concat(["add","alias","and","ascending","async","await","by","descending","equals","from","get","global","group","init","into","join","let","nameof","not","notnull","on","or","orderby","partial","remove","select","set","unmanaged","value|0","var","when","where","with","yield"]),built_in:["bool","byte","char","decimal","delegate","double","dynamic","enum","float","int","long","nint","nuint","object","sbyte","short","string","ulong","uint","ushort"],literal:["default","false","null","true"]},t=e.inherit(e.TITLE_MODE,{begin:"[a-zA-Z](\\.?\\w)*"}),a={className:"number",variants:[{begin:"\\b(0b[01']+)"},{begin:"(-?)\\b([\\d']+(\\.[\\d']*)?|\\.[\\d']+)(u|U|l|L|ul|UL|f|F|b|B)"},{begin:"(-?)(\\b0[xX][a-fA-F0-9']+|(\\b[\\d']+(\\.[\\d']*)?|\\.[\\d']+)([eE][-+]?[\\d']+)?)"}],relevance:0},i={className:"string",begin:'@"',end:'"',contains:[{begin:'""'}]},r=e.inherit(i,{illegal:/\n/}),s={className:"subst",begin:/\{/,end:/\}/,keywords:n},o=e.inherit(s,{illegal:/\n/}),l={className:"string",begin:/\$"/,end:'"',illegal:/\n/,contains:[{begin:/\{\{/},{begin:/\}\}/},e.BACKSLASH_ESCAPE,o]},c={className:"string",begin:/\$@"/,end:'"',contains:[{begin:/\{\{/},{begin:/\}\}/},{begin:'""'},s]},d=e.inherit(c,{illegal:/\n/,contains:[{begin:/\{\{/},{begin:/\}\}/},{begin:'""'},o]});s.contains=[c,l,i,e.APOS_STRING_MODE,e.QUOTE_STRING_MODE,a,e.C_BLOCK_COMMENT_MODE],o.contains=[d,l,r,e.APOS_STRING_MODE,e.QUOTE_STRING_MODE,a,e.inherit(e.C_BLOCK_COMMENT_MODE,{illegal:/\n/})];const g={variants:[c,l,i,e.APOS_STRING_MODE,e.QUOTE_STRING_MODE]},u={begin:"<",end:">",contains:[{beginKeywords:"in out"},t]},b=e.IDENT_RE+"(<"+e.IDENT_RE+"(\\s*,\\s*"+e.IDENT_RE+")*>)?(\\[\\])?",m={begin:"@"+e.IDENT_RE,relevance:0};return{name:"C#",aliases:["cs","c#"],keywords:n,illegal:/::/,contains:[e.COMMENT("///","$",{returnBegin:!0,contains:[{className:"doctag",variants:[{begin:"///",relevance:0},{begin:"\x3c!--|--\x3e"},{begin:"</?",end:">"}]}]}),e.C_LINE_COMMENT_MODE,e.C_BLOCK_COMMENT_MODE,{className:"meta",begin:"#",end:"$",keywords:{keyword:"if else elif endif define undef warning error line region endregion pragma checksum"}},g,a,{beginKeywords:"class interface",relevance:0,end:/[{;=]/,illegal:/[^\s:,]/,contains:[{beginKeywords:"where class"},t,u,e.C_LINE_COMMENT_MODE,e.C_BLOCK_COMMENT_MODE]},{beginKeywords:"namespace",relevance:0,end:/[{;=]/,illegal:/[^\s:]/,contains:[t,e.C_LINE_COMMENT_MODE,e.C_BLOCK_COMMENT_MODE]},{beginKeywords:"record",relevance:0,end:/[{;=]/,illegal:/[^\s:]/,contains:[t,u,e.C_LINE_COMMENT_MODE,e.C_BLOCK_COMMENT_MODE]},{className:"meta",begin:"^\\s*\\[(?=[\\w])",excludeBegin:!0,end:"\\]",excludeEnd:!0,contains:[{className:"string",begin:/"/,end:/"/}]},{beginKeywords:"new return throw await else",relevance:0},{className:"function",begin:"("+b+"\\s+)+"+e.IDENT_RE+"\\s*(<[^=]+>\\s*)?\\(",returnBegin:!0,end:/\s*[{;=]/,excludeEnd:!0,keywords:n,contains:[{beginKeywords:"public private protected static internal protected abstract async extern override unsafe virtual new sealed partial",relevance:0},{begin:e.IDENT_RE+"\\s*(<[^=]+>\\s*)?\\(",returnBegin:!0,contains:[e.TITLE_MODE,u],relevance:0},{match:/\(\)/},{className:"params",begin:/\(/,end:/\)/,excludeBegin:!0,excludeEnd:!0,keywords:n,relevance:0,contains:[g,a,e.C_BLOCK_COMMENT_MODE]},e.C_LINE_COMMENT_MODE,e.C_BLOCK_COMMENT_MODE]},m]}},grmr_css:e=>{const n=e.regex,t=ie(e),a=[e.APOS_STRING_MODE,e.QUOTE_STRING_MODE];return{name:"CSS",case_insensitive:!0,illegal:/[=|'\$]/,keywords:{keyframePosition:"from to"},classNameAliases:{keyframePosition:"selector-tag"},contains:[t.BLOCK_COMMENT,{begin:/-(webkit|moz|ms|o)-(?=[a-z])/},t.CSS_NUMBER_MODE,{className:"selector-id",begin:/#[A-Za-z0-9_-]+/,relevance:0},{className:"selector-class",begin:"\\.[a-zA-Z-][a-zA-Z0-9_-]*",relevance:0},t.ATTRIBUTE_SELECTOR_MODE,{className:"selector-pseudo",variants:[{begin:":("+oe.join("|")+")"},{begin:":(:)?("+le.join("|")+")"}]},t.CSS_VARIABLE,{className:"attribute",begin:"\\b("+ce.join("|")+")\\b"},{begin:/:/,end:/[;}{]/,contains:[t.BLOCK_COMMENT,t.HEXCOLOR,t.IMPORTANT,t.CSS_NUMBER_MODE,...a,{begin:/(url|data-uri)\(/,end:/\)/,relevance:0,keywords:{built_in:"url data-uri"},contains:[...a,{className:"string",begin:/[^)]/,endsWithParent:!0,excludeEnd:!0}]},t.FUNCTION_DISPATCH]},{begin:n.lookahead(/@/),end:"[{;]",relevance:0,illegal:/:/,contains:[{className:"keyword",begin:/@-?\w[\w]*(-\w+)*/},{begin:/\s/,endsWithParent:!0,excludeEnd:!0,relevance:0,keywords:{$pattern:/[a-z-]+/,keyword:"and or not only",attribute:se.join(" ")},contains:[{begin:/[a-z-]+(?=:)/,className:"attribute"},...a,t.CSS_NUMBER_MODE]}]},{className:"selector-tag",begin:"\\b("+re.join("|")+")\\b"}]}},grmr_diff:e=>{const n=e.regex;return{name:"Diff",aliases:["patch"],contains:[{className:"meta",relevance:10,match:n.either(/^@@ +-\d+,\d+ +\+\d+,\d+ +@@/,/^\*\*\* +\d+,\d+ +\*\*\*\*$/,/^--- +\d+,\d+ +----$/)},{className:"comment",variants:[{begin:n.either(/Index: /,/^index/,/={3,}/,/^-{3}/,/^\*{3} /,/^\+{3}/,/^diff --git/),end:/$/},{match:/^\*{15}$/}]},{className:"addition",begin:/^\+/,end:/$/},{className:"deletion",begin:/^-/,end:/$/},{className:"addition",begin:/^!/,end:/$/}]}},grmr_go:e=>{const n={keyword:["break","case","chan","const","continue","default","defer","else","fallthrough","for","func","go","goto","if","import","interface","map","package","range","return","select","struct","switch","type","var"],type:["bool","byte","complex64","complex128","error","float32","float64","int8","int16","int32","int64","string","uint8","uint16","uint32","uint64","int","uint","uintptr","rune"],literal:["true","false","iota","nil"],built_in:["append","cap","close","complex","copy","imag","len","make","new","panic","print","println","real","recover","delete"]};return{name:"Go",aliases:["golang"],keywords:n,illegal:"</",contains:[e.C_LINE_COMMENT_MODE,e.C_BLOCK_COMMENT_MODE,{className:"string",variants:[e.QUOTE_STRING_MODE,e.APOS_STRING_MODE,{begin:"`",end:"`"}]},{className:"number",variants:[{begin:e.C_NUMBER_RE+"[i]",relevance:1},e.C_NUMBER_MODE]},{begin:/:=/},{className:"function",beginKeywords:"func",end:"\\s*(\\{|$)",excludeEnd:!0,contains:[e.TITLE_MODE,{className:"params",begin:/\(/,end:/\)/,endsParent:!0,keywords:n,illegal:/["']/}]}]}},grmr_graphql:e=>{const n=e.regex;return{name:"GraphQL",aliases:["gql"],case_insensitive:!0,disableAutodetect:!1,keywords:{keyword:["query","mutation","subscription","type","input","schema","directive","interface","union","scalar","fragment","enum","on"],literal:["true","false","null"]},contains:[e.HASH_COMMENT_MODE,e.QUOTE_STRING_MODE,e.NUMBER_MODE,{scope:"punctuation",match:/[.]{3}/,relevance:0},{scope:"punctuation",begin:/[\!\(\)\:\=\[\]\{\|\}]{1}/,relevance:0},{scope:"variable",begin:/\$/,end:/\W/,excludeEnd:!0,relevance:0},{scope:"meta",match:/@\w+/,excludeEnd:!0},{scope:"symbol",begin:n.concat(/[_A-Za-z][_0-9A-Za-z]*/,n.lookahead(/\s*:/)),relevance:0}],illegal:[/[;<']/,/BEGIN/]}},grmr_ini:e=>{const n=e.regex,t={className:"number",relevance:0,variants:[{begin:/([+-]+)?[\d]+_[\d_]+/},{begin:e.NUMBER_RE}]},a=e.COMMENT();a.variants=[{begin:/;/,end:/$/},{begin:/#/,end:/$/}];const i={className:"variable",variants:[{begin:/\$[\w\d"][\w\d_]*/},{begin:/\$\{(.*?)\}/}]},r={className:"literal",begin:/\bon|off|true|false|yes|no\b/},s={className:"string",contains:[e.BACKSLASH_ESCAPE],variants:[{begin:"'''",end:"'''",relevance:10},{begin:'"""',end:'"""',relevance:10},{begin:'"',end:'"'},{begin:"'",end:"'"}]},o={begin:/\[/,end:/\]/,contains:[a,r,i,s,t,"self"],relevance:0},l=n.either(/[A-Za-z0-9_-]+/,/"(\\"|[^"])*"/,/'[^']*'/);return{name:"TOML, also INI",aliases:["toml"],case_insensitive:!0,illegal:/\S/,contains:[a,{className:"section",begin:/\[+/,end:/\]+/},{begin:n.concat(l,"(\\s*\\.\\s*",l,")*",n.lookahead(/\s*=\s*[^#\s]/)),className:"attr",starts:{end:/$/,contains:[a,o,r,i,s,t]}}]}},grmr_java:e=>{const n=e.regex,t="[\xc0-\u02b8a-zA-Z_$][\xc0-\u02b8a-zA-Z_$0-9]*",a=t+pe("(?:<"+t+"~~~(?:\\s*,\\s*"+t+"~~~)*>)?",/~~~/g,2),i={keyword:["synchronized","abstract","private","var","static","if","const ","for","while","strictfp","finally","protected","import","native","final","void","enum","else","break","transient","catch","instanceof","volatile","case","assert","package","default","public","try","switch","continue","throws","protected","public","private","module","requires","exports","do","sealed","yield","permits"],literal:["false","true","null"],type:["char","boolean","long","float","int","byte","short","double"],built_in:["super","this"]},r={className:"meta",begin:"@"+t,contains:[{begin:/\(/,end:/\)/,contains:["self"]}]},s={className:"params",begin:/\(/,end:/\)/,keywords:i,relevance:0,contains:[e.C_BLOCK_COMMENT_MODE],endsParent:!0};return{name:"Java",aliases:["jsp"],keywords:i,illegal:/<\/|#/,contains:[e.COMMENT("/\\*\\*","\\*/",{relevance:0,contains:[{begin:/\w+@/,relevance:0},{className:"doctag",begin:"@[A-Za-z]+"}]}),{begin:/import java\.[a-z]+\./,keywords:"import",relevance:2},e.C_LINE_COMMENT_MODE,e.C_BLOCK_COMMENT_MODE,{begin:/"""/,end:/"""/,className:"string",contains:[e.BACKSLASH_ESCAPE]},e.APOS_STRING_MODE,e.QUOTE_STRING_MODE,{match:[/\b(?:class|interface|enum|extends|implements|new)/,/\s+/,t],className:{1:"keyword",3:"title.class"}},{match:/non-sealed/,scope:"keyword"},{begin:[n.concat(/(?!else)/,t),/\s+/,t,/\s+/,/=(?!=)/],className:{1:"type",3:"variable",5:"operator"}},{begin:[/record/,/\s+/,t],className:{1:"keyword",3:"title.class"},contains:[s,e.C_LINE_COMMENT_MODE,e.C_BLOCK_COMMENT_MODE]},{beginKeywords:"new throw return else",relevance:0},{begin:["(?:"+a+"\\s+)",e.UNDERSCORE_IDENT_RE,/\s*(?=\()/],className:{2:"title.function"},keywords:i,contains:[{className:"params",begin:/\(/,end:/\)/,keywords:i,relevance:0,contains:[r,e.APOS_STRING_MODE,e.QUOTE_STRING_MODE,me,e.C_BLOCK_COMMENT_MODE]},e.C_LINE_COMMENT_MODE,e.C_BLOCK_COMMENT_MODE]},me,r]}},grmr_javascript:Oe,grmr_json:e=>{const n=["true","false","null"],t={scope:"literal",beginKeywords:n.join(" ")};return{name:"JSON",keywords:{literal:n},contains:[{className:"attr",begin:/"(\\.|[^\\"\r\n])*"(?=\s*:)/,relevance:1.01},{match:/[{}[\],:]/,className:"punctuation",relevance:0},e.QUOTE_STRING_MODE,t,e.C_NUMBER_MODE,e.C_LINE_COMMENT_MODE,e.C_BLOCK_COMMENT_MODE],illegal:"\\S"}},grmr_kotlin:e=>{const n={keyword:"abstract as val var vararg get set class object open private protected public noinline crossinline dynamic final enum if else do while for when throw try catch finally import package is in fun override companion reified inline lateinit init interface annotation data sealed internal infix operator out by constructor super tailrec where const inner suspend typealias external expect actual",built_in:"Byte Short Char Int Long Boolean Float Double Void Unit Nothing",literal:"true false null"},t={className:"symbol",begin:e.UNDERSCORE_IDENT_RE+"@"},a={className:"subst",begin:/\$\{/,end:/\}/,contains:[e.C_NUMBER_MODE]},i={className:"variable",begin:"\\$"+e.UNDERSCORE_IDENT_RE},r={className:"string",variants:[{begin:'"""',end:'"""(?=[^"])',contains:[i,a]},{begin:"'",end:"'",illegal:/\n/,contains:[e.BACKSLASH_ESCAPE]},{begin:'"',end:'"',illegal:/\n/,contains:[e.BACKSLASH_ESCAPE,i,a]}]};a.contains.push(r);const s={className:"meta",begin:"@(?:file|property|field|get|set|receiver|param|setparam|delegate)\\s*:(?:\\s*"+e.UNDERSCORE_IDENT_RE+")?"},o={className:"meta",begin:"@"+e.UNDERSCORE_IDENT_RE,contains:[{begin:/\(/,end:/\)/,contains:[e.inherit(r,{className:"string"}),"self"]}]},l=me,c=e.COMMENT("/\\*","\\*/",{contains:[e.C_BLOCK_COMMENT_MODE]}),d={variants:[{className:"type",begin:e.UNDERSCORE_IDENT_RE},{begin:/\(/,end:/\)/,contains:[]}]},g=d;return g.variants[1].contains=[d],d.variants[1].contains=[g],{name:"Kotlin",aliases:["kt","kts"],keywords:n,contains:[e.COMMENT("/\\*\\*","\\*/",{relevance:0,contains:[{className:"doctag",begin:"@[A-Za-z]+"}]}),e.C_LINE_COMMENT_MODE,c,{className:"keyword",begin:/\b(break|continue|return|this)\b/,starts:{contains:[{className:"symbol",begin:/@\w+/}]}},t,s,o,{className:"function",beginKeywords:"fun",end:"[(]|$",returnBegin:!0,excludeEnd:!0,keywords:n,relevance:5,contains:[{begin:e.UNDERSCORE_IDENT_RE+"\\s*\\(",returnBegin:!0,relevance:0,contains:[e.UNDERSCORE_TITLE_MODE]},{className:"type",begin:/</,end:/>/,keywords:"reified",relevance:0},{className:"params",begin:/\(/,end:/\)/,endsParent:!0,keywords:n,relevance:0,contains:[{begin:/:/,end:/[=,\/]/,endsWithParent:!0,contains:[d,e.C_LINE_COMMENT_MODE,c],relevance:0},e.C_LINE_COMMENT_MODE,c,s,o,r,e.C_NUMBER_MODE]},c]},{begin:[/class|interface|trait/,/\s+/,e.UNDERSCORE_IDENT_RE],beginScope:{3:"title.class"},keywords:"class interface trait",end:/[:\{(]|$/,excludeEnd:!0,illegal:"extends implements",contains:[{beginKeywords:"public protected internal private constructor"},e.UNDERSCORE_TITLE_MODE,{className:"type",begin:/</,end:/>/,excludeBegin:!0,excludeEnd:!0,relevance:0},{className:"type",begin:/[,:]\s*/,end:/[<\(,){\s]|$/,excludeBegin:!0,returnEnd:!0},s,o]},r,{className:"meta",begin:"^#!/usr/bin/env",end:"$",illegal:"\n"},l]}},grmr_less:e=>{const n=ie(e),t=de,a="[\\w-]+",i="("+a+"|@\\{"+a+"\\})",r=[],s=[],o=e=>({className:"string",begin:"~?"+e+".*?"+e}),l=(e,n,t)=>({className:e,begin:n,relevance:t}),c={$pattern:/[a-z-]+/,keyword:"and or not only",attribute:se.join(" ")},d={begin:"\\(",end:"\\)",contains:s,keywords:c,relevance:0};s.push(e.C_LINE_COMMENT_MODE,e.C_BLOCK_COMMENT_MODE,o("'"),o('"'),n.CSS_NUMBER_MODE,{begin:"(url|data-uri)\\(",starts:{className:"string",end:"[\\)\\n]",excludeEnd:!0}},n.HEXCOLOR,d,l("variable","@@?"+a,10),l("variable","@\\{"+a+"\\}"),l("built_in","~?`[^`]*?`"),{className:"attribute",begin:a+"\\s*:",end:":",returnBegin:!0,excludeEnd:!0},n.IMPORTANT,{beginKeywords:"and not"},n.FUNCTION_DISPATCH);const g=s.concat({begin:/\{/,end:/\}/,contains:r}),u={beginKeywords:"when",endsWithParent:!0,contains:[{beginKeywords:"and not"}].concat(s)},b={begin:i+"\\s*:",returnBegin:!0,end:/[;}]/,relevance:0,contains:[{begin:/-(webkit|moz|ms|o)-/},n.CSS_VARIABLE,{className:"attribute",begin:"\\b("+ce.join("|")+")\\b",end:/(?=:)/,starts:{endsWithParent:!0,illegal:"[<=$]",relevance:0,contains:s}}]},m={className:"keyword",begin:"@(import|media|charset|font-face|(-[a-z]+-)?keyframes|supports|document|namespace|page|viewport|host)\\b",starts:{end:"[;{}]",keywords:c,returnEnd:!0,contains:s,relevance:0}},p={className:"variable",variants:[{begin:"@"+a+"\\s*:",relevance:15},{begin:"@"+a}],starts:{end:"[;}]",returnEnd:!0,contains:g}},_={variants:[{begin:"[\\.#:&\\[>]",end:"[;{}]"},{begin:i,end:/\{/}],returnBegin:!0,returnEnd:!0,illegal:"[<='$\"]",relevance:0,contains:[e.C_LINE_COMMENT_MODE,e.C_BLOCK_COMMENT_MODE,u,l("keyword","all\\b"),l("variable","@\\{"+a+"\\}"),{begin:"\\b("+re.join("|")+")\\b",className:"selector-tag"},n.CSS_NUMBER_MODE,l("selector-tag",i,0),l("selector-id","#"+i),l("selector-class","\\."+i,0),l("selector-tag","&",0),n.ATTRIBUTE_SELECTOR_MODE,{className:"selector-pseudo",begin:":("+oe.join("|")+")"},{className:"selector-pseudo",begin:":(:)?("+le.join("|")+")"},{begin:/\(/,end:/\)/,relevance:0,contains:g},{begin:"!important"},n.FUNCTION_DISPATCH]},h={begin:a+":(:)?"+`(${t.join("|")})`,returnBegin:!0,contains:[_]};return r.push(e.C_LINE_COMMENT_MODE,e.C_BLOCK_COMMENT_MODE,m,p,h,b,_,u,n.FUNCTION_DISPATCH),{name:"Less",case_insensitive:!0,illegal:"[=>'/<($\"]",contains:r}},grmr_lua:e=>{const n="\\[=*\\[",t="\\]=*\\]",a={begin:n,end:t,contains:["self"]},i=[e.COMMENT("--(?!"+n+")","$"),e.COMMENT("--"+n,t,{contains:[a],relevance:10})];return{name:"Lua",keywords:{$pattern:e.UNDERSCORE_IDENT_RE,literal:"true false nil",keyword:"and break do else elseif end for goto if in local not or repeat return then until while",built_in:"_G _ENV _VERSION __index __newindex __mode __call __metatable __tostring __len __gc __add __sub __mul __div __mod __pow __concat __unm __eq __lt __le assert collectgarbage dofile error getfenv getmetatable ipairs load loadfile loadstring module next pairs pcall print rawequal rawget rawset require select setfenv setmetatable tonumber tostring type unpack xpcall arg self coroutine resume yield status wrap create running debug getupvalue debug sethook getmetatable gethook setmetatable setlocal traceback setfenv getinfo setupvalue getlocal getregistry getfenv io lines write close flush open output type read stderr stdin input stdout popen tmpfile math log max acos huge ldexp pi cos tanh pow deg tan cosh sinh random randomseed frexp ceil floor rad abs sqrt modf asin min mod fmod log10 atan2 exp sin atan os exit setlocale date getenv difftime remove time clock tmpname rename execute package preload loadlib loaded loaders cpath config path seeall string sub upper len gfind rep find match char dump gmatch reverse byte format gsub lower table setn insert getn foreachi maxn foreach concat sort remove"},contains:i.concat([{className:"function",beginKeywords:"function",end:"\\)",contains:[e.inherit(e.TITLE_MODE,{begin:"([_a-zA-Z]\\w*\\.)*([_a-zA-Z]\\w*:)?[_a-zA-Z]\\w*"}),{className:"params",begin:"\\(",endsWithParent:!0,contains:i}].concat(i)},e.C_NUMBER_MODE,e.APOS_STRING_MODE,e.QUOTE_STRING_MODE,{className:"string",begin:n,end:t,contains:[a],relevance:5}])}},grmr_makefile:e=>{const n={className:"variable",variants:[{begin:"\\$\\("+e.UNDERSCORE_IDENT_RE+"\\)",contains:[e.BACKSLASH_ESCAPE]},{begin:/\$[@%<?\^\+\*]/}]},t={className:"string",begin:/"/,end:/"/,contains:[e.BACKSLASH_ESCAPE,n]},a={className:"variable",begin:/\$\([\w-]+\s/,end:/\)/,keywords:{built_in:"subst patsubst strip findstring filter filter-out sort word wordlist firstword lastword dir notdir suffix basename addsuffix addprefix join wildcard realpath abspath error warning shell origin flavor foreach if or and call eval file value"},contains:[n]},i={begin:"^"+e.UNDERSCORE_IDENT_RE+"\\s*(?=[:+?]?=)"},r={className:"section",begin:/^[^\s]+:/,end:/$/,contains:[n]};return{name:"Makefile",aliases:["mk","mak","make"],keywords:{$pattern:/[\w-]+/,keyword:"define endef undefine ifdef ifndef ifeq ifneq else endif include -include sinclude override export unexport private vpath"},contains:[e.HASH_COMMENT_MODE,n,t,a,i,{className:"meta",begin:/^\.PHONY:/,end:/$/,keywords:{$pattern:/[\.\w]+/,keyword:".PHONY"}},r]}},grmr_xml:e=>{const n=e.regex,t=n.concat(/[\p{L}_]/u,n.optional(/[\p{L}0-9_.-]*:/u),/[\p{L}0-9_.-]*/u),a={className:"symbol",begin:/&[a-z]+;|&#[0-9]+;|&#x[a-f0-9]+;/},i={begin:/\s/,contains:[{className:"keyword",begin:/#?[a-z_][a-z1-9_-]+/,illegal:/\n/}]},r=e.inherit(i,{begin:/\(/,end:/\)/}),s=e.inherit(e.APOS_STRING_MODE,{className:"string"}),o=e.inherit(e.QUOTE_STRING_MODE,{className:"string"}),l={endsWithParent:!0,illegal:/</,relevance:0,contains:[{className:"attr",begin:/[\p{L}0-9._:-]+/u,relevance:0},{begin:/=\s*/,relevance:0,contains:[{className:"string",endsParent:!0,variants:[{begin:/"/,end:/"/,contains:[a]},{begin:/'/,end:/'/,contains:[a]},{begin:/[^\s"'=<>`]+/}]}]}]};return{name:"HTML, XML",aliases:["html","xhtml","rss","atom","xjb","xsd","xsl","plist","wsf","svg"],case_insensitive:!0,unicodeRegex:!0,contains:[{className:"meta",begin:/<![a-z]/,end:/>/,relevance:10,contains:[i,o,s,r,{begin:/\[/,end:/\]/,contains:[{className:"meta",begin:/<![a-z]/,end:/>/,contains:[i,r,o,s]}]}]},e.COMMENT(/<!--/,/-->/,{relevance:10}),{begin:/<!\[CDATA\[/,end:/\]\]>/,relevance:10},a,{className:"meta",end:/\?>/,variants:[{begin:/<\?xml/,relevance:10,contains:[o]},{begin:/<\?[a-z][a-z0-9]+/}]},{className:"tag",begin:/<style(?=\s|>)/,end:/>/,keywords:{name:"style"},contains:[l],starts:{end:/<\/style>/,returnEnd:!0,subLanguage:["css","xml"]}},{className:"tag",begin:/<script(?=\s|>)/,end:/>/,keywords:{name:"script"},contains:[l],starts:{end:/<\/script>/,returnEnd:!0,subLanguage:["javascript","handlebars","xml"]}},{className:"tag",begin:/<>|<\/>/},{className:"tag",begin:n.concat(/</,n.lookahead(n.concat(t,n.either(/\/>/,/>/,/\s/)))),end:/\/?>/,contains:[{className:"name",begin:t,relevance:0,starts:l}]},{className:"tag",begin:n.concat(/<\//,n.lookahead(n.concat(t,/>/))),contains:[{className:"name",begin:t,relevance:0},{begin:/>/,relevance:0,endsParent:!0}]}]}},grmr_markdown:e=>{const n={begin:/<\/?[A-Za-z_]/,end:">",subLanguage:"xml",relevance:0},t={variants:[{begin:/\[.+?\]\[.*?\]/,relevance:0},{begin:/\[.+?\]\(((data|javascript|mailto):|(?:http|ftp)s?:\/\/).*?\)/,relevance:2},{begin:e.regex.concat(/\[.+?\]\(/,/[A-Za-z][A-Za-z0-9+.-]*/,/:\/\/.*?\)/),relevance:2},{begin:/\[.+?\]\([./?&#].*?\)/,relevance:1},{begin:/\[.*?\]\(.*?\)/,relevance:0}],returnBegin:!0,contains:[{match:/\[(?=\])/},{className:"string",relevance:0,begin:"\\[",end:"\\]",excludeBegin:!0,returnEnd:!0},{className:"link",relevance:0,begin:"\\]\\(",end:"\\)",excludeBegin:!0,excludeEnd:!0},{className:"symbol",relevance:0,begin:"\\]\\[",end:"\\]",excludeBegin:!0,excludeEnd:!0}]},a={className:"strong",contains:[],variants:[{begin:/_{2}(?!\s)/,end:/_{2}/},{begin:/\*{2}(?!\s)/,end:/\*{2}/}]},i={className:"emphasis",contains:[],variants:[{begin:/\*(?![*\s])/,end:/\*/},{begin:/_(?![_\s])/,end:/_/,relevance:0}]},r=e.inherit(a,{contains:[]}),s=e.inherit(i,{contains:[]});a.contains.push(s),i.contains.push(r);let o=[n,t];return[a,i,r,s].forEach((e=>{e.contains=e.contains.concat(o)})),o=o.concat(a,i),{name:"Markdown",aliases:["md","mkdown","mkd"],contains:[{className:"section",variants:[{begin:"^#{1,6}",end:"$",contains:o},{begin:"(?=^.+?\\n[=-]{2,}$)",contains:[{begin:"^[=-]*$"},{begin:"^",end:"\\n",contains:o}]}]},n,{className:"bullet",begin:"^[ \t]*([*+-]|(\\d+\\.))(?=\\s+)",end:"\\s+",excludeEnd:!0},a,i,{className:"quote",begin:"^>\\s+",contains:o,end:"$"},{className:"code",variants:[{begin:"(`{3,})[^`](.|\\n)*?\\1`*[ ]*"},{begin:"(~{3,})[^~](.|\\n)*?\\1~*[ ]*"},{begin:"```",end:"```+[ ]*$"},{begin:"~~~",end:"~~~+[ ]*$"},{begin:"`.+?`"},{begin:"(?=^( {4}|\\t))",contains:[{begin:"^( {4}|\\t)",end:"(\\n)$"}],relevance:0}]},{begin:"^[-\\*]{3,}",end:"$"},t,{begin:/^\[[^\n]+\]:/,returnBegin:!0,contains:[{className:"symbol",begin:/\[/,end:/\]/,excludeBegin:!0,excludeEnd:!0},{className:"link",begin:/:\s*/,end:/$/,excludeBegin:!0}]}]}},grmr_objectivec:e=>{const n=/[a-zA-Z@][a-zA-Z0-9_]*/,t={$pattern:n,keyword:["@interface","@class","@protocol","@implementation"]};return{name:"Objective-C",aliases:["mm","objc","obj-c","obj-c++","objective-c++"],keywords:{"variable.language":["this","super"],$pattern:n,keyword:["while","export","sizeof","typedef","const","struct","for","union","volatile","static","mutable","if","do","return","goto","enum","else","break","extern","asm","case","default","register","explicit","typename","switch","continue","inline","readonly","assign","readwrite","self","@synchronized","id","typeof","nonatomic","IBOutlet","IBAction","strong","weak","copy","in","out","inout","bycopy","byref","oneway","__strong","__weak","__block","__autoreleasing","@private","@protected","@public","@try","@property","@end","@throw","@catch","@finally","@autoreleasepool","@synthesize","@dynamic","@selector","@optional","@required","@encode","@package","@import","@defs","@compatibility_alias","__bridge","__bridge_transfer","__bridge_retained","__bridge_retain","__covariant","__contravariant","__kindof","_Nonnull","_Nullable","_Null_unspecified","__FUNCTION__","__PRETTY_FUNCTION__","__attribute__","getter","setter","retain","unsafe_unretained","nonnull","nullable","null_unspecified","null_resettable","class","instancetype","NS_DESIGNATED_INITIALIZER","NS_UNAVAILABLE","NS_REQUIRES_SUPER","NS_RETURNS_INNER_POINTER","NS_INLINE","NS_AVAILABLE","NS_DEPRECATED","NS_ENUM","NS_OPTIONS","NS_SWIFT_UNAVAILABLE","NS_ASSUME_NONNULL_BEGIN","NS_ASSUME_NONNULL_END","NS_REFINED_FOR_SWIFT","NS_SWIFT_NAME","NS_SWIFT_NOTHROW","NS_DURING","NS_HANDLER","NS_ENDHANDLER","NS_VALUERETURN","NS_VOIDRETURN"],literal:["false","true","FALSE","TRUE","nil","YES","NO","NULL"],built_in:["dispatch_once_t","dispatch_queue_t","dispatch_sync","dispatch_async","dispatch_once"],type:["int","float","char","unsigned","signed","short","long","double","wchar_t","unichar","void","bool","BOOL","id|0","_Bool"]},illegal:"</",contains:[{className:"built_in",begin:"\\b(AV|CA|CF|CG|CI|CL|CM|CN|CT|MK|MP|MTK|MTL|NS|SCN|SK|UI|WK|XC)\\w+"},e.C_LINE_COMMENT_MODE,e.C_BLOCK_COMMENT_MODE,e.C_NUMBER_MODE,e.QUOTE_STRING_MODE,e.APOS_STRING_MODE,{className:"string",variants:[{begin:'@"',end:'"',illegal:"\\n",contains:[e.BACKSLASH_ESCAPE]}]},{className:"meta",begin:/#\s*[a-z]+\b/,end:/$/,keywords:{keyword:"if else elif endif define undef warning error line pragma ifdef ifndef include"},contains:[{begin:/\\\n/,relevance:0},e.inherit(e.QUOTE_STRING_MODE,{className:"string"}),{className:"string",begin:/<.*?>/,end:/$/,illegal:"\\n"},e.C_LINE_COMMENT_MODE,e.C_BLOCK_COMMENT_MODE]},{className:"class",begin:"("+t.keyword.join("|")+")\\b",end:/(\{|$)/,excludeEnd:!0,keywords:t,contains:[e.UNDERSCORE_TITLE_MODE]},{begin:"\\."+e.UNDERSCORE_IDENT_RE,relevance:0}]}},grmr_perl:e=>{const n=e.regex,t=/[dualxmsipngr]{0,12}/,a={$pattern:/[\w.]+/,keyword:"abs accept alarm and atan2 bind binmode bless break caller chdir chmod chomp chop chown chr chroot close closedir connect continue cos crypt dbmclose dbmopen defined delete die do dump each else elsif endgrent endhostent endnetent endprotoent endpwent endservent eof eval exec exists exit exp fcntl fileno flock for foreach fork format formline getc getgrent getgrgid getgrnam gethostbyaddr gethostbyname gethostent getlogin getnetbyaddr getnetbyname getnetent getpeername getpgrp getpriority getprotobyname getprotobynumber getprotoent getpwent getpwnam getpwuid getservbyname getservbyport getservent getsockname getsockopt given glob gmtime goto grep gt hex if index int ioctl join keys kill last lc lcfirst length link listen local localtime log lstat lt ma map mkdir msgctl msgget msgrcv msgsnd my ne next no not oct open opendir or ord our pack package pipe pop pos print printf prototype push q|0 qq quotemeta qw qx rand read readdir readline readlink readpipe recv redo ref rename require reset return reverse rewinddir rindex rmdir say scalar seek seekdir select semctl semget semop send setgrent sethostent setnetent setpgrp setpriority setprotoent setpwent setservent setsockopt shift shmctl shmget shmread shmwrite shutdown sin sleep socket socketpair sort splice split sprintf sqrt srand stat state study sub substr symlink syscall sysopen sysread sysseek system syswrite tell telldir tie tied time times tr truncate uc ucfirst umask undef unless unlink unpack unshift untie until use utime values vec wait waitpid wantarray warn when while write x|0 xor y|0"},i={className:"subst",begin:"[$@]\\{",end:"\\}",keywords:a},r={begin:/->\{/,end:/\}/},s={variants:[{begin:/\$\d/},{begin:n.concat(/[$%@](\^\w\b|#\w+(::\w+)*|\{\w+\}|\w+(::\w*)*)/,"(?![A-Za-z])(?![@$%])")},{begin:/[$%@][^\s\w{]/,relevance:0}]},o=[e.BACKSLASH_ESCAPE,i,s],l=[/!/,/\//,/\|/,/\?/,/'/,/"/,/#/],c=(e,a,i="\\1")=>{const r="\\1"===i?i:n.concat(i,a);return n.concat(n.concat("(?:",e,")"),a,/(?:\\.|[^\\\/])*?/,r,/(?:\\.|[^\\\/])*?/,i,t)},d=(e,a,i)=>n.concat(n.concat("(?:",e,")"),a,/(?:\\.|[^\\\/])*?/,i,t),g=[s,e.HASH_COMMENT_MODE,e.COMMENT(/^=\w/,/=cut/,{endsWithParent:!0}),r,{className:"string",contains:o,variants:[{begin:"q[qwxr]?\\s*\\(",end:"\\)",relevance:5},{begin:"q[qwxr]?\\s*\\[",end:"\\]",relevance:5},{begin:"q[qwxr]?\\s*\\{",end:"\\}",relevance:5},{begin:"q[qwxr]?\\s*\\|",end:"\\|",relevance:5},{begin:"q[qwxr]?\\s*<",end:">",relevance:5},{begin:"qw\\s+q",end:"q",relevance:5},{begin:"'",end:"'",contains:[e.BACKSLASH_ESCAPE]},{begin:'"',end:'"'},{begin:"`",end:"`",contains:[e.BACKSLASH_ESCAPE]},{begin:/\{\w+\}/,relevance:0},{begin:"-?\\w+\\s*=>",relevance:0}]},{className:"number",begin:"(\\b0[0-7_]+)|(\\b0x[0-9a-fA-F_]+)|(\\b[1-9][0-9_]*(\\.[0-9_]+)?)|[0_]\\b",relevance:0},{begin:"(\\/\\/|"+e.RE_STARTERS_RE+"|\\b(split|return|print|reverse|grep)\\b)\\s*",keywords:"split return print reverse grep",relevance:0,contains:[e.HASH_COMMENT_MODE,{className:"regexp",variants:[{begin:c("s|tr|y",n.either(...l,{capture:!0}))},{begin:c("s|tr|y","\\(","\\)")},{begin:c("s|tr|y","\\[","\\]")},{begin:c("s|tr|y","\\{","\\}")}],relevance:2},{className:"regexp",variants:[{begin:/(m|qr)\/\//,relevance:0},{begin:d("(?:m|qr)?",/\//,/\//)},{begin:d("m|qr",n.either(...l,{capture:!0}),/\1/)},{begin:d("m|qr",/\(/,/\)/)},{begin:d("m|qr",/\[/,/\]/)},{begin:d("m|qr",/\{/,/\}/)}]}]},{className:"function",beginKeywords:"sub",end:"(\\s*\\(.*?\\))?[;{]",excludeEnd:!0,relevance:5,contains:[e.TITLE_MODE]},{begin:"-\\w\\b",relevance:0},{begin:"^__DATA__$",end:"^__END__$",subLanguage:"mojolicious",contains:[{begin:"^@@.*",end:"$",className:"comment"}]}];return i.contains=g,r.contains=g,{name:"Perl",aliases:["pl","pm"],keywords:a,contains:g}},grmr_php:e=>{const n=e.regex,t=/(?![A-Za-z0-9])(?![$])/,a=n.concat(/[a-zA-Z_\x7f-\xff][a-zA-Z0-9_\x7f-\xff]*/,t),i=n.concat(/(\\?[A-Z][a-z0-9_\x7f-\xff]+|\\?[A-Z]+(?=[A-Z][a-z0-9_\x7f-\xff])){1,}/,t),r={scope:"variable",match:"\\$+"+a},s={scope:"subst",variants:[{begin:/\$\w+/},{begin:/\{\$/,end:/\}/}]},o=e.inherit(e.APOS_STRING_MODE,{illegal:null}),l="[ \t\n]",c={scope:"string",variants:[e.inherit(e.QUOTE_STRING_MODE,{illegal:null,contains:e.QUOTE_STRING_MODE.contains.concat(s)}),o,{begin:/<<<[ \t]*(?:(\w+)|"(\w+)")\n/,end:/[ \t]*(\w+)\b/,contains:e.QUOTE_STRING_MODE.contains.concat(s),"on:begin":(e,n)=>{n.data._beginMatch=e[1]||e[2]},"on:end":(e,n)=>{n.data._beginMatch!==e[1]&&n.ignoreMatch()}},e.END_SAME_AS_BEGIN({begin:/<<<[ \t]*'(\w+)'\n/,end:/[ \t]*(\w+)\b/})]},d={scope:"number",variants:[{begin:"\\b0[bB][01]+(?:_[01]+)*\\b"},{begin:"\\b0[oO][0-7]+(?:_[0-7]+)*\\b"},{begin:"\\b0[xX][\\da-fA-F]+(?:_[\\da-fA-F]+)*\\b"},{begin:"(?:\\b\\d+(?:_\\d+)*(\\.(?:\\d+(?:_\\d+)*))?|\\B\\.\\d+)(?:[eE][+-]?\\d+)?"}],relevance:0},g=["false","null","true"],u=["__CLASS__","__DIR__","__FILE__","__FUNCTION__","__COMPILER_HALT_OFFSET__","__LINE__","__METHOD__","__NAMESPACE__","__TRAIT__","die","echo","exit","include","include_once","print","require","require_once","array","abstract","and","as","binary","bool","boolean","break","callable","case","catch","class","clone","const","continue","declare","default","do","double","else","elseif","empty","enddeclare","endfor","endforeach","endif","endswitch","endwhile","enum","eval","extends","final","finally","float","for","foreach","from","global","goto","if","implements","instanceof","insteadof","int","integer","interface","isset","iterable","list","match|0","mixed","new","never","object","or","private","protected","public","readonly","real","return","string","switch","throw","trait","try","unset","use","var","void","while","xor","yield"],b=["Error|0","AppendIterator","ArgumentCountError","ArithmeticError","ArrayIterator","ArrayObject","AssertionError","BadFunctionCallException","BadMethodCallException","CachingIterator","CallbackFilterIterator","CompileError","Countable","DirectoryIterator","DivisionByZeroError","DomainException","EmptyIterator","ErrorException","Exception","FilesystemIterator","FilterIterator","GlobIterator","InfiniteIterator","InvalidArgumentException","IteratorIterator","LengthException","LimitIterator","LogicException","MultipleIterator","NoRewindIterator","OutOfBoundsException","OutOfRangeException","OuterIterator","OverflowException","ParentIterator","ParseError","RangeException","RecursiveArrayIterator","RecursiveCachingIterator","RecursiveCallbackFilterIterator","RecursiveDirectoryIterator","RecursiveFilterIterator","RecursiveIterator","RecursiveIteratorIterator","RecursiveRegexIterator","RecursiveTreeIterator","RegexIterator","RuntimeException","SeekableIterator","SplDoublyLinkedList","SplFileInfo","SplFileObject","SplFixedArray","SplHeap","SplMaxHeap","SplMinHeap","SplObjectStorage","SplObserver","SplPriorityQueue","SplQueue","SplStack","SplSubject","SplTempFileObject","TypeError","UnderflowException","UnexpectedValueException","UnhandledMatchError","ArrayAccess","BackedEnum","Closure","Fiber","Generator","Iterator","IteratorAggregate","Serializable","Stringable","Throwable","Traversable","UnitEnum","WeakReference","WeakMap","Directory","__PHP_Incomplete_Class","parent","php_user_filter","self","static","stdClass"],m={keyword:u,literal:(e=>{const n=[];return e.forEach((e=>{n.push(e),e.toLowerCase()===e?n.push(e.toUpperCase()):n.push(e.toLowerCase())})),n})(g),built_in:b},p=e=>e.map((e=>e.replace(/\|\d+$/,""))),_={variants:[{match:[/new/,n.concat(l,"+"),n.concat("(?!",p(b).join("\\b|"),"\\b)"),i],scope:{1:"keyword",4:"title.class"}}]},h=n.concat(a,"\\b(?!\\()"),f={variants:[{match:[n.concat(/::/,n.lookahead(/(?!class\b)/)),h],scope:{2:"variable.constant"}},{match:[/::/,/class/],scope:{2:"variable.language"}},{match:[i,n.concat(/::/,n.lookahead(/(?!class\b)/)),h],scope:{1:"title.class",3:"variable.constant"}},{match:[i,n.concat("::",n.lookahead(/(?!class\b)/))],scope:{1:"title.class"}},{match:[i,/::/,/class/],scope:{1:"title.class",3:"variable.language"}}]},E={scope:"attr",match:n.concat(a,n.lookahead(":"),n.lookahead(/(?!::)/))},y={relevance:0,begin:/\(/,end:/\)/,keywords:m,contains:[E,r,f,e.C_BLOCK_COMMENT_MODE,c,d,_]},N={relevance:0,match:[/\b/,n.concat("(?!fn\\b|function\\b|",p(u).join("\\b|"),"|",p(b).join("\\b|"),"\\b)"),a,n.concat(l,"*"),n.lookahead(/(?=\()/)],scope:{3:"title.function.invoke"},contains:[y]};y.contains.push(N);const w=[E,f,e.C_BLOCK_COMMENT_MODE,c,d,_];return{case_insensitive:!1,keywords:m,contains:[{begin:n.concat(/#\[\s*/,i),beginScope:"meta",end:/]/,endScope:"meta",keywords:{literal:g,keyword:["new","array"]},contains:[{begin:/\[/,end:/]/,keywords:{literal:g,keyword:["new","array"]},contains:["self",...w]},...w,{scope:"meta",match:i}]},e.HASH_COMMENT_MODE,e.COMMENT("//","$"),e.COMMENT("/\\*","\\*/",{contains:[{scope:"doctag",match:"@[A-Za-z]+"}]}),{match:/__halt_compiler\(\);/,keywords:"__halt_compiler",starts:{scope:"comment",end:e.MATCH_NOTHING_RE,contains:[{match:/\?>/,scope:"meta",endsParent:!0}]}},{scope:"meta",variants:[{begin:/<\?php/,relevance:10},{begin:/<\?=/},{begin:/<\?/,relevance:.1},{begin:/\?>/}]},{scope:"variable.language",match:/\$this\b/},r,N,f,{match:[/const/,/\s/,a],scope:{1:"keyword",3:"variable.constant"}},_,{scope:"function",relevance:0,beginKeywords:"fn function",end:/[;{]/,excludeEnd:!0,illegal:"[$%\\[]",contains:[{beginKeywords:"use"},e.UNDERSCORE_TITLE_MODE,{begin:"=>",endsParent:!0},{scope:"params",begin:"\\(",end:"\\)",excludeBegin:!0,excludeEnd:!0,keywords:m,contains:["self",r,f,e.C_BLOCK_COMMENT_MODE,c,d]}]},{scope:"class",variants:[{beginKeywords:"enum",illegal:/[($"]/},{beginKeywords:"class interface trait",illegal:/[:($"]/}],relevance:0,end:/\{/,excludeEnd:!0,contains:[{beginKeywords:"extends implements"},e.UNDERSCORE_TITLE_MODE]},{beginKeywords:"namespace",relevance:0,end:";",illegal:/[.']/,contains:[e.inherit(e.UNDERSCORE_TITLE_MODE,{scope:"title.class"})]},{beginKeywords:"use",relevance:0,end:";",contains:[{match:/\b(as|const|function)\b/,scope:"keyword"},e.UNDERSCORE_TITLE_MODE]},c,d]}},grmr_php_template:e=>({name:"PHP template",subLanguage:"xml",contains:[{begin:/<\?(php|=)?/,end:/\?>/,subLanguage:"php",contains:[{begin:"/\\*",end:"\\*/",skip:!0},{begin:'b"',end:'"',skip:!0},{begin:"b'",end:"'",skip:!0},e.inherit(e.APOS_STRING_MODE,{illegal:null,className:null,contains:null,skip:!0}),e.inherit(e.QUOTE_STRING_MODE,{illegal:null,className:null,contains:null,skip:!0})]}]}),grmr_plaintext:e=>({name:"Plain text",aliases:["text","txt"],disableAutodetect:!0}),grmr_python:e=>{const n=e.regex,t=/[\p{XID_Start}_]\p{XID_Continue}*/u,a=["and","as","assert","async","await","break","case","class","continue","def","del","elif","else","except","finally","for","from","global","if","import","in","is","lambda","match","nonlocal|10","not","or","pass","raise","return","try","while","with","yield"],i={$pattern:/[A-Za-z]\w+|__\w+__/,keyword:a,built_in:["__import__","abs","all","any","ascii","bin","bool","breakpoint","bytearray","bytes","callable","chr","classmethod","compile","complex","delattr","dict","dir","divmod","enumerate","eval","exec","filter","float","format","frozenset","getattr","globals","hasattr","hash","help","hex","id","input","int","isinstance","issubclass","iter","len","list","locals","map","max","memoryview","min","next","object","oct","open","ord","pow","print","property","range","repr","reversed","round","set","setattr","slice","sorted","staticmethod","str","sum","super","tuple","type","vars","zip"],literal:["__debug__","Ellipsis","False","None","NotImplemented","True"],type:["Any","Callable","Coroutine","Dict","List","Literal","Generic","Optional","Sequence","Set","Tuple","Type","Union"]},r={className:"meta",begin:/^(>>>|\.\.\.) /},s={className:"subst",begin:/\{/,end:/\}/,keywords:i,illegal:/#/},o={begin:/\{\{/,relevance:0},l={className:"string",contains:[e.BACKSLASH_ESCAPE],variants:[{begin:/([uU]|[bB]|[rR]|[bB][rR]|[rR][bB])?'''/,end:/'''/,contains:[e.BACKSLASH_ESCAPE,r],relevance:10},{begin:/([uU]|[bB]|[rR]|[bB][rR]|[rR][bB])?"""/,end:/"""/,contains:[e.BACKSLASH_ESCAPE,r],relevance:10},{begin:/([fF][rR]|[rR][fF]|[fF])'''/,end:/'''/,contains:[e.BACKSLASH_ESCAPE,r,o,s]},{begin:/([fF][rR]|[rR][fF]|[fF])"""/,end:/"""/,contains:[e.BACKSLASH_ESCAPE,r,o,s]},{begin:/([uU]|[rR])'/,end:/'/,relevance:10},{begin:/([uU]|[rR])"/,end:/"/,relevance:10},{begin:/([bB]|[bB][rR]|[rR][bB])'/,end:/'/},{begin:/([bB]|[bB][rR]|[rR][bB])"/,end:/"/},{begin:/([fF][rR]|[rR][fF]|[fF])'/,end:/'/,contains:[e.BACKSLASH_ESCAPE,o,s]},{begin:/([fF][rR]|[rR][fF]|[fF])"/,end:/"/,contains:[e.BACKSLASH_ESCAPE,o,s]},e.APOS_STRING_MODE,e.QUOTE_STRING_MODE]},c="[0-9](_?[0-9])*",d=`(\\b(${c}))?\\.(${c})|\\b(${c})\\.`,g="\\b|"+a.join("|"),u={className:"number",relevance:0,variants:[{begin:`(\\b(${c})|(${d}))[eE][+-]?(${c})[jJ]?(?=${g})`},{begin:`(${d})[jJ]?`},{begin:`\\b([1-9](_?[0-9])*|0+(_?0)*)[lLjJ]?(?=${g})`},{begin:`\\b0[bB](_?[01])+[lL]?(?=${g})`},{begin:`\\b0[oO](_?[0-7])+[lL]?(?=${g})`},{begin:`\\b0[xX](_?[0-9a-fA-F])+[lL]?(?=${g})`},{begin:`\\b(${c})[jJ](?=${g})`}]},b={className:"comment",begin:n.lookahead(/# type:/),end:/$/,keywords:i,contains:[{begin:/# type:/},{begin:/#/,end:/\b\B/,endsWithParent:!0}]},m={className:"params",variants:[{className:"",begin:/\(\s*\)/,skip:!0},{begin:/\(/,end:/\)/,excludeBegin:!0,excludeEnd:!0,keywords:i,contains:["self",r,u,l,e.HASH_COMMENT_MODE]}]};return s.contains=[l,u,r],{name:"Python",aliases:["py","gyp","ipython"],unicodeRegex:!0,keywords:i,illegal:/(<\/|\?)|=>/,contains:[r,u,{begin:/\bself\b/},{beginKeywords:"if",relevance:0},l,b,e.HASH_COMMENT_MODE,{match:[/\bdef/,/\s+/,t],scope:{1:"keyword",3:"title.function"},contains:[m]},{variants:[{match:[/\bclass/,/\s+/,t,/\s*/,/\(\s*/,t,/\s*\)/]},{match:[/\bclass/,/\s+/,t]}],scope:{1:"keyword",3:"title.class",6:"title.class.inherited"}},{className:"meta",begin:/^[\t ]*@/,end:/(?=#)|$/,contains:[u,m,l]}]}},grmr_python_repl:e=>({aliases:["pycon"],contains:[{className:"meta.prompt",starts:{end:/ |$/,starts:{end:"$",subLanguage:"python"}},variants:[{begin:/^>>>(?=[ ]|$)/},{begin:/^\.\.\.(?=[ ]|$)/}]}]}),grmr_r:e=>{const n=e.regex,t=/(?:(?:[a-zA-Z]|\.[._a-zA-Z])[._a-zA-Z0-9]*)|\.(?!\d)/,a=n.either(/0[xX][0-9a-fA-F]+\.[0-9a-fA-F]*[pP][+-]?\d+i?/,/0[xX][0-9a-fA-F]+(?:[pP][+-]?\d+)?[Li]?/,/(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?[Li]?/),i=/[=!<>:]=|\|\||&&|:::?|<-|<<-|->>|->|\|>|[-+*\/?!$&|:<=>@^~]|\*\*/,r=n.either(/[()]/,/[{}]/,/\[\[/,/[[\]]/,/\\/,/,/);return{name:"R",keywords:{$pattern:t,keyword:"function if in break next repeat else for while",literal:"NULL NA TRUE FALSE Inf NaN NA_integer_|10 NA_real_|10 NA_character_|10 NA_complex_|10",built_in:"LETTERS letters month.abb month.name pi T F abs acos acosh all any anyNA Arg as.call as.character as.complex as.double as.environment as.integer as.logical as.null.default as.numeric as.raw asin asinh atan atanh attr attributes baseenv browser c call ceiling class Conj cos cosh cospi cummax cummin cumprod cumsum digamma dim dimnames emptyenv exp expression floor forceAndCall gamma gc.time globalenv Im interactive invisible is.array is.atomic is.call is.character is.complex is.double is.environment is.expression is.finite is.function is.infinite is.integer is.language is.list is.logical is.matrix is.na is.name is.nan is.null is.numeric is.object is.pairlist is.raw is.recursive is.single is.symbol lazyLoadDBfetch length lgamma list log max min missing Mod names nargs nzchar oldClass on.exit pos.to.env proc.time prod quote range Re rep retracemem return round seq_along seq_len seq.int sign signif sin sinh sinpi sqrt standardGeneric substitute sum switch tan tanh tanpi tracemem trigamma trunc unclass untracemem UseMethod xtfrm"},contains:[e.COMMENT(/#'/,/$/,{contains:[{scope:"doctag",match:/@examples/,starts:{end:n.lookahead(n.either(/\n^#'\s*(?=@[a-zA-Z]+)/,/\n^(?!#')/)),endsParent:!0}},{scope:"doctag",begin:"@param",end:/$/,contains:[{scope:"variable",variants:[{match:t},{match:/`(?:\\.|[^`\\])+`/}],endsParent:!0}]},{scope:"doctag",match:/@[a-zA-Z]+/},{scope:"keyword",match:/\\[a-zA-Z]+/}]}),e.HASH_COMMENT_MODE,{scope:"string",contains:[e.BACKSLASH_ESCAPE],variants:[e.END_SAME_AS_BEGIN({begin:/[rR]"(-*)\(/,end:/\)(-*)"/}),e.END_SAME_AS_BEGIN({begin:/[rR]"(-*)\{/,end:/\}(-*)"/}),e.END_SAME_AS_BEGIN({begin:/[rR]"(-*)\[/,end:/\](-*)"/}),e.END_SAME_AS_BEGIN({begin:/[rR]'(-*)\(/,end:/\)(-*)'/}),e.END_SAME_AS_BEGIN({begin:/[rR]'(-*)\{/,end:/\}(-*)'/}),e.END_SAME_AS_BEGIN({begin:/[rR]'(-*)\[/,end:/\](-*)'/}),{begin:'"',end:'"',relevance:0},{begin:"'",end:"'",relevance:0}]},{relevance:0,variants:[{scope:{1:"operator",2:"number"},match:[i,a]},{scope:{1:"operator",2:"number"},match:[/%[^%]*%/,a]},{scope:{1:"punctuation",2:"number"},match:[r,a]},{scope:{2:"number"},match:[/[^a-zA-Z0-9._]|^/,a]}]},{scope:{3:"operator"},match:[t,/\s+/,/<-/,/\s+/]},{scope:"operator",relevance:0,variants:[{match:i},{match:/%[^%]*%/}]},{scope:"punctuation",relevance:0,match:r},{begin:"`",end:"`",contains:[{begin:/\\./}]}]}},grmr_ruby:e=>{const n=e.regex,t="([a-zA-Z_]\\w*[!?=]?|[-+~]@|<<|>>|=~|===?|<=>|[<>]=?|\\*\\*|[-/+%^&*~`|]|\\[\\]=?)",a=n.either(/\b([A-Z]+[a-z0-9]+)+/,/\b([A-Z]+[a-z0-9]+)+[A-Z]+/),i=n.concat(a,/(::\w+)*/),r={"variable.constant":["__FILE__","__LINE__","__ENCODING__"],"variable.language":["self","super"],keyword:["alias","and","begin","BEGIN","break","case","class","defined","do","else","elsif","end","END","ensure","for","if","in","module","next","not","or","redo","require","rescue","retry","return","then","undef","unless","until","when","while","yield","include","extend","prepend","public","private","protected","raise","throw"],built_in:["proc","lambda","attr_accessor","attr_reader","attr_writer","define_method","private_constant","module_function"],literal:["true","false","nil"]},s={className:"doctag",begin:"@[A-Za-z]+"},o={begin:"#<",end:">"},l=[e.COMMENT("#","$",{contains:[s]}),e.COMMENT("^=begin","^=end",{contains:[s],relevance:10}),e.COMMENT("^__END__",e.MATCH_NOTHING_RE)],c={className:"subst",begin:/#\{/,end:/\}/,keywords:r},d={className:"string",contains:[e.BACKSLASH_ESCAPE,c],variants:[{begin:/'/,end:/'/},{begin:/"/,end:/"/},{begin:/`/,end:/`/},{begin:/%[qQwWx]?\(/,end:/\)/},{begin:/%[qQwWx]?\[/,end:/\]/},{begin:/%[qQwWx]?\{/,end:/\}/},{begin:/%[qQwWx]?</,end:/>/},{begin:/%[qQwWx]?\//,end:/\//},{begin:/%[qQwWx]?%/,end:/%/},{begin:/%[qQwWx]?-/,end:/-/},{begin:/%[qQwWx]?\|/,end:/\|/},{begin:/\B\?(\\\d{1,3})/},{begin:/\B\?(\\x[A-Fa-f0-9]{1,2})/},{begin:/\B\?(\\u\{?[A-Fa-f0-9]{1,6}\}?)/},{begin:/\B\?(\\M-\\C-|\\M-\\c|\\c\\M-|\\M-|\\C-\\M-)[\x20-\x7e]/},{begin:/\B\?\\(c|C-)[\x20-\x7e]/},{begin:/\B\?\\?\S/},{begin:n.concat(/<<[-~]?'?/,n.lookahead(/(\w+)(?=\W)[^\n]*\n(?:[^\n]*\n)*?\s*\1\b/)),contains:[e.END_SAME_AS_BEGIN({begin:/(\w+)/,end:/(\w+)/,contains:[e.BACKSLASH_ESCAPE,c]})]}]},g="[0-9](_?[0-9])*",u={className:"number",relevance:0,variants:[{begin:`\\b([1-9](_?[0-9])*|0)(\\.(${g}))?([eE][+-]?(${g})|r)?i?\\b`},{begin:"\\b0[dD][0-9](_?[0-9])*r?i?\\b"},{begin:"\\b0[bB][0-1](_?[0-1])*r?i?\\b"},{begin:"\\b0[oO][0-7](_?[0-7])*r?i?\\b"},{begin:"\\b0[xX][0-9a-fA-F](_?[0-9a-fA-F])*r?i?\\b"},{begin:"\\b0(_?[0-7])+r?i?\\b"}]},b={variants:[{match:/\(\)/},{className:"params",begin:/\(/,end:/(?=\))/,excludeBegin:!0,endsParent:!0,keywords:r}]},m=[d,{variants:[{match:[/class\s+/,i,/\s+<\s+/,i]},{match:[/\b(class|module)\s+/,i]}],scope:{2:"title.class",4:"title.class.inherited"},keywords:r},{match:[/(include|extend)\s+/,i],scope:{2:"title.class"},keywords:r},{relevance:0,match:[i,/\.new[. (]/],scope:{1:"title.class"}},{relevance:0,match:/\b[A-Z][A-Z_0-9]+\b/,className:"variable.constant"},{relevance:0,match:a,scope:"title.class"},{match:[/def/,/\s+/,t],scope:{1:"keyword",3:"title.function"},contains:[b]},{begin:e.IDENT_RE+"::"},{className:"symbol",begin:e.UNDERSCORE_IDENT_RE+"(!|\\?)?:",relevance:0},{className:"symbol",begin:":(?!\\s)",contains:[d,{begin:t}],relevance:0},u,{className:"variable",begin:"(\\$\\W)|((\\$|@@?)(\\w+))(?=[^@$?])(?![A-Za-z])(?![@$?'])"},{className:"params",begin:/\|/,end:/\|/,excludeBegin:!0,excludeEnd:!0,relevance:0,keywords:r},{begin:"("+e.RE_STARTERS_RE+"|unless)\\s*",keywords:"unless",contains:[{className:"regexp",contains:[e.BACKSLASH_ESCAPE,c],illegal:/\n/,variants:[{begin:"/",end:"/[a-z]*"},{begin:/%r\{/,end:/\}[a-z]*/},{begin:"%r\\(",end:"\\)[a-z]*"},{begin:"%r!",end:"![a-z]*"},{begin:"%r\\[",end:"\\][a-z]*"}]}].concat(o,l),relevance:0}].concat(o,l);c.contains=m,b.contains=m;const p=[{begin:/^\s*=>/,starts:{end:"$",contains:m}},{className:"meta.prompt",begin:"^([>?]>|[\\w#]+\\(\\w+\\):\\d+:\\d+[>*]|(\\w+-)?\\d+\\.\\d+\\.\\d+(p\\d+)?[^\\d][^>]+>)(?=[ ])",starts:{end:"$",keywords:r,contains:m}}];return l.unshift(o),{name:"Ruby",aliases:["rb","gemspec","podspec","thor","irb"],keywords:r,illegal:/\/\*/,contains:[e.SHEBANG({binary:"ruby"})].concat(p).concat(l).concat(m)}},grmr_rust:e=>{const n=e.regex,t={className:"title.function.invoke",relevance:0,begin:n.concat(/\b/,/(?!let\b)/,e.IDENT_RE,n.lookahead(/\s*\(/))},a="([ui](8|16|32|64|128|size)|f(32|64))?",i=["drop ","Copy","Send","Sized","Sync","Drop","Fn","FnMut","FnOnce","ToOwned","Clone","Debug","PartialEq","PartialOrd","Eq","Ord","AsRef","AsMut","Into","From","Default","Iterator","Extend","IntoIterator","DoubleEndedIterator","ExactSizeIterator","SliceConcatExt","ToString","assert!","assert_eq!","bitflags!","bytes!","cfg!","col!","concat!","concat_idents!","debug_assert!","debug_assert_eq!","env!","panic!","file!","format!","format_args!","include_bytes!","include_str!","line!","local_data_key!","module_path!","option_env!","print!","println!","select!","stringify!","try!","unimplemented!","unreachable!","vec!","write!","writeln!","macro_rules!","assert_ne!","debug_assert_ne!"],r=["i8","i16","i32","i64","i128","isize","u8","u16","u32","u64","u128","usize","f32","f64","str","char","bool","Box","Option","Result","String","Vec"];return{name:"Rust",aliases:["rs"],keywords:{$pattern:e.IDENT_RE+"!?",type:r,keyword:["abstract","as","async","await","become","box","break","const","continue","crate","do","dyn","else","enum","extern","false","final","fn","for","if","impl","in","let","loop","macro","match","mod","move","mut","override","priv","pub","ref","return","self","Self","static","struct","super","trait","true","try","type","typeof","unsafe","unsized","use","virtual","where","while","yield"],literal:["true","false","Some","None","Ok","Err"],built_in:i},illegal:"</",contains:[e.C_LINE_COMMENT_MODE,e.COMMENT("/\\*","\\*/",{contains:["self"]}),e.inherit(e.QUOTE_STRING_MODE,{begin:/b?"/,illegal:null}),{className:"string",variants:[{begin:/b?r(#*)"(.|\n)*?"\1(?!#)/},{begin:/b?'\\?(x\w{2}|u\w{4}|U\w{8}|.)'/}]},{className:"symbol",begin:/'[a-zA-Z_][a-zA-Z0-9_]*/},{className:"number",variants:[{begin:"\\b0b([01_]+)"+a},{begin:"\\b0o([0-7_]+)"+a},{begin:"\\b0x([A-Fa-f0-9_]+)"+a},{begin:"\\b(\\d[\\d_]*(\\.[0-9_]+)?([eE][+-]?[0-9_]+)?)"+a}],relevance:0},{begin:[/fn/,/\s+/,e.UNDERSCORE_IDENT_RE],className:{1:"keyword",3:"title.function"}},{className:"meta",begin:"#!?\\[",end:"\\]",contains:[{className:"string",begin:/"/,end:/"/}]},{begin:[/let/,/\s+/,/(?:mut\s+)?/,e.UNDERSCORE_IDENT_RE],className:{1:"keyword",3:"keyword",4:"variable"}},{begin:[/for/,/\s+/,e.UNDERSCORE_IDENT_RE,/\s+/,/in/],className:{1:"keyword",3:"variable",5:"keyword"}},{begin:[/type/,/\s+/,e.UNDERSCORE_IDENT_RE],className:{1:"keyword",3:"title.class"}},{begin:[/(?:trait|enum|struct|union|impl|for)/,/\s+/,e.UNDERSCORE_IDENT_RE],className:{1:"keyword",3:"title.class"}},{begin:e.IDENT_RE+"::",keywords:{keyword:"Self",built_in:i,type:r}},{className:"punctuation",begin:"->"},t]}},grmr_scss:e=>{const n=ie(e),t=le,a=oe,i="@[a-z-]+",r={className:"variable",begin:"(\\$[a-zA-Z-][a-zA-Z0-9_-]*)\\b",relevance:0};return{name:"SCSS",case_insensitive:!0,illegal:"[=/|']",contains:[e.C_LINE_COMMENT_MODE,e.C_BLOCK_COMMENT_MODE,n.CSS_NUMBER_MODE,{className:"selector-id",begin:"#[A-Za-z0-9_-]+",relevance:0},{className:"selector-class",begin:"\\.[A-Za-z0-9_-]+",relevance:0},n.ATTRIBUTE_SELECTOR_MODE,{className:"selector-tag",begin:"\\b("+re.join("|")+")\\b",relevance:0},{className:"selector-pseudo",begin:":("+a.join("|")+")"},{className:"selector-pseudo",begin:":(:)?("+t.join("|")+")"},r,{begin:/\(/,end:/\)/,contains:[n.CSS_NUMBER_MODE]},n.CSS_VARIABLE,{className:"attribute",begin:"\\b("+ce.join("|")+")\\b"},{begin:"\\b(whitespace|wait|w-resize|visible|vertical-text|vertical-ideographic|uppercase|upper-roman|upper-alpha|underline|transparent|top|thin|thick|text|text-top|text-bottom|tb-rl|table-header-group|table-footer-group|sw-resize|super|strict|static|square|solid|small-caps|separate|se-resize|scroll|s-resize|rtl|row-resize|ridge|right|repeat|repeat-y|repeat-x|relative|progress|pointer|overline|outside|outset|oblique|nowrap|not-allowed|normal|none|nw-resize|no-repeat|no-drop|newspaper|ne-resize|n-resize|move|middle|medium|ltr|lr-tb|lowercase|lower-roman|lower-alpha|loose|list-item|line|line-through|line-edge|lighter|left|keep-all|justify|italic|inter-word|inter-ideograph|inside|inset|inline|inline-block|inherit|inactive|ideograph-space|ideograph-parenthesis|ideograph-numeric|ideograph-alpha|horizontal|hidden|help|hand|groove|fixed|ellipsis|e-resize|double|dotted|distribute|distribute-space|distribute-letter|distribute-all-lines|disc|disabled|default|decimal|dashed|crosshair|collapse|col-resize|circle|char|center|capitalize|break-word|break-all|bottom|both|bolder|bold|block|bidi-override|below|baseline|auto|always|all-scroll|absolute|table|table-cell)\\b"},{begin:/:/,end:/[;}{]/,relevance:0,contains:[n.BLOCK_COMMENT,r,n.HEXCOLOR,n.CSS_NUMBER_MODE,e.QUOTE_STRING_MODE,e.APOS_STRING_MODE,n.IMPORTANT,n.FUNCTION_DISPATCH]},{begin:"@(page|font-face)",keywords:{$pattern:i,keyword:"@page @font-face"}},{begin:"@",end:"[{;]",returnBegin:!0,keywords:{$pattern:/[a-z-]+/,keyword:"and or not only",attribute:se.join(" ")},contains:[{begin:i,className:"keyword"},{begin:/[a-z-]+(?=:)/,className:"attribute"},r,e.QUOTE_STRING_MODE,e.APOS_STRING_MODE,n.HEXCOLOR,n.CSS_NUMBER_MODE]},n.FUNCTION_DISPATCH]}},grmr_shell:e=>({name:"Shell Session",aliases:["console","shellsession"],contains:[{className:"meta.prompt",begin:/^\s{0,3}[/~\w\d[\]()@-]*[>%$#][ ]?/,starts:{end:/[^\\](?=\s*$)/,subLanguage:"bash"}}]}),grmr_sql:e=>{const n=e.regex,t=e.COMMENT("--","$"),a=["true","false","unknown"],i=["bigint","binary","blob","boolean","char","character","clob","date","dec","decfloat","decimal","float","int","integer","interval","nchar","nclob","national","numeric","real","row","smallint","time","timestamp","varchar","varying","varbinary"],r=["abs","acos","array_agg","asin","atan","avg","cast","ceil","ceiling","coalesce","corr","cos","cosh","count","covar_pop","covar_samp","cume_dist","dense_rank","deref","element","exp","extract","first_value","floor","json_array","json_arrayagg","json_exists","json_object","json_objectagg","json_query","json_table","json_table_primitive","json_value","lag","last_value","lead","listagg","ln","log","log10","lower","max","min","mod","nth_value","ntile","nullif","percent_rank","percentile_cont","percentile_disc","position","position_regex","power","rank","regr_avgx","regr_avgy","regr_count","regr_intercept","regr_r2","regr_slope","regr_sxx","regr_sxy","regr_syy","row_number","sin","sinh","sqrt","stddev_pop","stddev_samp","substring","substring_regex","sum","tan","tanh","translate","translate_regex","treat","trim","trim_array","unnest","upper","value_of","var_pop","var_samp","width_bucket"],s=["create table","insert into","primary key","foreign key","not null","alter table","add constraint","grouping sets","on overflow","character set","respect nulls","ignore nulls","nulls first","nulls last","depth first","breadth first"],o=r,l=["abs","acos","all","allocate","alter","and","any","are","array","array_agg","array_max_cardinality","as","asensitive","asin","asymmetric","at","atan","atomic","authorization","avg","begin","begin_frame","begin_partition","between","bigint","binary","blob","boolean","both","by","call","called","cardinality","cascaded","case","cast","ceil","ceiling","char","char_length","character","character_length","check","classifier","clob","close","coalesce","collate","collect","column","commit","condition","connect","constraint","contains","convert","copy","corr","corresponding","cos","cosh","count","covar_pop","covar_samp","create","cross","cube","cume_dist","current","current_catalog","current_date","current_default_transform_group","current_path","current_role","current_row","current_schema","current_time","current_timestamp","current_path","current_role","current_transform_group_for_type","current_user","cursor","cycle","date","day","deallocate","dec","decimal","decfloat","declare","default","define","delete","dense_rank","deref","describe","deterministic","disconnect","distinct","double","drop","dynamic","each","element","else","empty","end","end_frame","end_partition","end-exec","equals","escape","every","except","exec","execute","exists","exp","external","extract","false","fetch","filter","first_value","float","floor","for","foreign","frame_row","free","from","full","function","fusion","get","global","grant","group","grouping","groups","having","hold","hour","identity","in","indicator","initial","inner","inout","insensitive","insert","int","integer","intersect","intersection","interval","into","is","join","json_array","json_arrayagg","json_exists","json_object","json_objectagg","json_query","json_table","json_table_primitive","json_value","lag","language","large","last_value","lateral","lead","leading","left","like","like_regex","listagg","ln","local","localtime","localtimestamp","log","log10","lower","match","match_number","match_recognize","matches","max","member","merge","method","min","minute","mod","modifies","module","month","multiset","national","natural","nchar","nclob","new","no","none","normalize","not","nth_value","ntile","null","nullif","numeric","octet_length","occurrences_regex","of","offset","old","omit","on","one","only","open","or","order","out","outer","over","overlaps","overlay","parameter","partition","pattern","per","percent","percent_rank","percentile_cont","percentile_disc","period","portion","position","position_regex","power","precedes","precision","prepare","primary","procedure","ptf","range","rank","reads","real","recursive","ref","references","referencing","regr_avgx","regr_avgy","regr_count","regr_intercept","regr_r2","regr_slope","regr_sxx","regr_sxy","regr_syy","release","result","return","returns","revoke","right","rollback","rollup","row","row_number","rows","running","savepoint","scope","scroll","search","second","seek","select","sensitive","session_user","set","show","similar","sin","sinh","skip","smallint","some","specific","specifictype","sql","sqlexception","sqlstate","sqlwarning","sqrt","start","static","stddev_pop","stddev_samp","submultiset","subset","substring","substring_regex","succeeds","sum","symmetric","system","system_time","system_user","table","tablesample","tan","tanh","then","time","timestamp","timezone_hour","timezone_minute","to","trailing","translate","translate_regex","translation","treat","trigger","trim","trim_array","true","truncate","uescape","union","unique","unknown","unnest","update","upper","user","using","value","values","value_of","var_pop","var_samp","varbinary","varchar","varying","versioning","when","whenever","where","width_bucket","window","with","within","without","year","add","asc","collation","desc","final","first","last","view"].filter((e=>!r.includes(e))),c={begin:n.concat(/\b/,n.either(...o),/\s*\(/),relevance:0,keywords:{built_in:o}};return{name:"SQL",case_insensitive:!0,illegal:/[{}]|<\//,keywords:{$pattern:/\b[\w\.]+/,keyword:((e,{exceptions:n,when:t}={})=>{const a=t;return n=n||[],e.map((e=>e.match(/\|\d+$/)||n.includes(e)?e:a(e)?e+"|0":e))})(l,{when:e=>e.length<3}),literal:a,type:i,built_in:["current_catalog","current_date","current_default_transform_group","current_path","current_role","current_schema","current_transform_group_for_type","current_user","session_user","system_time","system_user","current_time","localtime","current_timestamp","localtimestamp"]},contains:[{begin:n.either(...s),relevance:0,keywords:{$pattern:/[\w\.]+/,keyword:l.concat(s),literal:a,type:i}},{className:"type",begin:n.either("double precision","large object","with timezone","without timezone")},c,{className:"variable",begin:/@[a-z0-9][a-z0-9_]*/},{className:"string",variants:[{begin:/'/,end:/'/,contains:[{begin:/''/}]}]},{begin:/"/,end:/"/,contains:[{begin:/""/}]},e.C_NUMBER_MODE,e.C_BLOCK_COMMENT_MODE,t,{className:"operator",begin:/[-+*/=%^~]|&&?|\|\|?|!=?|<(?:=>?|<|>)?|>[>=]?/,relevance:0}]}},grmr_swift:e=>{const n={match:/\s+/,relevance:0},t=e.COMMENT("/\\*","\\*/",{contains:["self"]}),a=[e.C_LINE_COMMENT_MODE,t],i={match:[/\./,m(...xe,...Me)],className:{2:"keyword"}},r={match:b(/\./,m(...Ae)),relevance:0},s=Ae.filter((e=>"string"==typeof e)).concat(["_|0"]),o={variants:[{className:"keyword",match:m(...Ae.filter((e=>"string"!=typeof e)).concat(Se).map(ke),...Me)}]},l={$pattern:m(/\b\w+/,/#\w+/),keyword:s.concat(Re),literal:Ce},c=[i,r,o],g=[{match:b(/\./,m(...De)),relevance:0},{className:"built_in",match:b(/\b/,m(...De),/(?=\()/)}],u={match:/->/,relevance:0},p=[u,{className:"operator",relevance:0,variants:[{match:Be},{match:`\\.(\\.|${Le})+`}]}],_="([0-9]_*)+",h="([0-9a-fA-F]_*)+",f={className:"number",relevance:0,variants:[{match:`\\b(${_})(\\.(${_}))?([eE][+-]?(${_}))?\\b`},{match:`\\b0x(${h})(\\.(${h}))?([pP][+-]?(${_}))?\\b`},{match:/\b0o([0-7]_*)+\b/},{match:/\b0b([01]_*)+\b/}]},E=(e="")=>({className:"subst",variants:[{match:b(/\\/,e,/[0\\tnr"']/)},{match:b(/\\/,e,/u\{[0-9a-fA-F]{1,8}\}/)}]}),y=(e="")=>({className:"subst",match:b(/\\/,e,/[\t ]*(?:[\r\n]|\r\n)/)}),N=(e="")=>({className:"subst",label:"interpol",begin:b(/\\/,e,/\(/),end:/\)/}),w=(e="")=>({begin:b(e,/"""/),end:b(/"""/,e),contains:[E(e),y(e),N(e)]}),v=(e="")=>({begin:b(e,/"/),end:b(/"/,e),contains:[E(e),N(e)]}),O={className:"string",variants:[w(),w("#"),w("##"),w("###"),v(),v("#"),v("##"),v("###")]},k={match:b(/`/,Fe,/`/)},x=[k,{className:"variable",match:/\$\d+/},{className:"variable",match:`\\$${ze}+`}],M=[{match:/(@|#(un)?)available/,className:"keyword",starts:{contains:[{begin:/\(/,end:/\)/,keywords:Pe,contains:[...p,f,O]}]}},{className:"keyword",match:b(/@/,m(...je))},{className:"meta",match:b(/@/,Fe)}],S={match:d(/\b[A-Z]/),relevance:0,contains:[{className:"type",match:b(/(AV|CA|CF|CG|CI|CL|CM|CN|CT|MK|MP|MTK|MTL|NS|SCN|SK|UI|WK|XC)/,ze,"+")},{className:"type",match:Ue,relevance:0},{match:/[?!]+/,relevance:0},{match:/\.\.\./,relevance:0},{match:b(/\s+&\s+/,d(Ue)),relevance:0}]},A={begin:/</,end:/>/,keywords:l,contains:[...a,...c,...M,u,S]};S.contains.push(A);const C={begin:/\(/,end:/\)/,relevance:0,keywords:l,contains:["self",{match:b(Fe,/\s*:/),keywords:"_|0",relevance:0},...a,...c,...g,...p,f,O,...x,...M,S]},T={begin:/</,end:/>/,contains:[...a,S]},R={begin:/\(/,end:/\)/,keywords:l,contains:[{begin:m(d(b(Fe,/\s*:/)),d(b(Fe,/\s+/,Fe,/\s*:/))),end:/:/,relevance:0,contains:[{className:"keyword",match:/\b_\b/},{className:"params",match:Fe}]},...a,...c,...p,f,O,...M,S,C],endsParent:!0,illegal:/["']/},D={match:[/func/,/\s+/,m(k.match,Fe,Be)],className:{1:"keyword",3:"title.function"},contains:[T,R,n],illegal:[/\[/,/%/]},I={match:[/\b(?:subscript|init[?!]?)/,/\s*(?=[<(])/],className:{1:"keyword"},contains:[T,R,n],illegal:/\[|%/},L={match:[/operator/,/\s+/,Be],className:{1:"keyword",3:"title"}},B={begin:[/precedencegroup/,/\s+/,Ue],className:{1:"keyword",3:"title"},contains:[S],keywords:[...Te,...Ce],end:/}/};for(const e of O.variants){const n=e.contains.find((e=>"interpol"===e.label));n.keywords=l;const t=[...c,...g,...p,f,O,...x];n.contains=[...t,{begin:/\(/,end:/\)/,contains:["self",...t]}]}return{name:"Swift",keywords:l,contains:[...a,D,I,{beginKeywords:"struct protocol class extension enum actor",end:"\\{",excludeEnd:!0,keywords:l,contains:[e.inherit(e.TITLE_MODE,{className:"title.class",begin:/[A-Za-z$_][\u00C0-\u02B80-9A-Za-z$_]*/}),...c]},L,B,{beginKeywords:"import",end:/$/,contains:[...a],relevance:0},...c,...g,...p,f,O,...x,...M,S,C]}},grmr_typescript:e=>{const n=Oe(e),t=_e,a=["any","void","number","boolean","string","object","never","symbol","bigint","unknown"],i={beginKeywords:"namespace",end:/\{/,excludeEnd:!0,contains:[n.exports.CLASS_REFERENCE]},r={beginKeywords:"interface",end:/\{/,excludeEnd:!0,keywords:{keyword:"interface extends",built_in:a},contains:[n.exports.CLASS_REFERENCE]},s={$pattern:_e,keyword:he.concat(["type","namespace","interface","public","private","protected","implements","declare","abstract","readonly","enum","override"]),literal:fe,built_in:ve.concat(a),"variable.language":we},o={className:"meta",begin:"@"+t},l=(e,n,t)=>{const a=e.contains.findIndex((e=>e.label===n));if(-1===a)throw Error("can not find mode to replace");e.contains.splice(a,1,t)};return Object.assign(n.keywords,s),n.exports.PARAMS_CONTAINS.push(o),n.contains=n.contains.concat([o,i,r]),l(n,"shebang",e.SHEBANG()),l(n,"use_strict",{className:"meta",relevance:10,begin:/^\s*['"]use strict['"]/}),n.contains.find((e=>"func.def"===e.label)).relevance=0,Object.assign(n,{name:"TypeScript",aliases:["ts","tsx","mts","cts"]}),n},grmr_vbnet:e=>{const n=e.regex,t=/\d{1,2}\/\d{1,2}\/\d{4}/,a=/\d{4}-\d{1,2}-\d{1,2}/,i=/(\d|1[012])(:\d+){0,2} *(AM|PM)/,r=/\d{1,2}(:\d{1,2}){1,2}/,s={className:"literal",variants:[{begin:n.concat(/# */,n.either(a,t),/ *#/)},{begin:n.concat(/# */,r,/ *#/)},{begin:n.concat(/# */,i,/ *#/)},{begin:n.concat(/# */,n.either(a,t),/ +/,n.either(i,r),/ *#/)}]},o=e.COMMENT(/'''/,/$/,{contains:[{className:"doctag",begin:/<\/?/,end:/>/}]}),l=e.COMMENT(null,/$/,{variants:[{begin:/'/},{begin:/([\t ]|^)REM(?=\s)/}]});return{name:"Visual Basic .NET",aliases:["vb"],case_insensitive:!0,classNameAliases:{label:"symbol"},keywords:{keyword:"addhandler alias aggregate ansi as async assembly auto binary by byref byval call case catch class compare const continue custom declare default delegate dim distinct do each equals else elseif end enum erase error event exit explicit finally for friend from function get global goto group handles if implements imports in inherits interface into iterator join key let lib loop me mid module mustinherit mustoverride mybase myclass namespace narrowing new next notinheritable notoverridable of off on operator option optional order overloads overridable overrides paramarray partial preserve private property protected public raiseevent readonly redim removehandler resume return select set shadows shared skip static step stop structure strict sub synclock take text then throw to try unicode until using when where while widening with withevents writeonly yield",built_in:"addressof and andalso await directcast gettype getxmlnamespace is isfalse isnot istrue like mod nameof new not or orelse trycast typeof xor cbool cbyte cchar cdate cdbl cdec cint clng cobj csbyte cshort csng cstr cuint culng cushort",type:"boolean byte char date decimal double integer long object sbyte short single string uinteger ulong ushort",literal:"true false nothing"},illegal:"//|\\{|\\}|endif|gosub|variant|wend|^\\$ ",contains:[{className:"string",begin:/"(""|[^/n])"C\b/},{className:"string",begin:/"/,end:/"/,illegal:/\n/,contains:[{begin:/""/}]},s,{className:"number",relevance:0,variants:[{begin:/\b\d[\d_]*((\.[\d_]+(E[+-]?[\d_]+)?)|(E[+-]?[\d_]+))[RFD@!#]?/},{begin:/\b\d[\d_]*((U?[SIL])|[%&])?/},{begin:/&H[\dA-F_]+((U?[SIL])|[%&])?/},{begin:/&O[0-7_]+((U?[SIL])|[%&])?/},{begin:/&B[01_]+((U?[SIL])|[%&])?/}]},{className:"label",begin:/^\w+:/},o,l,{className:"meta",begin:/[\t ]*#(const|disable|else|elseif|enable|end|externalsource|if|region)\b/,end:/$/,keywords:{keyword:"const disable else elseif enable end externalsource if region then"},contains:[l]}]}},grmr_wasm:e=>{e.regex;const n=e.COMMENT(/\(;/,/;\)/);return n.contains.push("self"),{name:"WebAssembly",keywords:{$pattern:/[\w.]+/,keyword:["anyfunc","block","br","br_if","br_table","call","call_indirect","data","drop","elem","else","end","export","func","global.get","global.set","local.get","local.set","local.tee","get_global","get_local","global","if","import","local","loop","memory","memory.grow","memory.size","module","mut","nop","offset","param","result","return","select","set_global","set_local","start","table","tee_local","then","type","unreachable"]},contains:[e.COMMENT(/;;/,/$/),n,{match:[/(?:offset|align)/,/\s*/,/=/],className:{1:"keyword",3:"operator"}},{className:"variable",begin:/\$[\w_]+/},{match:/(\((?!;)|\))+/,className:"punctuation",relevance:0},{begin:[/(?:func|call|call_indirect)/,/\s+/,/\$[^\s)]+/],className:{1:"keyword",3:"title.function"}},e.QUOTE_STRING_MODE,{match:/(i32|i64|f32|f64)(?!\.)/,className:"type"},{className:"keyword",match:/\b(f32|f64|i32|i64)(?:\.(?:abs|add|and|ceil|clz|const|convert_[su]\/i(?:32|64)|copysign|ctz|demote\/f64|div(?:_[su])?|eqz?|extend_[su]\/i32|floor|ge(?:_[su])?|gt(?:_[su])?|le(?:_[su])?|load(?:(?:8|16|32)_[su])?|lt(?:_[su])?|max|min|mul|nearest|neg?|or|popcnt|promote\/f32|reinterpret\/[fi](?:32|64)|rem_[su]|rot[lr]|shl|shr_[su]|store(?:8|16|32)?|sqrt|sub|trunc(?:_[su]\/f(?:32|64))?|wrap\/i64|xor))\b/},{className:"number",relevance:0,match:/[+-]?\b(?:\d(?:_?\d)*(?:\.\d(?:_?\d)*)?(?:[eE][+-]?\d(?:_?\d)*)?|0x[\da-fA-F](?:_?[\da-fA-F])*(?:\.[\da-fA-F](?:_?[\da-fA-D])*)?(?:[pP][+-]?\d(?:_?\d)*)?)\b|\binf\b|\bnan(?::0x[\da-fA-F](?:_?[\da-fA-D])*)?\b/}]}},grmr_yaml:e=>{const n="true false yes no null",t="[\\w#;/?:@&=+$,.~*'()[\\]]+",a={className:"string",relevance:0,variants:[{begin:/'/,end:/'/},{begin:/"/,end:/"/},{begin:/\S+/}],contains:[e.BACKSLASH_ESCAPE,{className:"template-variable",variants:[{begin:/\{\{/,end:/\}\}/},{begin:/%\{/,end:/\}/}]}]},i=e.inherit(a,{variants:[{begin:/'/,end:/'/},{begin:/"/,end:/"/},{begin:/[^\s,{}[\]]+/}]}),r={end:",",endsWithParent:!0,excludeEnd:!0,keywords:n,relevance:0},s={begin:/\{/,end:/\}/,contains:[r],illegal:"\\n",relevance:0},o={begin:"\\[",end:"\\]",contains:[r],illegal:"\\n",relevance:0},l=[{className:"attr",variants:[{begin:"\\w[\\w :\\/.-]*:(?=[ \t]|$)"},{begin:'"\\w[\\w :\\/.-]*":(?=[ \t]|$)'},{begin:"'\\w[\\w :\\/.-]*':(?=[ \t]|$)"}]},{className:"meta",begin:"^---\\s*$",relevance:10},{className:"string",begin:"[\\|>]([1-9]?[+-])?[ ]*\\n( +)[^ ][^\\n]*\\n(\\2[^\\n]+\\n?)*"},{begin:"<%[%=-]?",end:"[%-]?%>",subLanguage:"ruby",excludeBegin:!0,excludeEnd:!0,relevance:0},{className:"type",begin:"!\\w+!"+t},{className:"type",begin:"!<"+t+">"},{className:"type",begin:"!"+t},{className:"type",begin:"!!"+t},{className:"meta",begin:"&"+e.UNDERSCORE_IDENT_RE+"$"},{className:"meta",begin:"\\*"+e.UNDERSCORE_IDENT_RE+"$"},{className:"bullet",begin:"-(?=[ ]|$)",relevance:0},e.HASH_COMMENT_MODE,{beginKeywords:n,keywords:{literal:n}},{className:"number",begin:"\\b[0-9]{4}(-[0-9][0-9]){0,2}([Tt \\t][0-9][0-9]?(:[0-9][0-9]){2})?(\\.[0-9]*)?([ \\t])*(Z|[-+][0-9][0-9]?(:[0-9][0-9])?)?\\b"},{className:"number",begin:e.C_NUMBER_RE+"\\b",relevance:0},s,o,a],c=[...l];return c.pop(),c.push(i),r.contains=c,{name:"YAML",case_insensitive:!0,aliases:["yml"],contains:l}}});const qe=ae;for(const e of Object.keys(Ke)){const n=e.replace("grmr_","").replace("_","-");qe.registerLanguage(n,Ke[e])}return qe}();"object"==typeof exports&&"undefined"!=typeof module&&(module.exports=hljs);
 // Finalidad: Resalta al cargar únicamente los bloques de código que todavía no han sido procesados.
 document.addEventListener("DOMContentLoaded", () => {
@@ -13702,9 +16994,5 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 </script>
-  
-
-
-
 
 </body></html>
