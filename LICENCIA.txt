@@ -1,12 +1,40 @@
-Licencia NeoDoc (basada en MIT) – © 2025 Xaival
+Licencia NeoDoc
+Copyright © 2025 Xaival
 
-Este software es libre y puede ser utilizado, copiado, modificado y distribuido para fines personales, educativos o comerciales **sin fines de lucro**, siempre que se mantenga este aviso de licencia.
+1. Permisos de uso no comercial
 
-**Restricción de uso comercial:**  
-No está permitido vender este software, ni usarlo con fines comerciales directos (incluyendo su redistribución o reempaquetado comercial), salvo que se haya modificado sustancialmente (más del 50% del código y funcionalidades originales).
+Se permite utilizar, copiar, modificar y distribuir NeoDoc y sus modificaciones para fines personales, educativos y otros fines no comerciales, siempre que se conserve este aviso de licencia.
 
-Se entiende por "modificación sustancial" la adición o alteración de al menos la mitad del contenido original, aportando mejoras o características nuevas que lo diferencien claramente del proyecto original.
+2. Restricción comercial
 
-EL SOFTWARE SE PROPORCIONA "TAL CUAL", SIN GARANTÍAS DE NINGÚN TIPO. EL AUTOR NO SE RESPONSABILIZA DE NINGÚN DAÑO DERIVADO DEL USO DEL MISMO.
+Sin autorización previa y por escrito del autor, no está permitido:
+
+a) Vender NeoDoc ni cobrar por su distribución o acceso.
+
+b) Redistribuirlo o incluirlo como parte de un producto o servicio comercial.
+
+c) Utilizarlo para obtener un beneficio económico directo.
+
+Esta restricción se aplica tanto a la versión original como a las versiones modificadas, salvo lo previsto en el apartado 3.
+
+3. Modificación sustancial
+
+Se permite el uso comercial de una versión modificada sin solicitar autorización al autor cuando dicha versión constituya una modificación sustancial de NeoDoc.
+
+A estos efectos, se considera modificación sustancial la alteración de más del 50 % del código y de las funcionalidades originales, siempre que la versión resultante aporte mejoras o características nuevas que la diferencien claramente del proyecto original.
+
+Quien distribuya una versión modificada deberá conservar este aviso y dejar constancia de que ha realizado modificaciones.
+
+4. Componentes de terceros
+
+NeoDoc incorpora componentes de terceros que se distribuyen bajo sus propias licencias. Dichas licencias continúan aplicándose a los componentes correspondientes y sus avisos deben conservarse según sus respectivos términos.
+
+Esta licencia no sustituye ni modifica las condiciones de esos componentes de terceros.
+
+5. Ausencia de garantía
+
+EL SOFTWARE SE PROPORCIONA «TAL CUAL», SIN GARANTÍAS DE NINGÚN TIPO, EXPRESAS O IMPLÍCITAS.
+
+EN LA MEDIDA PERMITIDA POR LA LEGISLACIÓN APLICABLE, EL AUTOR NO SERÁ RESPONSABLE DE LOS DAÑOS O PERJUICIOS DERIVADOS DEL USO DEL SOFTWARE.
 
 Autor: Xaival
