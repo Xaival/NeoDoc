@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `NeoDoc.html` | Se abre directamente en un navegador; no necesita servidor. | Guarda una copia HTML que puedes volver a abrir o compartir. |
 | `NeoDoc.php` | Se ejecuta en un servidor con PHP. La consulta es pública para quien tenga acceso a la página y la edición requiere credenciales. | Actualiza el archivo PHP del servidor mediante guardado manual o automático. |
-| `NeoDoc.min.html` y `NeoDoc.min.php` | Versiones minificadas de las dos ediciones anteriores. | Usan el mismo sistema de guardado de su edición correspondiente. |
+| `NeoDoc-min.html` y `NeoDoc-min.php` | Versiones minificadas de las dos ediciones anteriores. | Usan el mismo sistema de guardado de su edición correspondiente. |
 
 Los archivos principales del repositorio están en [`Proyecto`](./Proyecto). Puedes [abrir la versión HTML publicada](https://xaival.github.io/NeoDoc/Proyecto/NeoDoc.html) para probarla. Para conservar cambios en un archivo propio, descarga la edición HTML y guarda tu documento.
 
