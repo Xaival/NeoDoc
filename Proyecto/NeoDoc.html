@@ -3,7 +3,7 @@
 <!-- Avisos de componentes de terceros integrados en NeoDoc. Highlight.js 11.8.0: BSD 3-Clause License Copyright (c) 2006, Ivan Sagalaev. All rights reserved. Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met: * Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer. * Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution. * Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. Babel helpers / regenerator-runtime: MIT License Copyright (c) 2014-present Sebastian McKenzie and other contributors Copyright (c) 2014-present, Facebook, Inc. (ONLY ./src/helpers/regenerator* files) Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. -->
 
     <meta charset="UTF-8">
-    <meta http-equiv="Content-Security-Policy" content="base-uri 'none'; object-src 'none'; form-action 'none'; frame-src https: http: file:; script-src blob: 'sha256-7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=' 'sha256-NoUL4yqb/Ra29F2FqzI15dPikgTi0afeXNlhuNy7RVc=' 'sha256-uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='; script-src-attr 'unsafe-hashes' 'sha256-+4LW3IHlfFfCw4u0EYp/K5YMIuHUJTsr+yIy8igl2YE=' 'sha256-PoNgzA/RLWCV57HfHLFQffclt2BEkBvMGnDRpeKlGBU=' 'sha256-+SGMi6W6xtLQj/mSMFz1h2nHNjMh6tCmp9jMfkr0His=' 'sha256-+lVZg6VamADAFhKVD7AfBig9TXmBCsDMXGsDGeFMwW0=' 'sha256-/KLYKldskDs1DBnKI5hQoUZioaUFRDE0m2BapPvO9pY=' 'sha256-/lnwEFXDdV4rECG1vR0U95uqSo9JzQHu0BN6itydzTQ=' 'sha256-0C2toIZEajIM+lPY44xjQJTgKrdQEg1hI2Yxmu/3K0o=' 'sha256-0RyI/4zrdFeTlf29PWK8lxN9enSI91pPl7rXL9FNLC0=' 'sha256-0vId0NFwVPaITnBG1sZIRn8J/34zxUuJJRkWEMISyxU=' 'sha256-26ozxUPgjiSwFCHU1fLAhV/AqSYKmcVD1zaGxGi2bEk=' 'sha256-2RzGbeFcw1E5OVsKBFspH2uLWCBK9k/qgPByZzkJIMo=' 'sha256-2w0hgflmNp32cujnyM3TxIaaq1GodLCtmvIbOhCFIiM=' 'sha256-3AoEP2ezx9jNmMZUlPXb0oX/+B1kg7um/RhdyiAUyr8=' 'sha256-4m0eS1/am1DfexGIh2eS+QTNXaZNzdF7Njn9tkPgfQ4=' 'sha256-4m2/4Osw3iWxieEB9n569J9BBtTqwWIJMluVXDXy/Uo=' 'sha256-5bWAMtkuBmyuWsTKoEhwLVWf8x4rgCCPHjM5OHk0qUU=' 'sha256-6rDR4rvQbseqrYIhk2NGc3y9/ZAxClSCe0+pSU+D/lM=' 'sha256-7u+RkE3nKIH/oQiO6pdms2M/SIY1Cqkgod3Nj+qwoJk=' 'sha256-8JofkAQxzfA/8NGl6uigq2CqvEis5g+5Fy+E1KZBiWA=' 'sha256-9/AY3xv7TTL7gvgaFYjmyvw1669fT3OH9FeCqTdfLh0=' 'sha256-9NQ+ycG/3QlsxIWs5n8+WnhynP4oj3I0k4Y8XIfeaBQ=' 'sha256-D3lVFC7IUO99pvFFEQuEqQESDQF/u75ZQ6H7W5+hnXY=' 'sha256-DGlwCU7b42lSjKXhGPLMP8mF9K6ap4M9w04890DmRj8=' 'sha256-EEozqQWp0boK4uEpqGJFJ0R305WGlCCOdYPVK+B6cPE=' 'sha256-ExvkT+V6+z5P8A/1rfqlkfnltq5rlBEoSa42M8QncKw=' 'sha256-EyE6Mx7vaKRlm6iB0dGXFtxj9huPpg8KahEjbHmnkWg=' 'sha256-FawLqjYYpoaXtE5qhfwZbYZ2gzpywChLiW6PV+/wgTw=' 'sha256-GKuSGwZxi4xbfOSYDQ/a/n8m6i7+7aG2UCKE+kNSzqA=' 'sha256-GqeWDTp03lBmBRPDfNWPOtjj+ei6cdL/GfV5tGJFo74=' 'sha256-IfxQrjy/BPv6YDp+cEJCo617o7vyOGJDSh6bhI+8+0U=' 'sha256-KQ9NFoJEGIm2zjK7LEjl7ixyF0UAElTT86Bjq7E80Vc=' 'sha256-Lh0i29HTlMXlHi+z2iZPrwP4o3TGk4E4cDUw5LOXCp8=' 'sha256-LxM0gBS6Oy3GbWAwU8wH8iNXhjiV1u1tqor8MmXH9s0=' 'sha256-LxlC+hEBo8eduXGvR5uZhZfy+ZbIcKf1b4Zv4jwsiAo=' 'sha256-MEp2SAIzWnG3huZoyHl9AO1dzDgJaYGTBKKH6SnVPCI=' 'sha256-NEbhlM02rznzxt44AlPG+G+OyF3jdsV7K2VIoheBYdA=' 'sha256-NPQiAFHfOX//546/pLtrKoVL9QjRuPsCI+6doZczyyI=' 'sha256-NdrBymon6NQVYa92kK9taG8QkZ671FjattsHijsKrr8=' 'sha256-P8A1FcrCjb936UfTmgqL5A5Fi82BelNarPGsuF7VKDE=' 'sha256-PNZzR0gRvXQQnslUXVcZf+BaBkwJIQvCA27yfavjgz4=' 'sha256-PTGh5kNLq3EFCilVdTU/n1hfzOTodjO21tqAILg47gI=' 'sha256-QrdoF2o+BJuHeKx3A/+HiYCW0IpOcT9fkjAtqGcv4BU=' 'sha256-RG+NUh/N4zduFwW9S3EIixFErM/19xfiywpyfs5Mk24=' 'sha256-RJnKy2Fg4y0fi7NrsTcOwrW+M/Z28LTdU1yewB0doP8=' 'sha256-Rd+iGMizVJO9zhhXRA/ij1pUak2k44q6R7Lk7XAFH2o=' 'sha256-Rlpy/RM4QwcpTdZhjWlozp+Bqhyu427XYl8WIhfzafE=' 'sha256-SAr1/wUGTVF/wyJ+Y2aHxTdu4Ah4nzEnM6UzwolppjI=' 'sha256-UNEPu3akUYCE5wjlV55vzsvf+ApbTJhMA/aZcfv54EQ=' 'sha256-UlvmRIIPnSDbW/9TrMNH/0g7AXxq0XZQZkutsVEPS1w=' 'sha256-Uwxo5V3oGwZR0RHEzrsjmi2M3ifv7nruY2hg8eqfP3s=' 'sha256-V+AOOVxX86OiONB43SwR8QgO89BvLP+i7H+SmasetuM=' 'sha256-VF22v7igfrNTSGtDoQBFvaVCAT8gc2kio6yRq4BtSnw=' 'sha256-VZzI0n1EeVi2OFnfT3qy7BeULSplSXdP+quCf7R6O8Y=' 'sha256-WhSZTQ1K7VL+DHf4lR4LuqgNSGp3dDA5P1Ocp7v5wVY=' 'sha256-WtC/KOzRAqs7oxNfnRckiaHwiyzR/IRdoL9ojJ4xU+0=' 'sha256-X04C4+6RE29wxd5mrF2wu6Fi01IxPt470DKCyl6kxDE=' 'sha256-XXsERPzBJVZh21U4ra5WLIca7Z3hib6TlbP2dKz35jQ=' 'sha256-Y3vFpX6IPH/d1A0Od1bjyb3gbrweFKEc0xweqifP0/4=' 'sha256-Y5Hu/VyUu3pY9RcuTwTLMe0QvhEnT/XcnYFmhGex4LA=' 'sha256-YeL5wUphe0FHu3JfpcNxCQRnxtHU9zc1nG8JPyHkvlE=' 'sha256-Yn6n9Li9tKM7jSezGGcP2MWPD/gGFzLeqXnUO29XtVc=' 'sha256-ZcNQ3AovTWmYiu+s4lxRTa5uBqLCKrzyWyxgwDJ4qRY=' 'sha256-bXi3tbzdeBp6BzCqOziMVnTF95PFtpRVVbwKiZtBr78=' 'sha256-bwT2gULVyPynzO7W3wHwxmvpEwwmQyYG4kBEzHj9gB4=' 'sha256-bys8OpgfK3GOdje17MWLzZCGAmlIyKT9BIynIzGX93Q=' 'sha256-cWTi77GIjNli7M1yPlfpuf0Az8/2xWoaCT6DiUYhvUY=' 'sha256-cxEDN7nkcNcoCNssuOvzTFvzX9Mr0r9FWcwRMuU/WqY=' 'sha256-cxQdqFFHqq7bN+MNHnxf39lLOta10KzkKfD34zwzWug=' 'sha256-dn+NmRNlO4mjkzrAnNWTVstCkJUhJUJwPU0OiAVK9Ko=' 'sha256-drbX0AOn3o1eAQM2OfKG6kDgXxQMTQPwGBLRxucWHIM=' 'sha256-efvBYvaN6B86+vsZN19vfLf2adp7Vwmhe48QHHbDwHs=' 'sha256-fOiKj9VNbtpmPwz2fr82eXk+JqLQbRaKt/mWWVWx5ZU=' 'sha256-fUBUq9r2dRCDkyal2CG+39w4CwCrXhn+b2DbgCcgNnw=' 'sha256-fuzOVqHfzGtS0UWkz8G2TI9UMjlbbJ5Ein39CPRbvf0=' 'sha256-i5EMkNyc/y96wEhnh+eitZ0qw2b2NVv6Ixv6qnR3egc=' 'sha256-iZn/cqE/qxH1l6ljABP9JoJUJREG6XReH4sLihRwB98=' 'sha256-jgG0KlfGqe8B1ue3Ji9o5+T0UMAxYu4dgX9eqpCAmV8=' 'sha256-klLkDyE/85DK9mEf3FlvgN6bdVkQwMz5xVzV2+B6g4E=' 'sha256-l9Z/mTVmCu6ghhS9lx4/Nn8xJHX4JQrTee2qpH+Kzyg=' 'sha256-mINagH426p1QGWEoEHXVue3s6CJU9czyKBEPmAuHSuU=' 'sha256-n50+Lkq2YGUP7lMaGC5gBe+DymZ0AHRc+DJ4wEPs6hU=' 'sha256-nMcMX0iIOHFXt4i6YQBDPMDZc78Oa12VfPDbkK2mwik=' 'sha256-o7y4brIXyQy++BQPg7gbxUja4wpdqQ2E1ZWkHa3bzRE=' 'sha256-oE/5tamPU2j0DbUoPyi3dSIAnVkoZrC1pfNiXQR3DS0=' 'sha256-oRywK+UZpVbcND1+54lhgFT0ZXsYndQ+/PZYciRJbhU=' 'sha256-ow2+8n0I6o1vi/oe2Jgo78dLJczleyHntn18pBLHe8I=' 'sha256-oyYc1NfI3FJOdtj05BMZGTlmdoTSI7bWtbsU75mupWk=' 'sha256-ozk/SJYWBRjM/3/4/QuU9TmmgFhg6CnlKb5rL/bqhoA=' 'sha256-p/2CUN4a1ezbSzhI3byQNPL+mpwEQ4SQS8nR0Dmovz0=' 'sha256-qFPkTjk1Akou/Z8g7kVPPXArdV6OOBKAZnk2Caxhf1M=' 'sha256-qWsXf1YLoizQ/tXEihTqmHJlzKKa3zHuyGDU900lnRE=' 'sha256-rsIONplEgVeffAWsbAbP6Cbpzn2kmWW7gwfTz+uer7I=' 'sha256-sLlJAHgGV7PMX6i9dg9mzcH9H6vbZPdL4dDN1dF+fl0=' 'sha256-svuUMcNycM+7669xrwYxnANS/r6rq5uAR9EnxmXr7cY=' 'sha256-t3qtDm+i/B+S+8TFRDZFFtcPrLlnA3euRn3iqwPdDYk=' 'sha256-tffT93PLQtPEFhAHg+KFFK2YHQjURY8QnnKQcRe5gPo=' 'sha256-tnBBTE7LJcfMpypyhXI2reLlieUiks6wgUjmSiK3+Sc=' 'sha256-twLBFeMUhi6eZG/CI4dLhJlFuCtJX7N4XaxwpLDwp94=' 'sha256-v8+GUJiquRvrbzkZjC599ppnCVNLlO1KHokV+xuw60Y=' 'sha256-vZxjejBkveFSP9TKShOwOY7RpmRxdFbX0GFpWKNdyVA=' 'sha256-wXBIn/R3Pz8Uh4rMtIkX1vWF2Uz3PvCGN6GQ7wcolsQ=' 'sha256-wZkingSa9dU7FKS1tDULJT7X215TsP1qOBrdV5/y8BM=' 'sha256-weqo8xFw736qF/jxR3mDj/c5K8mbiySniQAh/DVhQ5s=' 'sha256-ykFl8KZr09ZovgvBgcnugEhv++Mk5Smd4z77vwi0kaE=' 'sha256-zMbpjQe+F/segy00h+7Yf2OMSudY7QFKHmfFPZnH3TE='">
+    <meta http-equiv="Content-Security-Policy" content="base-uri 'none'; object-src 'none'; form-action 'none'; frame-src https: http: file:; script-src blob: 'sha256-7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=' 'sha256-ZUQdCx77lyFA8CVPMMZkwWzhwhwq1msddrUuRrNaFRw=' 'sha256-uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='; script-src-attr 'unsafe-hashes' 'sha256-+4LW3IHlfFfCw4u0EYp/K5YMIuHUJTsr+yIy8igl2YE=' 'sha256-PoNgzA/RLWCV57HfHLFQffclt2BEkBvMGnDRpeKlGBU=' 'sha256-+SGMi6W6xtLQj/mSMFz1h2nHNjMh6tCmp9jMfkr0His=' 'sha256-+lVZg6VamADAFhKVD7AfBig9TXmBCsDMXGsDGeFMwW0=' 'sha256-/KLYKldskDs1DBnKI5hQoUZioaUFRDE0m2BapPvO9pY=' 'sha256-/lnwEFXDdV4rECG1vR0U95uqSo9JzQHu0BN6itydzTQ=' 'sha256-0C2toIZEajIM+lPY44xjQJTgKrdQEg1hI2Yxmu/3K0o=' 'sha256-0RyI/4zrdFeTlf29PWK8lxN9enSI91pPl7rXL9FNLC0=' 'sha256-0vId0NFwVPaITnBG1sZIRn8J/34zxUuJJRkWEMISyxU=' 'sha256-26ozxUPgjiSwFCHU1fLAhV/AqSYKmcVD1zaGxGi2bEk=' 'sha256-2RzGbeFcw1E5OVsKBFspH2uLWCBK9k/qgPByZzkJIMo=' 'sha256-2w0hgflmNp32cujnyM3TxIaaq1GodLCtmvIbOhCFIiM=' 'sha256-3AoEP2ezx9jNmMZUlPXb0oX/+B1kg7um/RhdyiAUyr8=' 'sha256-4m0eS1/am1DfexGIh2eS+QTNXaZNzdF7Njn9tkPgfQ4=' 'sha256-4m2/4Osw3iWxieEB9n569J9BBtTqwWIJMluVXDXy/Uo=' 'sha256-5bWAMtkuBmyuWsTKoEhwLVWf8x4rgCCPHjM5OHk0qUU=' 'sha256-6rDR4rvQbseqrYIhk2NGc3y9/ZAxClSCe0+pSU+D/lM=' 'sha256-7u+RkE3nKIH/oQiO6pdms2M/SIY1Cqkgod3Nj+qwoJk=' 'sha256-8JofkAQxzfA/8NGl6uigq2CqvEis5g+5Fy+E1KZBiWA=' 'sha256-9/AY3xv7TTL7gvgaFYjmyvw1669fT3OH9FeCqTdfLh0=' 'sha256-9NQ+ycG/3QlsxIWs5n8+WnhynP4oj3I0k4Y8XIfeaBQ=' 'sha256-D3lVFC7IUO99pvFFEQuEqQESDQF/u75ZQ6H7W5+hnXY=' 'sha256-DGlwCU7b42lSjKXhGPLMP8mF9K6ap4M9w04890DmRj8=' 'sha256-EEozqQWp0boK4uEpqGJFJ0R305WGlCCOdYPVK+B6cPE=' 'sha256-ExvkT+V6+z5P8A/1rfqlkfnltq5rlBEoSa42M8QncKw=' 'sha256-EyE6Mx7vaKRlm6iB0dGXFtxj9huPpg8KahEjbHmnkWg=' 'sha256-FawLqjYYpoaXtE5qhfwZbYZ2gzpywChLiW6PV+/wgTw=' 'sha256-GKuSGwZxi4xbfOSYDQ/a/n8m6i7+7aG2UCKE+kNSzqA=' 'sha256-GqeWDTp03lBmBRPDfNWPOtjj+ei6cdL/GfV5tGJFo74=' 'sha256-IfxQrjy/BPv6YDp+cEJCo617o7vyOGJDSh6bhI+8+0U=' 'sha256-KQ9NFoJEGIm2zjK7LEjl7ixyF0UAElTT86Bjq7E80Vc=' 'sha256-Lh0i29HTlMXlHi+z2iZPrwP4o3TGk4E4cDUw5LOXCp8=' 'sha256-LxM0gBS6Oy3GbWAwU8wH8iNXhjiV1u1tqor8MmXH9s0=' 'sha256-LxlC+hEBo8eduXGvR5uZhZfy+ZbIcKf1b4Zv4jwsiAo=' 'sha256-MEp2SAIzWnG3huZoyHl9AO1dzDgJaYGTBKKH6SnVPCI=' 'sha256-NEbhlM02rznzxt44AlPG+G+OyF3jdsV7K2VIoheBYdA=' 'sha256-NPQiAFHfOX//546/pLtrKoVL9QjRuPsCI+6doZczyyI=' 'sha256-NdrBymon6NQVYa92kK9taG8QkZ671FjattsHijsKrr8=' 'sha256-P8A1FcrCjb936UfTmgqL5A5Fi82BelNarPGsuF7VKDE=' 'sha256-PNZzR0gRvXQQnslUXVcZf+BaBkwJIQvCA27yfavjgz4=' 'sha256-PTGh5kNLq3EFCilVdTU/n1hfzOTodjO21tqAILg47gI=' 'sha256-QrdoF2o+BJuHeKx3A/+HiYCW0IpOcT9fkjAtqGcv4BU=' 'sha256-RG+NUh/N4zduFwW9S3EIixFErM/19xfiywpyfs5Mk24=' 'sha256-RJnKy2Fg4y0fi7NrsTcOwrW+M/Z28LTdU1yewB0doP8=' 'sha256-Rd+iGMizVJO9zhhXRA/ij1pUak2k44q6R7Lk7XAFH2o=' 'sha256-Rlpy/RM4QwcpTdZhjWlozp+Bqhyu427XYl8WIhfzafE=' 'sha256-SAr1/wUGTVF/wyJ+Y2aHxTdu4Ah4nzEnM6UzwolppjI=' 'sha256-UNEPu3akUYCE5wjlV55vzsvf+ApbTJhMA/aZcfv54EQ=' 'sha256-UlvmRIIPnSDbW/9TrMNH/0g7AXxq0XZQZkutsVEPS1w=' 'sha256-Uwxo5V3oGwZR0RHEzrsjmi2M3ifv7nruY2hg8eqfP3s=' 'sha256-V+AOOVxX86OiONB43SwR8QgO89BvLP+i7H+SmasetuM=' 'sha256-VF22v7igfrNTSGtDoQBFvaVCAT8gc2kio6yRq4BtSnw=' 'sha256-VZzI0n1EeVi2OFnfT3qy7BeULSplSXdP+quCf7R6O8Y=' 'sha256-WhSZTQ1K7VL+DHf4lR4LuqgNSGp3dDA5P1Ocp7v5wVY=' 'sha256-WtC/KOzRAqs7oxNfnRckiaHwiyzR/IRdoL9ojJ4xU+0=' 'sha256-X04C4+6RE29wxd5mrF2wu6Fi01IxPt470DKCyl6kxDE=' 'sha256-XXsERPzBJVZh21U4ra5WLIca7Z3hib6TlbP2dKz35jQ=' 'sha256-Y3vFpX6IPH/d1A0Od1bjyb3gbrweFKEc0xweqifP0/4=' 'sha256-Y5Hu/VyUu3pY9RcuTwTLMe0QvhEnT/XcnYFmhGex4LA=' 'sha256-YeL5wUphe0FHu3JfpcNxCQRnxtHU9zc1nG8JPyHkvlE=' 'sha256-Yn6n9Li9tKM7jSezGGcP2MWPD/gGFzLeqXnUO29XtVc=' 'sha256-ZcNQ3AovTWmYiu+s4lxRTa5uBqLCKrzyWyxgwDJ4qRY=' 'sha256-bXi3tbzdeBp6BzCqOziMVnTF95PFtpRVVbwKiZtBr78=' 'sha256-bwT2gULVyPynzO7W3wHwxmvpEwwmQyYG4kBEzHj9gB4=' 'sha256-bys8OpgfK3GOdje17MWLzZCGAmlIyKT9BIynIzGX93Q=' 'sha256-cWTi77GIjNli7M1yPlfpuf0Az8/2xWoaCT6DiUYhvUY=' 'sha256-cxEDN7nkcNcoCNssuOvzTFvzX9Mr0r9FWcwRMuU/WqY=' 'sha256-cxQdqFFHqq7bN+MNHnxf39lLOta10KzkKfD34zwzWug=' 'sha256-dn+NmRNlO4mjkzrAnNWTVstCkJUhJUJwPU0OiAVK9Ko=' 'sha256-drbX0AOn3o1eAQM2OfKG6kDgXxQMTQPwGBLRxucWHIM=' 'sha256-efvBYvaN6B86+vsZN19vfLf2adp7Vwmhe48QHHbDwHs=' 'sha256-fOiKj9VNbtpmPwz2fr82eXk+JqLQbRaKt/mWWVWx5ZU=' 'sha256-fUBUq9r2dRCDkyal2CG+39w4CwCrXhn+b2DbgCcgNnw=' 'sha256-fuzOVqHfzGtS0UWkz8G2TI9UMjlbbJ5Ein39CPRbvf0=' 'sha256-i5EMkNyc/y96wEhnh+eitZ0qw2b2NVv6Ixv6qnR3egc=' 'sha256-iZn/cqE/qxH1l6ljABP9JoJUJREG6XReH4sLihRwB98=' 'sha256-jgG0KlfGqe8B1ue3Ji9o5+T0UMAxYu4dgX9eqpCAmV8=' 'sha256-klLkDyE/85DK9mEf3FlvgN6bdVkQwMz5xVzV2+B6g4E=' 'sha256-l9Z/mTVmCu6ghhS9lx4/Nn8xJHX4JQrTee2qpH+Kzyg=' 'sha256-mINagH426p1QGWEoEHXVue3s6CJU9czyKBEPmAuHSuU=' 'sha256-n50+Lkq2YGUP7lMaGC5gBe+DymZ0AHRc+DJ4wEPs6hU=' 'sha256-nMcMX0iIOHFXt4i6YQBDPMDZc78Oa12VfPDbkK2mwik=' 'sha256-o7y4brIXyQy++BQPg7gbxUja4wpdqQ2E1ZWkHa3bzRE=' 'sha256-oE/5tamPU2j0DbUoPyi3dSIAnVkoZrC1pfNiXQR3DS0=' 'sha256-oRywK+UZpVbcND1+54lhgFT0ZXsYndQ+/PZYciRJbhU=' 'sha256-ow2+8n0I6o1vi/oe2Jgo78dLJczleyHntn18pBLHe8I=' 'sha256-oyYc1NfI3FJOdtj05BMZGTlmdoTSI7bWtbsU75mupWk=' 'sha256-ozk/SJYWBRjM/3/4/QuU9TmmgFhg6CnlKb5rL/bqhoA=' 'sha256-p/2CUN4a1ezbSzhI3byQNPL+mpwEQ4SQS8nR0Dmovz0=' 'sha256-qFPkTjk1Akou/Z8g7kVPPXArdV6OOBKAZnk2Caxhf1M=' 'sha256-qWsXf1YLoizQ/tXEihTqmHJlzKKa3zHuyGDU900lnRE=' 'sha256-rsIONplEgVeffAWsbAbP6Cbpzn2kmWW7gwfTz+uer7I=' 'sha256-sLlJAHgGV7PMX6i9dg9mzcH9H6vbZPdL4dDN1dF+fl0=' 'sha256-svuUMcNycM+7669xrwYxnANS/r6rq5uAR9EnxmXr7cY=' 'sha256-t3qtDm+i/B+S+8TFRDZFFtcPrLlnA3euRn3iqwPdDYk=' 'sha256-tffT93PLQtPEFhAHg+KFFK2YHQjURY8QnnKQcRe5gPo=' 'sha256-tnBBTE7LJcfMpypyhXI2reLlieUiks6wgUjmSiK3+Sc=' 'sha256-twLBFeMUhi6eZG/CI4dLhJlFuCtJX7N4XaxwpLDwp94=' 'sha256-v8+GUJiquRvrbzkZjC599ppnCVNLlO1KHokV+xuw60Y=' 'sha256-vZxjejBkveFSP9TKShOwOY7RpmRxdFbX0GFpWKNdyVA=' 'sha256-wXBIn/R3Pz8Uh4rMtIkX1vWF2Uz3PvCGN6GQ7wcolsQ=' 'sha256-wZkingSa9dU7FKS1tDULJT7X215TsP1qOBrdV5/y8BM=' 'sha256-weqo8xFw736qF/jxR3mDj/c5K8mbiySniQAh/DVhQ5s=' 'sha256-ykFl8KZr09ZovgvBgcnugEhv++Mk5Smd4z77vwi0kaE=' 'sha256-zMbpjQe+F/segy00h+7Yf2OMSudY7QFKHmfFPZnH3TE='">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>NeoDoc - Pruebas</title>
     <style>/* Iconos de la interfaz: definiciones reutilizables; el color se aplica en cada uso. */
@@ -3105,7 +3105,268 @@ body.dark .neodoc-formula-opciones i.acento {
   body.Edit #conten :is(.desplegado, .desplegado-titulo):not([hidden]) { min-height:24px; position:relative; }
   body.compat-menu-abierto :is(.neodoc-table-axis-outline,.neodoc-table-axis-handle,.neodoc-table-axis-drop,.neodoc-table-axis-menu,.neodoc-table-axis-ghost) { visibility:hidden; pointer-events:none; }
 }
-#menu-lateral .indice #indice .H2{margin-left:18px}#menu-lateral .indice #indice .H3{margin-left:36px}#menu-lateral .indice #indice .H4{margin-left:54px}#menu-lateral .indice #indice .H5{margin-left:72px}#conten .seccion .contenido ol ol{list-style-type:lower-alpha}#conten .seccion .contenido ol ol ol{list-style-type:lower-roman}[data-neodoc-drop-active]{outline:3px dashed #1689e8!important;outline-offset:3px!important}#menu-lateral #indice a[aria-current="location"]{font-weight:bold}#conten .content.texto > .contenido p + p{margin-top:var(--neodoc-espacio-parrafos,0px)}</style>
+#menu-lateral .indice #indice .H2{margin-left:18px}#menu-lateral .indice #indice .H3{margin-left:36px}#menu-lateral .indice #indice .H4{margin-left:54px}#menu-lateral .indice #indice .H5{margin-left:72px}#conten .seccion .contenido ol ol{list-style-type:lower-alpha}#conten .seccion .contenido ol ol ol{list-style-type:lower-roman}[data-neodoc-drop-active]{outline:3px dashed #1689e8!important;outline-offset:3px!important}#menu-lateral #indice a[aria-current="location"]{font-weight:inherit;color:#111!important}body.dark #menu-lateral #indice a[aria-current="location"]{color:#fff!important}#conten .content.texto > .contenido p + p{margin-top:var(--neodoc-espacio-parrafos,10px)}
+/* Campos de edición y controles numéricos. */
+#menuTap .EditarTap .info .campos-editar { padding: 4px 10px 28px 4px; }
+#menuTap .EditarTap .info .campos-editar > :is(input, select, textarea) { box-sizing: border-box; }
+#menuTap .EditarTap .neodoc-cantidad { display: flex; align-items: stretch; gap: 6px; min-width: 0; width: 100%; }
+#menuTap .EditarTap .neodoc-cantidad input[type=number] { flex: 1 1 0; min-width: 0; width: 0; text-align: center; appearance: textfield; -moz-appearance: textfield; }
+#menuTap .EditarTap .neodoc-cantidad input::-webkit-inner-spin-button, #menuTap .EditarTap .neodoc-cantidad input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+#menuTap .EditarTap .info form .neodoc-cantidad button { flex: 0 0 40px; min-height: 40px; padding: 0; border-radius: 6px; font-size: 1.2em; }
+#menuTap .EditarTap .neodoc-cantidad button:focus-visible { outline: 2px solid #1683ff; outline-offset: -2px; }
+
+/* Tamaño común de las ventanas; conserva un margen en pantallas pequeñas. */
+#menuTap > *:not(.popup-backdrop) {
+  box-sizing: border-box;
+  width: min(720px, calc(100% - 24px));
+  height: min(700px, calc(100% - 24px));
+}
+
+/* Sangría moderada del índice en ambos modos. */
+#menu-lateral .indice #indice > a.H2 { margin-left: 9px; }
+#menu-lateral .indice #indice .indice-fila:has(> a.H2) { padding-left: 5px !important; }
+#menu-lateral .indice #indice > a.H3 { margin-left: 18px; }
+#menu-lateral .indice #indice .indice-fila:has(> a.H3) { padding-left: 10px !important; }
+#menu-lateral .indice #indice > a.H4 { margin-left: 27px; }
+#menu-lateral .indice #indice .indice-fila:has(> a.H4) { padding-left: 15px !important; }
+#menu-lateral .indice #indice > a.H5 { margin-left: 36px; }
+#menu-lateral .indice #indice .indice-fila:has(> a.H5) { padding-left: 20px !important; }
+#menu-lateral .indice #indice > a.H6 { margin-left: 45px; }
+#menu-lateral .indice #indice .indice-fila:has(> a.H6) { padding-left: 25px !important; }
+
+/* Distribución adaptable para las ventanas ampliadas. */
+#menuTap .ConfigTap .info #config-panel-general:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  align-content: start;
+  gap: 12px;
+}
+#menuTap .ConfigTap .info #config-panel-general .config-icono-pestana { grid-column: 1 / -1; }
+#menuTap .ConfigTap .info .custom-body-config { width: 100%; max-width: 460px; }
+#menuTap .AddTap .info .contenido,
+#menuTap .AddTap .custom-template-options {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  align-content: start;
+}
+#menuTap .EditarTap .campos-editar > :is(label[for="customClasses"], #customClasses, label[for="neodoc-espacio-superior"], .neodoc-cantidad) { max-width: 460px; }
+
+/* Centra los formularios sencillos sin desplazar los que tienen más opciones. */
+#menuTap .EditarTap .info .campos-editar:not(:has(> :is(div:not(.neodoc-cantidad), fieldset):not([hidden]))) {
+  align-items: center;
+  padding-inline: 8px;
+}
+#menuTap .EditarTap .campos-editar:not(:has(> :is(div:not(.neodoc-cantidad), fieldset):not([hidden]))) > :is(label[for="customClasses"], #customClasses, label[for="neodoc-espacio-superior"], .neodoc-cantidad) {
+  width: 100%;
+  box-sizing: border-box;
+}
+@media (min-height: 600px) {
+  #menuTap .EditarTap .info .campos-editar:not(:has(> :is(div:not(.neodoc-cantidad), fieldset):not([hidden]))) { justify-content: safe center; }
+}
+
+/* Grupos de opciones y pestañas integradas con el fondo de la ventana. */
+#menuTap .EditarTap .info .campos-editar { justify-content: flex-start !important; align-items: stretch !important; padding: 4px 10px 24px 4px; }
+#menuTap .neodoc-campo-tarjeta,
+#menuTap .EditarTap .campos-editar > :is(div:not(.neodoc-cantidad), fieldset):not([hidden]),
+#menuTap .ContenidoTap .neodoc-nivel-tarjeta,
+#menuTap .ContenidoTap .titulo-indice-color-opcion,
+#menuTap .ContenidoTap .info form:not(.form_titulo) > div:not(.accion):not([hidden]),
+#menuTap .ConfigTap .info .custom-body-config {
+  box-sizing: border-box; min-width: 0; width: 100%; max-width: none;
+  padding: 12px; border: 1px solid var(--elemento-fondo-hover); border-radius: 8px;
+}
+#menuTap .EditarTap .campos-editar > .neodoc-campo-tarjeta,
+#menuTap .ContenidoTap .neodoc-nivel-tarjeta { display: flex; flex-direction: column; gap: 8px; }
+#menuTap .EditarTap .neodoc-campo-tarjeta > input { width: 100%; }
+#menuTap .ContenidoTap .neodoc-nivel-tarjeta > p { margin: 0; }
+#menuTap .ContenidoTap .info .form_titulo .neodoc-nivel-tarjeta #selector-nivel { margin: 0; }
+#menuTap.edicion-con-pestanas :is(.EditarTap,.ContenidoTap,.DisenoTap) .barraTitulo,
+#menuTap.Configuracion .ConfigTap .barraTitulo { border-bottom: 0; }
+#menuTap.edicion-con-pestanas .editor-tabs button[aria-selected="true"],
+#menuTap .ConfigTap .config-tabs button[aria-selected="true"] {
+  height: 100%; border-left: 0; border-right: 0; box-shadow: none; background: var(--elemento-opaco);
+}
+
+/* Dos columnas cuando los grupos caben sin comprimir sus controles. */
+#menuTap .EditarTap .info .campos-editar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  grid-auto-rows: max-content;
+  align-content: start;
+  align-items: stretch !important;
+  gap: 12px;
+}
+#menuTap .ContenidoTap .info .form_titulo #titulo-panel-nivel:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  align-items: stretch;
+  gap: 12px;
+}
+#menuTap .ContenidoTap .info .form_titulo #titulo-panel-nivel > .historial-config-control { margin-top: 0; }
+#menuTap .ContenidoTap .info .form_titulo #selector-nivel { flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
+
+/* Campo numérico convencional con controles integrados. */
+#menuTap .EditarTap .neodoc-cantidad input[type=number] {
+  appearance: auto; -moz-appearance: auto; flex: 1 1 auto; width: 100%; text-align: left; color-scheme: light;
+}
+body.dark #menuTap .EditarTap .neodoc-cantidad input[type=number] { color-scheme: dark; }
+#menuTap .EditarTap .neodoc-cantidad input::-webkit-inner-spin-button,
+#menuTap .EditarTap .neodoc-cantidad input::-webkit-outer-spin-button { -webkit-appearance: auto; cursor: pointer; opacity: 1; }
+
+/* Flechas numéricas integradas, con una zona de pulsación más cómoda. */
+#menuTap .EditarTap .neodoc-cantidad { position: relative; }
+#menuTap .EditarTap .neodoc-cantidad input[type=number] { appearance: textfield; -moz-appearance: textfield; padding-right: 48px; }
+#menuTap .EditarTap .neodoc-cantidad input::-webkit-inner-spin-button,
+#menuTap .EditarTap .neodoc-cantidad input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+#menuTap .EditarTap .neodoc-spinner { position: absolute; top: 4px; right: 4px; bottom: 4px; width: 30px; display: flex; flex-direction: column; overflow: hidden; background: transparent; }
+#menuTap .EditarTap .info form .neodoc-spinner button { flex: 1 1 0; min-height: 0; width: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; display: grid; place-items: center; }
+#menuTap .EditarTap .info form .neodoc-spinner button:hover { background: transparent; }
+#menuTap .EditarTap .neodoc-spinner button:hover::before { filter: brightness(1.5); }
+#menuTap .EditarTap .neodoc-spinner button:focus-visible { outline: 2px solid #1683ff; outline-offset: -2px; }
+#menuTap .EditarTap .neodoc-spinner button::before { content: ''; width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; }
+#menuTap .EditarTap .neodoc-spinner button:first-child::before { border-bottom: 5px solid var(--text-secundario); }
+#menuTap .EditarTap .neodoc-spinner button:last-child::before { border-top: 5px solid var(--text-secundario); }
+
+/* El modo y sus dimensiones manuales forman una sola opción. */
+#menuTap .ContenidoTap .info .form_tabla > .neodoc-table-size-card { display: flex; flex-direction: column; gap: 12px; }
+#menuTap .ContenidoTap .info .form_tabla .neodoc-table-size-card .table-sizing-tabs { box-sizing: border-box; margin: 0; }
+#menuTap .ContenidoTap .info .form_tabla .neodoc-table-size-card .table-size-controls { padding: 0; border: 0; background: transparent; }
+
+/* Estilo compartido de campos numéricos en los paneles. */
+#menuTap .neodoc-cantidad { position: relative; display: flex; align-items: stretch; min-width: 0; width: 100%; }
+#menuTap .neodoc-cantidad input[type=number],
+#menuTap .info .form_tabla .numero input[type=number] {
+  box-sizing: border-box; flex: 1 1 auto; min-width: 0; width: 100%; min-height: 40px;
+  padding: 8px 44px 8px 10px; border-radius: 6px; background: var(--fondo); color: var(--text-base);
+  text-align: left; appearance: textfield; -moz-appearance: textfield;
+}
+#menuTap .neodoc-cantidad input::-webkit-inner-spin-button,
+#menuTap .neodoc-cantidad input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+#menuTap .neodoc-spinner,
+#menuTap .info .form_tabla .numero > .neodoc-spinner {
+  position: absolute; top: 4px; right: 4px; bottom: 4px; width: 30px; padding: 0;
+  display: flex; flex-direction: column; overflow: hidden; background: transparent;
+}
+#menuTap .neodoc-spinner button,
+#menuTap .info .form_tabla .numero .neodoc-spinner button {
+  flex: 1 1 0; min-height: 0; width: 100%; padding: 0; border: 0; border-radius: 0;
+  background: transparent; display: grid; place-items: center; cursor: pointer;
+}
+#menuTap .neodoc-spinner button:hover { background: transparent; filter: brightness(1.5); }
+#menuTap .neodoc-spinner button:focus-visible { outline: 2px solid #1683ff; outline-offset: -2px; }
+#menuTap .neodoc-spinner button::before { content: ''; width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; }
+#menuTap .neodoc-spinner button:first-child::before { border-bottom: 5px solid var(--text-secundario); }
+#menuTap .neodoc-spinner button:last-child::before { border-top: 5px solid var(--text-secundario); }
+
+/* Ventanas: jerarquía, navegación y superficies compartidas. */
+#menuTap > :not(.popup-backdrop) {
+  border: 1px solid var(--elemento-fondo-hover);
+  border-radius: 16px;
+  box-shadow: 0 22px 65px #0005;
+}
+#menuTap :is(.AddTap,.EditarTap,.ContenidoTap,.DisenoTap,.ConfigTap,.StoryTap) > .barraTitulo {
+  box-sizing: border-box;
+  border-radius: 15px 15px 0 0;
+  border-bottom: 1px solid var(--elemento-fondo-hover);
+  background: var(--elemento-opaco);
+}
+body.dark #menuTap :is(.AddTap,.EditarTap,.ContenidoTap,.DisenoTap,.ConfigTap,.StoryTap) > .barraTitulo { background: var(--elemento-opaco); }
+#menuTap .barraTitulo p { font-size: 1.05rem; font-weight: 650; letter-spacing: -.01em; }
+#menuTap .barraTitulo i.close { opacity: .8; }
+#menuTap .barraTitulo i.close:hover { opacity: 1; }
+
+/* Pestañas sin bordes superpuestos: la línea inferior indica la sección activa. */
+#menuTap.edicion-con-pestanas :is(.EditarTap,.ContenidoTap,.DisenoTap) .barraTitulo,
+#menuTap.Configuracion .ConfigTap .barraTitulo { padding-left: 14px; }
+#menuTap.edicion-con-pestanas :is(.EditarTap,.ContenidoTap,.DisenoTap) .editor-tabs,
+#menuTap .ConfigTap .config-tabs { gap: 2px; align-items: stretch; }
+#menuTap.edicion-con-pestanas .editor-tabs button,
+#menuTap .ConfigTap .config-tabs button {
+  box-sizing: border-box; height: 100%; padding-inline: clamp(10px, 2vw, 22px);
+  border: 0; border-radius: 0; background: transparent; box-shadow: inset 0 -3px transparent;
+  color: var(--text-secundario); font: inherit; white-space: nowrap;
+}
+#menuTap.edicion-con-pestanas .editor-tabs button[aria-selected="true"],
+#menuTap .ConfigTap .config-tabs button[aria-selected="true"] {
+  height: 100%; border: 0; border-radius: 0; background: transparent;
+  box-shadow: inset 0 -3px var(--text-resaltado); color: var(--text-resaltado); font-weight: 650;
+}
+#menuTap.edicion-con-pestanas .editor-tabs button:hover,
+#menuTap .ConfigTap .config-tabs button:hover,
+#menuTap.edicion-con-pestanas .editor-tabs button[aria-selected="true"]:hover,
+#menuTap .ConfigTap .config-tabs button[aria-selected="true"]:hover { background: var(--elemento-fondo); }
+#menuTap :is(.editor-tabs,.config-tabs) button:focus-visible { outline: 2px solid #1683ff; outline-offset: -3px; }
+
+/* Grupos con tamaños y ritmo consistentes, adaptables a una o dos columnas. */
+#menuTap :is(.EditarTap,.ContenidoTap,.DisenoTap,.ConfigTap) > .info { scrollbar-gutter: stable; }
+#menuTap .EditarTap .info .campos-editar { gap: 14px; padding: 5px 8px 20px 4px; }
+#menuTap .ContenidoTap .info .form_titulo #titulo-panel-nivel:not([hidden]),
+#menuTap .ConfigTap .info #config-panel-general:not([hidden]) { gap: 14px; }
+#menuTap .neodoc-campo-tarjeta,
+#menuTap .EditarTap .campos-editar > :is(div:not(.neodoc-cantidad),fieldset):not([hidden]),
+#menuTap .ContenidoTap .neodoc-nivel-tarjeta,
+#menuTap .ContenidoTap .titulo-indice-color-opcion,
+#menuTap .ContenidoTap .info form:not(.form_titulo) > div:not(.accion):not([hidden]),
+#menuTap .ContenidoTap .historial-config-control,
+#menuTap .ConfigTap .historial-config-control,
+#menuTap .ConfigTap .info .custom-body-config,
+#menuTap .ConfigTap .info .config-icono-pestana {
+  box-sizing: border-box; min-width: 0; border: 1px solid var(--elemento-fondo-hover);
+  border-radius: 10px; padding: 14px; background: var(--elemento-fondo);
+}
+#menuTap .neodoc-campo-tarjeta > label,
+#menuTap .neodoc-nivel-tarjeta > p { font-weight: 600; color: var(--text-base); }
+#menuTap .historial-config-control { margin-top: 0; }
+#menuTap .historial-config-texto { gap: 5px; }
+#menuTap .historial-config-texto small { line-height: 1.4; }
+#menuTap .ContenidoTap .info .form_titulo .titulo-opciones-pestanas,
+#menuTap .ContenidoTap .info .form_tabla .table-sizing-tabs {
+  box-sizing: border-box; gap: 4px; padding: 4px; border-radius: 9px; background: var(--elemento-fondo);
+}
+#menuTap .ContenidoTap .info .form_titulo .titulo-opciones-pestanas button,
+#menuTap .ContenidoTap .info .form_tabla .table-sizing-tabs button { min-height: 40px; border-radius: 6px; }
+#menuTap .ContenidoTap .info .form_titulo #selector-nivel { gap: 8px; }
+#menuTap .ContenidoTap .info .form_titulo #selector-nivel label { border-radius: 7px; }
+#menuTap .ContenidoTap .info .form_tabla .table-size-field { background: var(--elemento-opaco); border-radius: 8px; }
+
+/* Campos, acciones y navegación por teclado. */
+#menuTap :is(.EditarTap,.ContenidoTap,.DisenoTap,.ConfigTap) .info :is(input[type="text"],input[type="number"],input[type="url"],select,textarea) {
+  box-sizing: border-box; min-width: 0; border: 1px solid var(--elemento-fondo-hover);
+  border-radius: 7px; background-color: var(--fondo); color: var(--text-base);
+}
+#menuTap :is(.EditarTap,.ContenidoTap,.DisenoTap,.ConfigTap) .info :is(input,select,textarea):focus-visible {
+  outline: 2px solid #1683ff; outline-offset: 1px;
+}
+#menuTap :is(.EditarTap,.ContenidoTap,.DisenoTap) .accion button,
+#menuTap .historial-acciones button {
+  min-height: 38px; padding: 8px 15px; border: 1px solid var(--elemento-fondo-hover);
+  border-radius: 7px; background: var(--elemento-fondo); color: var(--text-base); font: inherit;
+}
+#menuTap :is(.EditarTap,.ContenidoTap,.DisenoTap) .accion button:last-child {
+  background: var(--button-opaco-active); color: var(--text-resaltado);
+}
+#menuTap :is(.EditarTap,.ContenidoTap,.DisenoTap) .accion button:hover,
+#menuTap .historial-acciones button:hover { background: var(--button-opaco-hover); }
+#menuTap :is(.EditarTap,.ContenidoTap,.DisenoTap) .accion button:focus-visible,
+#menuTap .historial-acciones button:focus-visible { outline: 2px solid #1683ff; outline-offset: 2px; }
+
+/* Catálogo de inserción: opciones agrupadas en una cuadrícula compacta. */
+#menuTap .AddTap .info > p { margin: 4px 0 2px; font-size: .88rem; font-weight: 650; color: var(--text-secundario); }
+#menuTap .AddTap .info .distribucion { gap: 8px; }
+#menuTap .AddTap .info :is(.distribucion,.contenido) > p,
+#menuTap .AddTap .custom-template-item {
+  box-sizing: border-box; min-width: 0; min-height: 46px; margin: 0;
+  border: 1px solid var(--elemento-fondo-hover); border-radius: 9px; background: var(--elemento-fondo);
+}
+#menuTap .AddTap .info :is(.distribucion,.contenido) > p:hover,
+#menuTap .AddTap .custom-template-item:hover { background: var(--elemento-fondo-hover); }
+#menuTap .AddTap .info .contenido { gap: 8px; }
+@media (max-width: 440px) {
+  #menuTap.edicion-con-pestanas :is(.EditarTap,.ContenidoTap,.DisenoTap) .barraTitulo,
+  #menuTap.Configuracion .ConfigTap .barraTitulo { padding-left: 5px; }
+  #menuTap.edicion-con-pestanas .editor-tabs button,
+  #menuTap .ConfigTap .config-tabs button { padding-inline: 8px; font-size: .88rem; }
+}
+</style>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 550 650'%3E%3Crect fill='%23ebe7e0' width='550' height='650' rx='70' ry='70'/%3E%3Cpath fill='%23b9b9af' d='M0,80v-10C0,31.34,31.34,0,70,0h410c38.66,0,70,31.34,70,70v10H0Z'/%3E%3Crect fill='%23b9b9af' x='75' y='147.46' width='400' height='200' rx='50' ry='50'/%3E%3Crect fill='%23b9b9af' x='75' y='384.94' width='300' height='40' rx='20' ry='20'/%3E%3Crect fill='%23b9b9af' x='75' y='464.94' width='250' height='40' rx='20' ry='20'/%3E%3Cpath fill='%23ebe7e0' d='M304.64,238.66l-44.51-25.7c-6.77-3.91-15.24.98-15.24,8.8v51.4c0,7.82,8.47,12.71,15.24,8.8l44.51-25.7c6.77-3.91,6.77-13.69,0-17.6Z'/%3E%3C/svg%3E">
 <style>
 /* Encaje y foco de la navegación y los formularios */
@@ -3330,7 +3591,7 @@ body.dark .neodoc-formula-opciones i.acento {
         <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
       </div>
     </div>
-    <div class="contenido" contenteditable="false"><p>Ejemplos de todos los bloques disponibles. Utiliza el modo Edición para probar sus opciones. v3</p><p><strong>Negrita</strong>, <em>cursiva</em>, <u>subrayado</u>, <s>tachado</s> y <a href="https://example.com">enlace</a>.</p><p>Fórmula integrada en el texto: <span class="neodoc-formula" contenteditable="false" title="Editar fórmula"><span class="math"><span class="math-text" contenteditable="false">E</span><span class="dist dist-simbolo" contenteditable="false">=</span><span class="math-text" contenteditable="false">m</span><span class="dist dist-indices" contenteditable="false"><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false">c</span></span><span class="indices" contenteditable="false"><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false">2</span></span><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false"></span></span></span></span><span class="math-text" contenteditable="false"></span></span></span>.</p><ul><li>Primera tarea</li><li>Segunda tarea</li></ul><ol><li>Crear contenido</li><li>Editar y guardar</li></ol></div>
+    <div class="contenido" contenteditable="false"><p>Ejemplos de todos los bloques disponibles. Utiliza el modo Edición para probar sus opciones.</p><p><strong>Negrita</strong>, <em>cursiva</em>, <u>subrayado</u>, <s>tachado</s> y <a href="https://example.com">enlace</a>.</p><p>Fórmula integrada en el texto: <span class="neodoc-formula" contenteditable="false" title="Editar fórmula"><span class="math"><span class="math-text" contenteditable="false">E</span><span class="dist dist-simbolo" contenteditable="false">=</span><span class="math-text" contenteditable="false">m</span><span class="dist dist-indices" contenteditable="false"><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false">c</span></span><span class="indices" contenteditable="false"><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false">2</span></span><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false"></span></span></span></span><span class="math-text" contenteditable="false"></span></span></span>.</p><ul><li>Primera tarea</li><li>Segunda tarea</li></ul><ol><li>Crear contenido</li><li>Editar y guardar</li></ol></div>
   </div>
 </div></div>
 <div class="seccion"><div class="columna">
@@ -11723,6 +11984,7 @@ document.querySelector("#conten").addEventListener("beforeinput", continuarTexto
     if (opcion.plantilla) insertarPlantillaPersonalizada(opcion.plantilla); else addContent(opcion.tipo);
     const nuevo = [...document.querySelectorAll("#conten .content")].find(contenido => !existentes.has(contenido));
     if (!nuevo) { area.textContent = textoOriginal; area.focus(); return; }
+    establecerNivelTituloMenuNeoDoc(nuevo, opcion.nivel);
     liberarRecursosContenidos(anterior); anterior.remove();
     testContenedor(); asegurarControlesArrastreSeccion(document.getElementById("conten")); UpdateTitulos();
     const destino = nuevo.querySelector("[contenteditable='true']");
@@ -11757,6 +12019,7 @@ document.querySelector("#conten").addEventListener("beforeinput", continuarTexto
     cerrar(); areaActiva = area;
     const entradas = document.querySelectorAll("#menuTap .AddTap .info > .contenido > p[onclick]");
     todas = [...entradas].map(entrada => ({ tipo: entrada.getAttribute("onclick")?.match(/^addContent\('([^']+)'\)$/)?.[1], nombre: entrada.textContent.trim(), icono: entrada.querySelector("i")?.className || "custom" })).filter(opcion => opcion.tipo);
+    todas.splice(1, 0, ...Array.from({ length: 6 }, (_, i) => ({ tipo: "titulo", nivel: i + 1, nombre: `H${i + 1} · Título`, icono: "titulo" })));
     plantillasPersonalizadas.forEach(plantilla => todas.push({ plantilla: plantilla.id, nombre: plantilla.nombre, icono: "custom" }));
     if (!todas.length) { cerrar(); return; }
     menu = document.createElement("div"); menu.className = "neodoc-menu-barra"; menu.dataset.neodocTemporal = "";
@@ -16097,7 +16360,7 @@ aplicarFormato = function(formato) {
     programado = false;
     const limite = panel.getBoundingClientRect().top + 90;
     const titulos = [...document.querySelectorAll('#conten .content.titulo .contenido > :is(h1,h2,h3,h4,h5,h6)')];
-    let actual = null;
+    let actual = titulos.find(titulo => titulo.getClientRects().length) || null;
     for (const titulo of titulos) { if (!titulo.getClientRects().length) continue; if (titulo.getBoundingClientRect().top <= limite) actual = titulo; else break; }
     const posicion = actual ? titulos.indexOf(actual) : -1;
     const enlaces = indice.querySelectorAll('a');
@@ -16115,24 +16378,57 @@ aplicarFormato = function(formato) {
 
 // Al alcanzar los extremos de un bloque, las flechas pasan al texto adyacente.
 document.addEventListener('keydown', evento => {
+  if (evento.defaultPrevented || document.querySelector('.neodoc-menu-barra')) return;
   if (!document.body.classList.contains('Edit') || evento.isComposing || evento.altKey || evento.ctrlKey || evento.metaKey || evento.shiftKey || !['ArrowUp','ArrowDown'].includes(evento.key)) return;
-  const area = evento.target?.closest?.('#conten .content.texto > .contenido[contenteditable="true"]');
+  const selectorAreas = '#conten .content.texto > .contenido[contenteditable="true"], #conten .content.titulo > .contenido > :is(h1,h2,h3,h4,h5,h6)[contenteditable="true"], #conten .content.desplegable > .contenido > .titulo > [contenteditable="true"]';
+  const area = evento.target?.closest?.(selectorAreas);
   const seleccion = window.getSelection();
   if (!area || !seleccion?.rangeCount || !seleccion.isCollapsed) return;
   const rango = seleccion.getRangeAt(0);
   if (!area.contains(rango.startContainer)) return;
   const nodo = rango.startContainer.nodeType === Node.ELEMENT_NODE ? rango.startContainer : rango.startContainer.parentElement;
-  if (nodo?.closest('li, table, pre, code, .neodoc-formula, .math')) return;
-  const prueba = rango.cloneRange(); prueba.selectNodeContents(area);
-  if (evento.key === 'ArrowUp') prueba.setEnd(rango.startContainer, rango.startOffset);
-  else prueba.setStart(rango.startContainer, rango.startOffset);
-  const resto = prueba.cloneContents();
-  if (resto.textContent || resto.querySelector('img,video,audio,iframe,table')) return;
-  const areas = [...document.querySelectorAll('#conten .content.texto > .contenido[contenteditable="true"]')].filter(e => e.getClientRects().length);
+  if (nodo?.closest('table, pre, code, .neodoc-formula, .math')) return;
+  const completo = document.createRange(); completo.selectNodeContents(area);
+  const texto = document.createTreeWalker(area, NodeFilter.SHOW_TEXT);
+  const rectangulos = []; let fragmento;
+  while ((fragmento = texto.nextNode())) {
+    if (!fragmento.data.length) continue;
+    const medida = document.createRange(); medida.selectNodeContents(fragmento);
+    rectangulos.push(...[...medida.getClientRects()].filter(r => r.height > 0 && r.width > 0));
+  }
+  const cursorActual = rango.getBoundingClientRect();
+  if (rectangulos.length && cursorActual.height) {
+    const primera = Math.min(...rectangulos.map(r => r.top));
+    const ultima = Math.max(...rectangulos.map(r => r.bottom));
+    const centro = (cursorActual.top + cursorActual.bottom) / 2;
+    if (evento.key === 'ArrowUp' ? centro > primera + cursorActual.height : centro < ultima - cursorActual.height) return;
+  } else {
+    const borde = completo.cloneRange();
+    if (evento.key === 'ArrowUp') borde.setEnd(rango.startContainer, rango.startOffset);
+    else borde.setStart(rango.startContainer, rango.startOffset);
+    if (borde.toString().length) return;
+  }
+  const areas = [...document.querySelectorAll(selectorAreas)].filter(e => {
+    if (!e.getClientRects().length) return false;
+    for (let contenedor = e.parentElement; contenedor && contenedor.id !== 'conten'; contenedor = contenedor.parentElement) {
+      if (contenedor.matches('.desplegado') && !contenedor.parentElement.querySelector(':scope > .contenido > .titulo.active')) return false;
+    }
+    return true;
+  });
   const siguiente = areas[areas.indexOf(area) + (evento.key === 'ArrowUp' ? -1 : 1)];
   if (!siguiente) return;
   evento.preventDefault(); siguiente.focus();
-  const cursor = document.createRange(); cursor.selectNodeContents(siguiente); cursor.collapse(evento.key === 'ArrowDown');
+  const cursor = document.createRange();
+  const nodos = document.createTreeWalker(siguiente, NodeFilter.SHOW_TEXT);
+  let extremo = null, nodoTexto;
+  while ((nodoTexto = nodos.nextNode())) {
+    if (!nodoTexto.data.length) continue;
+    extremo = nodoTexto;
+    if (evento.key === 'ArrowDown') break;
+  }
+  if (extremo) cursor.setStart(extremo, evento.key === 'ArrowDown' ? 0 : extremo.length);
+  else { cursor.selectNodeContents(siguiente); cursor.collapse(evento.key === 'ArrowDown'); }
+  cursor.collapse(true);
   seleccion.removeAllRanges(); seleccion.addRange(cursor);
 }, true);
 
@@ -16164,24 +16460,7 @@ document.addEventListener('keydown', evento => {
   window.addEventListener('keydown', evento => {
     if (pendiente && (evento.key !== 'Enter' || evento.shiftKey || evento.ctrlKey || evento.altKey || evento.metaKey)) saltoNormal();
     if (!document.body.classList.contains('Edit') || evento.key !== 'Enter' || evento.repeat || evento.isComposing || evento.shiftKey || evento.ctrlKey || evento.altKey || evento.metaKey) return;
-    if (document.querySelector('.neodoc-menu-barra')) {
-      const area = evento.target?.closest?.('#conten .content.texto > .contenido[contenteditable="true"]');
-      const resultado = /^\/(?:h([1-6]))$/i.exec(area?.textContent?.trim() || '');
-      if (!resultado) return;
-      const contenido = area.closest('.content.texto');
-      const anterior = marcador; marcador = contenido; const titulo = insertarContenidoAnadido(content_titulo); marcador = anterior;
-      const cabecera = titulo?.querySelector('.contenido > h1');
-      if (!cabecera) return;
-      evento.preventDefault(); evento.stopImmediatePropagation();
-      const nuevo = document.createElement('h' + resultado[1]);
-      for (const atributo of cabecera.attributes) nuevo.setAttribute(atributo.name, atributo.value);
-      cabecera.replaceWith(nuevo);
-      const info = JSON.parse(titulo.dataset.info || '{}'); info.nivel = resultado[1]; titulo.dataset.info = JSON.stringify(info);
-      document.querySelector('.neodoc-menu-barra')?.remove();
-      liberarRecursosContenidos(contenido); contenido.remove(); testContenedor(); asegurarControlesArrastreSeccion(raiz); observeNewContent(titulo); UpdateTitulos(); nuevo.focus();
-      procesarMutacionesHistorial('Creado título.');
-      return;
-    }
+    if (document.querySelector('.neodoc-menu-barra')) return;
     const area = evento.target?.closest?.('#conten .content.texto > .contenido[contenteditable="true"], #conten .content.titulo .contenido > [contenteditable="true"]');
     if (!area) {
       if (evento.target?.closest?.('input, textarea, select, button, [contenteditable="true"]') || elementosSeleccionadosNeoDoc.size !== 1) return;
@@ -16209,19 +16488,260 @@ document.addEventListener('keydown', evento => {
 
 // Preferencia general de separación entre párrafos.
 (() => {
-  const panel = document.getElementById('config-panel-general');
-  if (!panel) return;
+  const panel = document.getElementById('config-panel-apariencia');
+  const fuente = document.getElementById('customBodyFont')?.closest('.custom-body-config');
+  if (!panel || !fuente) return;
   const etiqueta = document.createElement('label'); etiqueta.className = 'custom-body-config';
-  etiqueta.textContent = 'Espacio entre párrafos (px)';
-  const campo = document.createElement('input'); campo.type = 'number'; campo.min = '0'; campo.max = '100'; campo.step = '1'; campo.setAttribute('aria-label', 'Espacio entre párrafos en píxeles');
-  etiqueta.appendChild(campo); panel.appendChild(etiqueta);
+  etiqueta.textContent = 'Espaciado entre párrafos (px)';
+  const campo = document.createElement('input'); campo.type = 'number'; campo.min = '0'; campo.max = '100'; campo.step = '1'; campo.setAttribute('aria-label', 'Espaciado entre párrafos en píxeles');
+  etiqueta.appendChild(campo); fuente.insertAdjacentElement('afterend', etiqueta);
   const clave = `neodoc-espacio-parrafos:${location.pathname}`;
-  let valor = 0; try { valor = Number(localStorage.getItem(clave)) || 0; } catch {}
+  let valor = 10; try { const guardado = localStorage.getItem(clave); if (guardado !== null && Number.isFinite(Number(guardado))) valor = Number(guardado); } catch {}
   campo.value = String(Math.max(0, Math.min(100, valor)));
   function aplicar() { const n = Math.max(0, Math.min(100, Number(campo.value) || 0)); campo.value = String(n); document.getElementById('conten').style.setProperty('--neodoc-espacio-parrafos', `${n}px`); try { localStorage.setItem(clave, String(n)); } catch {} }
   campo.addEventListener('change', aplicar); aplicar();
 })();
 
+
+// Limpia estilos externos manteniendo el formato de lectura y los enlaces seguros.
+window.addEventListener('paste', evento => {
+  if (!document.body.classList.contains('Edit') || !evento.clipboardData) return;
+  const area = evento.target?.closest?.('#conten .content.texto > .contenido[contenteditable="true"]');
+  const html = evento.clipboardData.getData('text/html');
+  if (!area || !html || evento.clipboardData.files.length) return;
+  const origen = fragmentoPersonalizadoNeoDoc(html);
+  if (origen.querySelector('img,video,audio')) return;
+  const seleccion = window.getSelection(); if (!seleccion?.rangeCount) return;
+  const rango = seleccion.getRangeAt(0); if (!area.contains(rango.startContainer) || !area.contains(rango.endContainer)) return;
+  const inicio = rango.startContainer.nodeType === Node.ELEMENT_NODE ? rango.startContainer : rango.startContainer.parentElement;
+  if (inicio?.closest('.math, .neodoc-formula, pre, code')) return;
+  const permitidos = new Set(['p','div','br','ul','ol','li','strong','b','em','i','u','s','strike','del','a','blockquote']);
+  function limpiar(nodo) {
+    if (nodo.nodeType === Node.TEXT_NODE) return document.createTextNode(nodo.data);
+    const frag = document.createDocumentFragment(); if (nodo.nodeType !== Node.ELEMENT_NODE && nodo.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) return frag;
+    if (nodo.nodeType === Node.DOCUMENT_FRAGMENT_NODE) { nodo.childNodes.forEach(h => frag.append(limpiar(h))); return frag; }
+    let destino = frag;
+    if (permitidos.has(nodo.localName)) {
+      destino = document.createElement(nodo.localName);
+      if (nodo.localName === 'a' && nodo.hasAttribute('href')) destino.setAttribute('href', nodo.getAttribute('href'));
+    } else if (nodo.localName === 'span' || nodo.localName === 'font') {
+      let interior = frag; const estilo = nodo.style;
+      for (const [condicion, etiqueta] of [[/^(bold|bolder|[6-9]00)$/i.test(estilo.fontWeight),'strong'],[estilo.fontStyle === 'italic','em'],[/underline/.test(estilo.textDecoration),'u'],[/line-through/.test(estilo.textDecoration),'s']]) {
+        if (condicion) { const e = document.createElement(etiqueta); interior.append(e); interior = e; }
+      }
+      nodo.childNodes.forEach(h => interior.append(limpiar(h))); return frag;
+    }
+    nodo.childNodes.forEach(h => destino.append(limpiar(h))); return destino;
+  }
+  const fragmento = limpiar(origen); if (!fragmento.childNodes.length) return;
+  evento.preventDefault(); evento.stopImmediatePropagation(); rango.deleteContents();
+  const ultimo = fragmento.lastChild; rango.insertNode(fragmento); rango.setStartAfter(ultimo); rango.collapse(true);
+  seleccion.removeAllRanges(); seleccion.addRange(rango); area.dispatchEvent(new Event('input',{bubbles:true}));
+}, true);
+
+
+
+
+
+
+function establecerNivelTituloMenuNeoDoc(contenido, nivel) {
+  if (!nivel || !contenido?.classList.contains("titulo")) return;
+  const anterior = contenido.querySelector(":scope > .contenido > h1");
+  if (!anterior) return;
+  const nuevo = document.createElement("h" + nivel);
+  for (const atributo of anterior.attributes) nuevo.setAttribute(atributo.name, atributo.value);
+  while (anterior.firstChild) nuevo.appendChild(anterior.firstChild);
+  anterior.replaceWith(nuevo);
+  const info = JSON.parse(contenido.dataset.info || "{}"); info.nivel = String(nivel); contenido.dataset.info = JSON.stringify(info);
+}
+
+
+// Espacio superior para cualquier sección y sangría de títulos por nivel.
+(() => {
+  const claveSangria = `neodoc-sangria-titulos:${location.pathname}`;
+  let sangriaActiva = true;
+  try { sangriaActiva = localStorage.getItem(claveSangria) !== '0'; } catch {}
+  const general = document.getElementById('config-panel-general');
+  if (general) {
+    const etiqueta = document.createElement('label'); etiqueta.className = 'historial-config-control';
+    const control = document.createElement('input'); control.type = 'checkbox'; control.checked = sangriaActiva;
+    const pista = document.createElement('span'); pista.className = 'historial-config-pista'; pista.setAttribute('aria-hidden', 'true');
+    const texto = document.createElement('span'); texto.className = 'historial-config-texto';
+    const titulo = document.createElement('strong'); titulo.textContent = 'Sangría de títulos';
+    const ayuda = document.createElement('small'); ayuda.textContent = 'Desplaza los títulos según su nivel en este navegador.';
+    texto.append(titulo, ayuda); etiqueta.append(control, pista, texto); general.append(etiqueta);
+    control.addEventListener('change', () => {
+      sangriaActiva = control.checked;
+      try { localStorage.setItem(claveSangria, sangriaActiva ? '1' : '0'); }
+      catch { notificarNeoDoc('No se pudo guardar la preferencia de sangría en el navegador.'); }
+      UpdateTitulos();
+    });
+  }
+  const actualizarOriginal = UpdateTitulos;
+  UpdateTitulos = function(...args) {
+    const resultado = actualizarOriginal.apply(this, args);
+    document.querySelectorAll('#conten .content.titulo > .contenido > :is(h1,h2,h3,h4,h5,h6)').forEach(titulo => {
+      const valor = sangriaActiva ? `min(${Number(titulo.tagName.slice(1)) - 1}ch, 30%)` : '';
+      if (titulo.style.paddingInlineStart !== valor) titulo.style.paddingInlineStart = valor;
+    });
+    return resultado;
+  };
+  const abrirOriginal = openTap;
+  openTap = function(...args) {
+    const resultado = abrirOriginal.apply(this, args);
+    const formTabla = document.querySelector('#menuTap.Contenido .form_tabla');
+    const modosTabla = formTabla?.querySelector('.table-sizing-tabs');
+    const dimensionesTabla = formTabla?.querySelector('.table-size-controls');
+    if (modosTabla && dimensionesTabla && !modosTabla.closest('.neodoc-table-size-card')) {
+      const tarjeta = document.createElement('div'); tarjeta.className = 'neodoc-table-size-card';
+      tarjeta.setAttribute('role', 'group'); tarjeta.setAttribute('aria-label', 'Tamaño de la tabla');
+      modosTabla.before(tarjeta); tarjeta.append(modosTabla, dimensionesTabla);
+    }
+    const panelNivel = document.querySelector('#menuTap.Contenido #titulo-panel-nivel');
+    const selectorNivel = panelNivel?.querySelector('#selector-nivel');
+    if (selectorNivel && !selectorNivel.closest('.neodoc-nivel-tarjeta')) {
+      const descripcion = selectorNivel.previousElementSibling;
+      if (descripcion?.tagName === 'P') {
+        const tarjeta = document.createElement('div'); tarjeta.className = 'neodoc-nivel-tarjeta';
+        descripcion.before(tarjeta); tarjeta.append(descripcion, selectorNivel);
+      }
+    }
+    if (!document.getElementById('menuTap')?.classList.contains('Editar') || !marcador?.matches?.('.content')) return resultado;
+    const form = document.querySelector('#menuTap .form_editar');
+    const clases = form?.querySelector('[name="customClasses"]');
+    if (!clases) return resultado;
+    let campo = form.querySelector('#neodoc-espacio-superior');
+    if (!campo) {
+      const etiqueta = document.createElement('label'); etiqueta.htmlFor = 'neodoc-espacio-superior'; etiqueta.textContent = 'Espacio superior (px)';
+      campo = document.createElement('input'); campo.id = 'neodoc-espacio-superior'; campo.name = 'espacioSuperior'; campo.type = 'number'; campo.min = '0'; campo.step = '1'; campo.placeholder = '0';
+      const grupo = document.createElement('div'); grupo.className = 'neodoc-cantidad';
+      const flechas = document.createElement('div'); flechas.className = 'neodoc-spinner';
+      for (const [nombre, subir] of [['Aumentar espacio superior', true], ['Reducir espacio superior', false]]) {
+        const boton = document.createElement('button'); boton.type = 'button'; boton.setAttribute('aria-label', nombre);
+        boton.addEventListener('click', () => {
+          if (!campo.value) campo.value = '0';
+          if (subir) campo.stepUp(); else campo.stepDown();
+          campo.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        flechas.append(boton);
+      }
+      grupo.append(campo, flechas);
+      clases.after(etiqueta, grupo);
+    }
+    function agrupar(control, etiqueta) {
+      if (!control || !etiqueta || control.closest('.neodoc-campo-tarjeta')) return;
+      const tarjeta = document.createElement('div'); tarjeta.className = 'neodoc-campo-tarjeta';
+      etiqueta.before(tarjeta); tarjeta.append(etiqueta, control);
+    }
+    agrupar(clases, form.querySelector('label[for="customClasses"]'));
+    agrupar(campo.closest('.neodoc-cantidad'), form.querySelector('label[for="neodoc-espacio-superior"]'));
+    const margen = marcador.dataset.neodocEspacioTitulo === '1' ? marcador.dataset.neodocMargenAnterior || '' : marcador.style.marginTop;
+    campo.value = /^\d+(?:\.\d+)?px$/.test(margen) ? String(parseFloat(margen)) : '';
+    return resultado;
+  };
+  const aplicarOriginal = AccionEditarTap;
+  AccionEditarTap = function(boton) {
+    const campo = boton.closest('form')?.querySelector('#neodoc-espacio-superior');
+    const bloque = marcador;
+    if (!campo || !bloque?.matches?.('.content')) return aplicarOriginal.apply(this, arguments);
+    const valor = campo.value.trim();
+    if (valor && (!Number.isFinite(Number(valor)) || Number(valor) < 0)) { notificarNeoDoc('Introduce un espacio superior válido.'); campo.focus(); return; }
+    clearTimeout(historialDocumento.temporizador); procesarMutacionesHistorial();
+    const resultado = aplicarOriginal.apply(this, arguments);
+    if (marcador === bloque) return resultado;
+    bloque.style.marginTop = valor ? `${Number(valor)}px` : '';
+    delete bloque.dataset.neodocEspacioTitulo; delete bloque.dataset.neodocMargenAnterior;
+    try {
+      const datos = JSON.parse(bloque.dataset.info || '{}');
+      if ('espacioSuperiorIndice' in datos || 'espacioSuperiorTitulo' in datos) {
+        delete datos.espacioSuperiorIndice; delete datos.espacioSuperiorTitulo;
+        bloque.dataset.info = JSON.stringify(datos);
+      }
+    } catch {}
+    procesarMutacionesHistorial('Espacio superior de la sección.');
+    return resultado;
+  };
+})();
+
+// Al pegar texto sobre una sección seleccionada, crea un bloque de texto debajo.
+window.addEventListener('paste', evento => {
+  if (!document.body.classList.contains('Edit') || !evento.clipboardData || !elementosSeleccionadosNeoDoc.size) return;
+  const objetivo = evento.target instanceof Element ? evento.target : evento.target?.parentElement;
+  if (objetivo?.closest('input, textarea, select, [contenteditable="true"]')) return;
+  if (evento.clipboardData.files.length) return;
+  const texto = evento.clipboardData.getData('text/plain');
+  if (!texto || esMarcaPortapapelesNeoDoc(texto)) return;
+  const html = evento.clipboardData.getData('text/html');
+  const origen = html ? fragmentoPersonalizadoNeoDoc(html) : null;
+  if (origen?.querySelector('img,video,audio')) return;
+  const referencia = destinoPegadoNeoDoc(objetivo); if (!referencia?.parentElement) return;
+  const plantilla = document.createElement('template'); plantilla.innerHTML = content_texto.trim();
+  const contenido = plantilla.content.querySelector('.content.texto');
+  const area = contenido.querySelector(':scope > .contenido');
+  if (origen) {
+    const permitidos = new Set(['p','div','br','ul','ol','li','strong','b','em','i','u','s','strike','del','a','blockquote']);
+    function limpiar(nodo) {
+      if (nodo.nodeType === Node.TEXT_NODE) return document.createTextNode(nodo.data);
+      const frag = document.createDocumentFragment(); if (nodo.nodeType !== Node.ELEMENT_NODE && nodo.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) return frag;
+      if (nodo.nodeType === Node.DOCUMENT_FRAGMENT_NODE) { nodo.childNodes.forEach(h => frag.append(limpiar(h))); return frag; }
+      let destino = frag;
+      if (permitidos.has(nodo.localName)) {
+        destino = document.createElement(nodo.localName);
+        if (nodo.localName === 'a' && nodo.hasAttribute('href')) destino.setAttribute('href', nodo.getAttribute('href'));
+      } else if (nodo.localName === 'span' || nodo.localName === 'font') {
+        let interior = frag; const estilo = nodo.style;
+        for (const [condicion, etiqueta] of [[/^(bold|bolder|[6-9]00)$/i.test(estilo.fontWeight),'strong'],[estilo.fontStyle === 'italic','em'],[/underline/.test(estilo.textDecoration),'u'],[/line-through/.test(estilo.textDecoration),'s']]) {
+          if (condicion) { const e = document.createElement(etiqueta); interior.append(e); interior = e; }
+        }
+        nodo.childNodes.forEach(h => interior.append(limpiar(h))); return frag;
+      }
+      nodo.childNodes.forEach(h => destino.append(limpiar(h))); return destino;
+    }
+    area.append(limpiar(origen));
+  } else {
+    texto.replace(/\r\n?/g, '\n').split('\n').forEach((linea, i) => { if (i) area.append(document.createElement('br')); area.append(document.createTextNode(linea)); });
+  }
+  const nueva = document.createElement('div'); nueva.className = 'seccion'; nueva.append(plantilla.content);
+  evento.preventDefault(); evento.stopImmediatePropagation();
+  referencia.after(nueva); asegurarControlesArrastreSeccion(nueva); observeNewContent(contenido);
+  aplicarSeleccionNeoDoc(new Set([contenido]));
+  procesarMutacionesHistorial('Texto pegado en una sección nueva.');
+}, true);
+
+
+
+// Comparte el control numérico entre todos los paneles de ajustes.
+(() => {
+  function prepararNumericos() {
+    document.querySelectorAll('#menuTap input[type="number"]').forEach(campo => {
+      if (campo.closest('.neodoc-cantidad')) return;
+      let grupo = campo.parentElement;
+      if (grupo?.classList.contains('numero')) {
+        grupo.querySelectorAll(':scope > .decrement, :scope > .increment').forEach(boton => boton.remove());
+      } else {
+        grupo = document.createElement('span'); campo.before(grupo); grupo.append(campo);
+      }
+      grupo.classList.add('neodoc-cantidad');
+      const nombre = campo.labels?.[0]?.textContent?.trim().replace(/\s+/g, ' ') || campo.getAttribute('aria-label') || 'valor';
+      const flechas = document.createElement('span'); flechas.className = 'neodoc-spinner';
+      for (const [accion, subir] of [['Aumentar', true], ['Reducir', false]]) {
+        const boton = document.createElement('button'); boton.type = 'button'; boton.setAttribute('aria-label', `${accion} ${nombre}`);
+        boton.addEventListener('click', () => {
+          if (!campo.value) campo.value = campo.min || '0';
+          try { if (subir) campo.stepUp(); else campo.stepDown(); } catch { return; }
+          campo.dispatchEvent(new Event('input', { bubbles: true }));
+          campo.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        flechas.append(boton);
+      }
+      grupo.append(flechas);
+    });
+  }
+  const abrirAnterior = openTap;
+  openTap = function(...args) { const resultado = abrirAnterior.apply(this, args); prepararNumericos(); return resultado; };
+  prepararNumericos();
+  document.addEventListener('DOMContentLoaded', prepararNumericos);
+})();
 </script>
     <script>
 /*
