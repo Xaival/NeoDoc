@@ -3,7 +3,7 @@
 <!-- Avisos de componentes de terceros integrados en NeoDoc. Highlight.js 11.8.0: BSD 3-Clause License Copyright (c) 2006, Ivan Sagalaev. All rights reserved. Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met: * Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer. * Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution. * Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. Babel helpers / regenerator-runtime: MIT License Copyright (c) 2014-present Sebastian McKenzie and other contributors Copyright (c) 2014-present, Facebook, Inc. (ONLY ./src/helpers/regenerator* files) Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. -->
 
     <meta charset="UTF-8">
-    <meta http-equiv="Content-Security-Policy" content="base-uri 'none'; object-src 'none'; form-action 'none'; frame-src https: http: file:; script-src blob: 'sha256-7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=' 'sha256-RKlxWzjYDebe25zzcFBhzlBXcnTV3Df52o92t5dLqII=' 'sha256-uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='; script-src-attr 'unsafe-hashes' 'sha256-+4LW3IHlfFfCw4u0EYp/K5YMIuHUJTsr+yIy8igl2YE=' 'sha256-PoNgzA/RLWCV57HfHLFQffclt2BEkBvMGnDRpeKlGBU=' 'sha256-+SGMi6W6xtLQj/mSMFz1h2nHNjMh6tCmp9jMfkr0His=' 'sha256-+lVZg6VamADAFhKVD7AfBig9TXmBCsDMXGsDGeFMwW0=' 'sha256-/KLYKldskDs1DBnKI5hQoUZioaUFRDE0m2BapPvO9pY=' 'sha256-/lnwEFXDdV4rECG1vR0U95uqSo9JzQHu0BN6itydzTQ=' 'sha256-0C2toIZEajIM+lPY44xjQJTgKrdQEg1hI2Yxmu/3K0o=' 'sha256-0RyI/4zrdFeTlf29PWK8lxN9enSI91pPl7rXL9FNLC0=' 'sha256-0vId0NFwVPaITnBG1sZIRn8J/34zxUuJJRkWEMISyxU=' 'sha256-26ozxUPgjiSwFCHU1fLAhV/AqSYKmcVD1zaGxGi2bEk=' 'sha256-2RzGbeFcw1E5OVsKBFspH2uLWCBK9k/qgPByZzkJIMo=' 'sha256-2w0hgflmNp32cujnyM3TxIaaq1GodLCtmvIbOhCFIiM=' 'sha256-3AoEP2ezx9jNmMZUlPXb0oX/+B1kg7um/RhdyiAUyr8=' 'sha256-4m0eS1/am1DfexGIh2eS+QTNXaZNzdF7Njn9tkPgfQ4=' 'sha256-4m2/4Osw3iWxieEB9n569J9BBtTqwWIJMluVXDXy/Uo=' 'sha256-5bWAMtkuBmyuWsTKoEhwLVWf8x4rgCCPHjM5OHk0qUU=' 'sha256-6rDR4rvQbseqrYIhk2NGc3y9/ZAxClSCe0+pSU+D/lM=' 'sha256-7u+RkE3nKIH/oQiO6pdms2M/SIY1Cqkgod3Nj+qwoJk=' 'sha256-8JofkAQxzfA/8NGl6uigq2CqvEis5g+5Fy+E1KZBiWA=' 'sha256-9/AY3xv7TTL7gvgaFYjmyvw1669fT3OH9FeCqTdfLh0=' 'sha256-9NQ+ycG/3QlsxIWs5n8+WnhynP4oj3I0k4Y8XIfeaBQ=' 'sha256-D3lVFC7IUO99pvFFEQuEqQESDQF/u75ZQ6H7W5+hnXY=' 'sha256-DGlwCU7b42lSjKXhGPLMP8mF9K6ap4M9w04890DmRj8=' 'sha256-EEozqQWp0boK4uEpqGJFJ0R305WGlCCOdYPVK+B6cPE=' 'sha256-ExvkT+V6+z5P8A/1rfqlkfnltq5rlBEoSa42M8QncKw=' 'sha256-EyE6Mx7vaKRlm6iB0dGXFtxj9huPpg8KahEjbHmnkWg=' 'sha256-FawLqjYYpoaXtE5qhfwZbYZ2gzpywChLiW6PV+/wgTw=' 'sha256-GKuSGwZxi4xbfOSYDQ/a/n8m6i7+7aG2UCKE+kNSzqA=' 'sha256-GqeWDTp03lBmBRPDfNWPOtjj+ei6cdL/GfV5tGJFo74=' 'sha256-IfxQrjy/BPv6YDp+cEJCo617o7vyOGJDSh6bhI+8+0U=' 'sha256-KQ9NFoJEGIm2zjK7LEjl7ixyF0UAElTT86Bjq7E80Vc=' 'sha256-Lh0i29HTlMXlHi+z2iZPrwP4o3TGk4E4cDUw5LOXCp8=' 'sha256-LxM0gBS6Oy3GbWAwU8wH8iNXhjiV1u1tqor8MmXH9s0=' 'sha256-LxlC+hEBo8eduXGvR5uZhZfy+ZbIcKf1b4Zv4jwsiAo=' 'sha256-MEp2SAIzWnG3huZoyHl9AO1dzDgJaYGTBKKH6SnVPCI=' 'sha256-NEbhlM02rznzxt44AlPG+G+OyF3jdsV7K2VIoheBYdA=' 'sha256-NPQiAFHfOX//546/pLtrKoVL9QjRuPsCI+6doZczyyI=' 'sha256-NdrBymon6NQVYa92kK9taG8QkZ671FjattsHijsKrr8=' 'sha256-P8A1FcrCjb936UfTmgqL5A5Fi82BelNarPGsuF7VKDE=' 'sha256-PNZzR0gRvXQQnslUXVcZf+BaBkwJIQvCA27yfavjgz4=' 'sha256-PTGh5kNLq3EFCilVdTU/n1hfzOTodjO21tqAILg47gI=' 'sha256-QrdoF2o+BJuHeKx3A/+HiYCW0IpOcT9fkjAtqGcv4BU=' 'sha256-RG+NUh/N4zduFwW9S3EIixFErM/19xfiywpyfs5Mk24=' 'sha256-RJnKy2Fg4y0fi7NrsTcOwrW+M/Z28LTdU1yewB0doP8=' 'sha256-Rd+iGMizVJO9zhhXRA/ij1pUak2k44q6R7Lk7XAFH2o=' 'sha256-Rlpy/RM4QwcpTdZhjWlozp+Bqhyu427XYl8WIhfzafE=' 'sha256-SAr1/wUGTVF/wyJ+Y2aHxTdu4Ah4nzEnM6UzwolppjI=' 'sha256-UNEPu3akUYCE5wjlV55vzsvf+ApbTJhMA/aZcfv54EQ=' 'sha256-UlvmRIIPnSDbW/9TrMNH/0g7AXxq0XZQZkutsVEPS1w=' 'sha256-Uwxo5V3oGwZR0RHEzrsjmi2M3ifv7nruY2hg8eqfP3s=' 'sha256-V+AOOVxX86OiONB43SwR8QgO89BvLP+i7H+SmasetuM=' 'sha256-VF22v7igfrNTSGtDoQBFvaVCAT8gc2kio6yRq4BtSnw=' 'sha256-VZzI0n1EeVi2OFnfT3qy7BeULSplSXdP+quCf7R6O8Y=' 'sha256-WhSZTQ1K7VL+DHf4lR4LuqgNSGp3dDA5P1Ocp7v5wVY=' 'sha256-WtC/KOzRAqs7oxNfnRckiaHwiyzR/IRdoL9ojJ4xU+0=' 'sha256-X04C4+6RE29wxd5mrF2wu6Fi01IxPt470DKCyl6kxDE=' 'sha256-XXsERPzBJVZh21U4ra5WLIca7Z3hib6TlbP2dKz35jQ=' 'sha256-Y3vFpX6IPH/d1A0Od1bjyb3gbrweFKEc0xweqifP0/4=' 'sha256-Y5Hu/VyUu3pY9RcuTwTLMe0QvhEnT/XcnYFmhGex4LA=' 'sha256-YeL5wUphe0FHu3JfpcNxCQRnxtHU9zc1nG8JPyHkvlE=' 'sha256-Yn6n9Li9tKM7jSezGGcP2MWPD/gGFzLeqXnUO29XtVc=' 'sha256-ZcNQ3AovTWmYiu+s4lxRTa5uBqLCKrzyWyxgwDJ4qRY=' 'sha256-bXi3tbzdeBp6BzCqOziMVnTF95PFtpRVVbwKiZtBr78=' 'sha256-bwT2gULVyPynzO7W3wHwxmvpEwwmQyYG4kBEzHj9gB4=' 'sha256-bys8OpgfK3GOdje17MWLzZCGAmlIyKT9BIynIzGX93Q=' 'sha256-cWTi77GIjNli7M1yPlfpuf0Az8/2xWoaCT6DiUYhvUY=' 'sha256-cxEDN7nkcNcoCNssuOvzTFvzX9Mr0r9FWcwRMuU/WqY=' 'sha256-cxQdqFFHqq7bN+MNHnxf39lLOta10KzkKfD34zwzWug=' 'sha256-dn+NmRNlO4mjkzrAnNWTVstCkJUhJUJwPU0OiAVK9Ko=' 'sha256-drbX0AOn3o1eAQM2OfKG6kDgXxQMTQPwGBLRxucWHIM=' 'sha256-efvBYvaN6B86+vsZN19vfLf2adp7Vwmhe48QHHbDwHs=' 'sha256-fOiKj9VNbtpmPwz2fr82eXk+JqLQbRaKt/mWWVWx5ZU=' 'sha256-fUBUq9r2dRCDkyal2CG+39w4CwCrXhn+b2DbgCcgNnw=' 'sha256-fuzOVqHfzGtS0UWkz8G2TI9UMjlbbJ5Ein39CPRbvf0=' 'sha256-i5EMkNyc/y96wEhnh+eitZ0qw2b2NVv6Ixv6qnR3egc=' 'sha256-iZn/cqE/qxH1l6ljABP9JoJUJREG6XReH4sLihRwB98=' 'sha256-jgG0KlfGqe8B1ue3Ji9o5+T0UMAxYu4dgX9eqpCAmV8=' 'sha256-klLkDyE/85DK9mEf3FlvgN6bdVkQwMz5xVzV2+B6g4E=' 'sha256-l9Z/mTVmCu6ghhS9lx4/Nn8xJHX4JQrTee2qpH+Kzyg=' 'sha256-mINagH426p1QGWEoEHXVue3s6CJU9czyKBEPmAuHSuU=' 'sha256-n50+Lkq2YGUP7lMaGC5gBe+DymZ0AHRc+DJ4wEPs6hU=' 'sha256-nMcMX0iIOHFXt4i6YQBDPMDZc78Oa12VfPDbkK2mwik=' 'sha256-o7y4brIXyQy++BQPg7gbxUja4wpdqQ2E1ZWkHa3bzRE=' 'sha256-oE/5tamPU2j0DbUoPyi3dSIAnVkoZrC1pfNiXQR3DS0=' 'sha256-oRywK+UZpVbcND1+54lhgFT0ZXsYndQ+/PZYciRJbhU=' 'sha256-ow2+8n0I6o1vi/oe2Jgo78dLJczleyHntn18pBLHe8I=' 'sha256-oyYc1NfI3FJOdtj05BMZGTlmdoTSI7bWtbsU75mupWk=' 'sha256-ozk/SJYWBRjM/3/4/QuU9TmmgFhg6CnlKb5rL/bqhoA=' 'sha256-p/2CUN4a1ezbSzhI3byQNPL+mpwEQ4SQS8nR0Dmovz0=' 'sha256-qFPkTjk1Akou/Z8g7kVPPXArdV6OOBKAZnk2Caxhf1M=' 'sha256-qWsXf1YLoizQ/tXEihTqmHJlzKKa3zHuyGDU900lnRE=' 'sha256-rsIONplEgVeffAWsbAbP6Cbpzn2kmWW7gwfTz+uer7I=' 'sha256-sLlJAHgGV7PMX6i9dg9mzcH9H6vbZPdL4dDN1dF+fl0=' 'sha256-svuUMcNycM+7669xrwYxnANS/r6rq5uAR9EnxmXr7cY=' 'sha256-t3qtDm+i/B+S+8TFRDZFFtcPrLlnA3euRn3iqwPdDYk=' 'sha256-tffT93PLQtPEFhAHg+KFFK2YHQjURY8QnnKQcRe5gPo=' 'sha256-tnBBTE7LJcfMpypyhXI2reLlieUiks6wgUjmSiK3+Sc=' 'sha256-twLBFeMUhi6eZG/CI4dLhJlFuCtJX7N4XaxwpLDwp94=' 'sha256-v8+GUJiquRvrbzkZjC599ppnCVNLlO1KHokV+xuw60Y=' 'sha256-vZxjejBkveFSP9TKShOwOY7RpmRxdFbX0GFpWKNdyVA=' 'sha256-wXBIn/R3Pz8Uh4rMtIkX1vWF2Uz3PvCGN6GQ7wcolsQ=' 'sha256-wZkingSa9dU7FKS1tDULJT7X215TsP1qOBrdV5/y8BM=' 'sha256-weqo8xFw736qF/jxR3mDj/c5K8mbiySniQAh/DVhQ5s=' 'sha256-ykFl8KZr09ZovgvBgcnugEhv++Mk5Smd4z77vwi0kaE=' 'sha256-zMbpjQe+F/segy00h+7Yf2OMSudY7QFKHmfFPZnH3TE='">
+    <meta http-equiv="Content-Security-Policy" content="base-uri 'none'; object-src 'none'; form-action 'none'; frame-src https: http: file:; script-src blob: 'sha256-7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=' 'sha256-Q9A35+cmf450ZVMlTiuLdF3csdIWjdGgujBLEag8a5c=' 'sha256-uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='; script-src-attr 'unsafe-hashes' 'sha256-+4LW3IHlfFfCw4u0EYp/K5YMIuHUJTsr+yIy8igl2YE=' 'sha256-PoNgzA/RLWCV57HfHLFQffclt2BEkBvMGnDRpeKlGBU=' 'sha256-+SGMi6W6xtLQj/mSMFz1h2nHNjMh6tCmp9jMfkr0His=' 'sha256-+lVZg6VamADAFhKVD7AfBig9TXmBCsDMXGsDGeFMwW0=' 'sha256-/KLYKldskDs1DBnKI5hQoUZioaUFRDE0m2BapPvO9pY=' 'sha256-/lnwEFXDdV4rECG1vR0U95uqSo9JzQHu0BN6itydzTQ=' 'sha256-0C2toIZEajIM+lPY44xjQJTgKrdQEg1hI2Yxmu/3K0o=' 'sha256-0RyI/4zrdFeTlf29PWK8lxN9enSI91pPl7rXL9FNLC0=' 'sha256-0vId0NFwVPaITnBG1sZIRn8J/34zxUuJJRkWEMISyxU=' 'sha256-26ozxUPgjiSwFCHU1fLAhV/AqSYKmcVD1zaGxGi2bEk=' 'sha256-2RzGbeFcw1E5OVsKBFspH2uLWCBK9k/qgPByZzkJIMo=' 'sha256-2w0hgflmNp32cujnyM3TxIaaq1GodLCtmvIbOhCFIiM=' 'sha256-3AoEP2ezx9jNmMZUlPXb0oX/+B1kg7um/RhdyiAUyr8=' 'sha256-4m0eS1/am1DfexGIh2eS+QTNXaZNzdF7Njn9tkPgfQ4=' 'sha256-4m2/4Osw3iWxieEB9n569J9BBtTqwWIJMluVXDXy/Uo=' 'sha256-5bWAMtkuBmyuWsTKoEhwLVWf8x4rgCCPHjM5OHk0qUU=' 'sha256-6rDR4rvQbseqrYIhk2NGc3y9/ZAxClSCe0+pSU+D/lM=' 'sha256-7u+RkE3nKIH/oQiO6pdms2M/SIY1Cqkgod3Nj+qwoJk=' 'sha256-8JofkAQxzfA/8NGl6uigq2CqvEis5g+5Fy+E1KZBiWA=' 'sha256-9/AY3xv7TTL7gvgaFYjmyvw1669fT3OH9FeCqTdfLh0=' 'sha256-9NQ+ycG/3QlsxIWs5n8+WnhynP4oj3I0k4Y8XIfeaBQ=' 'sha256-D3lVFC7IUO99pvFFEQuEqQESDQF/u75ZQ6H7W5+hnXY=' 'sha256-DGlwCU7b42lSjKXhGPLMP8mF9K6ap4M9w04890DmRj8=' 'sha256-EEozqQWp0boK4uEpqGJFJ0R305WGlCCOdYPVK+B6cPE=' 'sha256-ExvkT+V6+z5P8A/1rfqlkfnltq5rlBEoSa42M8QncKw=' 'sha256-EyE6Mx7vaKRlm6iB0dGXFtxj9huPpg8KahEjbHmnkWg=' 'sha256-FawLqjYYpoaXtE5qhfwZbYZ2gzpywChLiW6PV+/wgTw=' 'sha256-GKuSGwZxi4xbfOSYDQ/a/n8m6i7+7aG2UCKE+kNSzqA=' 'sha256-GqeWDTp03lBmBRPDfNWPOtjj+ei6cdL/GfV5tGJFo74=' 'sha256-IfxQrjy/BPv6YDp+cEJCo617o7vyOGJDSh6bhI+8+0U=' 'sha256-KQ9NFoJEGIm2zjK7LEjl7ixyF0UAElTT86Bjq7E80Vc=' 'sha256-Lh0i29HTlMXlHi+z2iZPrwP4o3TGk4E4cDUw5LOXCp8=' 'sha256-LxM0gBS6Oy3GbWAwU8wH8iNXhjiV1u1tqor8MmXH9s0=' 'sha256-LxlC+hEBo8eduXGvR5uZhZfy+ZbIcKf1b4Zv4jwsiAo=' 'sha256-MEp2SAIzWnG3huZoyHl9AO1dzDgJaYGTBKKH6SnVPCI=' 'sha256-NEbhlM02rznzxt44AlPG+G+OyF3jdsV7K2VIoheBYdA=' 'sha256-NPQiAFHfOX//546/pLtrKoVL9QjRuPsCI+6doZczyyI=' 'sha256-NdrBymon6NQVYa92kK9taG8QkZ671FjattsHijsKrr8=' 'sha256-P8A1FcrCjb936UfTmgqL5A5Fi82BelNarPGsuF7VKDE=' 'sha256-PNZzR0gRvXQQnslUXVcZf+BaBkwJIQvCA27yfavjgz4=' 'sha256-PTGh5kNLq3EFCilVdTU/n1hfzOTodjO21tqAILg47gI=' 'sha256-QrdoF2o+BJuHeKx3A/+HiYCW0IpOcT9fkjAtqGcv4BU=' 'sha256-RG+NUh/N4zduFwW9S3EIixFErM/19xfiywpyfs5Mk24=' 'sha256-RJnKy2Fg4y0fi7NrsTcOwrW+M/Z28LTdU1yewB0doP8=' 'sha256-Rd+iGMizVJO9zhhXRA/ij1pUak2k44q6R7Lk7XAFH2o=' 'sha256-Rlpy/RM4QwcpTdZhjWlozp+Bqhyu427XYl8WIhfzafE=' 'sha256-SAr1/wUGTVF/wyJ+Y2aHxTdu4Ah4nzEnM6UzwolppjI=' 'sha256-UNEPu3akUYCE5wjlV55vzsvf+ApbTJhMA/aZcfv54EQ=' 'sha256-UlvmRIIPnSDbW/9TrMNH/0g7AXxq0XZQZkutsVEPS1w=' 'sha256-Uwxo5V3oGwZR0RHEzrsjmi2M3ifv7nruY2hg8eqfP3s=' 'sha256-V+AOOVxX86OiONB43SwR8QgO89BvLP+i7H+SmasetuM=' 'sha256-VF22v7igfrNTSGtDoQBFvaVCAT8gc2kio6yRq4BtSnw=' 'sha256-VZzI0n1EeVi2OFnfT3qy7BeULSplSXdP+quCf7R6O8Y=' 'sha256-WhSZTQ1K7VL+DHf4lR4LuqgNSGp3dDA5P1Ocp7v5wVY=' 'sha256-WtC/KOzRAqs7oxNfnRckiaHwiyzR/IRdoL9ojJ4xU+0=' 'sha256-X04C4+6RE29wxd5mrF2wu6Fi01IxPt470DKCyl6kxDE=' 'sha256-XXsERPzBJVZh21U4ra5WLIca7Z3hib6TlbP2dKz35jQ=' 'sha256-Y3vFpX6IPH/d1A0Od1bjyb3gbrweFKEc0xweqifP0/4=' 'sha256-Y5Hu/VyUu3pY9RcuTwTLMe0QvhEnT/XcnYFmhGex4LA=' 'sha256-YeL5wUphe0FHu3JfpcNxCQRnxtHU9zc1nG8JPyHkvlE=' 'sha256-Yn6n9Li9tKM7jSezGGcP2MWPD/gGFzLeqXnUO29XtVc=' 'sha256-ZcNQ3AovTWmYiu+s4lxRTa5uBqLCKrzyWyxgwDJ4qRY=' 'sha256-bXi3tbzdeBp6BzCqOziMVnTF95PFtpRVVbwKiZtBr78=' 'sha256-bwT2gULVyPynzO7W3wHwxmvpEwwmQyYG4kBEzHj9gB4=' 'sha256-bys8OpgfK3GOdje17MWLzZCGAmlIyKT9BIynIzGX93Q=' 'sha256-cWTi77GIjNli7M1yPlfpuf0Az8/2xWoaCT6DiUYhvUY=' 'sha256-cxEDN7nkcNcoCNssuOvzTFvzX9Mr0r9FWcwRMuU/WqY=' 'sha256-cxQdqFFHqq7bN+MNHnxf39lLOta10KzkKfD34zwzWug=' 'sha256-dn+NmRNlO4mjkzrAnNWTVstCkJUhJUJwPU0OiAVK9Ko=' 'sha256-drbX0AOn3o1eAQM2OfKG6kDgXxQMTQPwGBLRxucWHIM=' 'sha256-efvBYvaN6B86+vsZN19vfLf2adp7Vwmhe48QHHbDwHs=' 'sha256-fOiKj9VNbtpmPwz2fr82eXk+JqLQbRaKt/mWWVWx5ZU=' 'sha256-fUBUq9r2dRCDkyal2CG+39w4CwCrXhn+b2DbgCcgNnw=' 'sha256-fuzOVqHfzGtS0UWkz8G2TI9UMjlbbJ5Ein39CPRbvf0=' 'sha256-i5EMkNyc/y96wEhnh+eitZ0qw2b2NVv6Ixv6qnR3egc=' 'sha256-iZn/cqE/qxH1l6ljABP9JoJUJREG6XReH4sLihRwB98=' 'sha256-jgG0KlfGqe8B1ue3Ji9o5+T0UMAxYu4dgX9eqpCAmV8=' 'sha256-klLkDyE/85DK9mEf3FlvgN6bdVkQwMz5xVzV2+B6g4E=' 'sha256-l9Z/mTVmCu6ghhS9lx4/Nn8xJHX4JQrTee2qpH+Kzyg=' 'sha256-mINagH426p1QGWEoEHXVue3s6CJU9czyKBEPmAuHSuU=' 'sha256-n50+Lkq2YGUP7lMaGC5gBe+DymZ0AHRc+DJ4wEPs6hU=' 'sha256-nMcMX0iIOHFXt4i6YQBDPMDZc78Oa12VfPDbkK2mwik=' 'sha256-o7y4brIXyQy++BQPg7gbxUja4wpdqQ2E1ZWkHa3bzRE=' 'sha256-oE/5tamPU2j0DbUoPyi3dSIAnVkoZrC1pfNiXQR3DS0=' 'sha256-oRywK+UZpVbcND1+54lhgFT0ZXsYndQ+/PZYciRJbhU=' 'sha256-ow2+8n0I6o1vi/oe2Jgo78dLJczleyHntn18pBLHe8I=' 'sha256-oyYc1NfI3FJOdtj05BMZGTlmdoTSI7bWtbsU75mupWk=' 'sha256-ozk/SJYWBRjM/3/4/QuU9TmmgFhg6CnlKb5rL/bqhoA=' 'sha256-p/2CUN4a1ezbSzhI3byQNPL+mpwEQ4SQS8nR0Dmovz0=' 'sha256-qFPkTjk1Akou/Z8g7kVPPXArdV6OOBKAZnk2Caxhf1M=' 'sha256-qWsXf1YLoizQ/tXEihTqmHJlzKKa3zHuyGDU900lnRE=' 'sha256-rsIONplEgVeffAWsbAbP6Cbpzn2kmWW7gwfTz+uer7I=' 'sha256-sLlJAHgGV7PMX6i9dg9mzcH9H6vbZPdL4dDN1dF+fl0=' 'sha256-svuUMcNycM+7669xrwYxnANS/r6rq5uAR9EnxmXr7cY=' 'sha256-t3qtDm+i/B+S+8TFRDZFFtcPrLlnA3euRn3iqwPdDYk=' 'sha256-tffT93PLQtPEFhAHg+KFFK2YHQjURY8QnnKQcRe5gPo=' 'sha256-tnBBTE7LJcfMpypyhXI2reLlieUiks6wgUjmSiK3+Sc=' 'sha256-twLBFeMUhi6eZG/CI4dLhJlFuCtJX7N4XaxwpLDwp94=' 'sha256-v8+GUJiquRvrbzkZjC599ppnCVNLlO1KHokV+xuw60Y=' 'sha256-vZxjejBkveFSP9TKShOwOY7RpmRxdFbX0GFpWKNdyVA=' 'sha256-wXBIn/R3Pz8Uh4rMtIkX1vWF2Uz3PvCGN6GQ7wcolsQ=' 'sha256-wZkingSa9dU7FKS1tDULJT7X215TsP1qOBrdV5/y8BM=' 'sha256-weqo8xFw736qF/jxR3mDj/c5K8mbiySniQAh/DVhQ5s=' 'sha256-ykFl8KZr09ZovgvBgcnugEhv++Mk5Smd4z77vwi0kaE=' 'sha256-zMbpjQe+F/segy00h+7Yf2OMSudY7QFKHmfFPZnH3TE='">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>NeoDoc - Pruebas</title>
     <style>/* Iconos de la interfaz: definiciones reutilizables; el color se aplica en cada uso. */
@@ -490,10 +490,10 @@ body.View .menuEdicion {visibility: hidden;}
   }
 }
 @media (width < 900px) {
-  #menu-lateral.mob-active ~ .cuerpo .menu-superior {padding-left: 0;}
+  #menu-lateral.mob-active ~ .cuerpo .menu-superior {padding-left: 10px;}
 }
 @media (min-width: 900px) and (max-width: 1350px) {
-  #menu-lateral.active ~ .cuerpo .menu-superior {padding-left: 0;}
+  #menu-lateral.active ~ .cuerpo .menu-superior {padding-left: 10px;}
 }
 @media (max-width: 460px) {
   .menuEdicion {justify-content: center;}
@@ -3802,7 +3802,7 @@ body:not(.dark) #conten :is(.ChatInsta,.ChatTwitter) .neo-chat-cita strong,
         <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
       </div>
     </div>
-    <div class="contenido" contenteditable="false"><p>Ejemplos de todos los bloques disponibles. Utiliza el modo Edición para probar sus opciones.</p><p><strong>Negrita</strong>, <em>cursiva</em>, <u>subrayado</u>, <s>tachado</s> y <a href="https://example.com">enlace</a>.</p><p>Fórmula integrada en el texto: <span class="neodoc-formula" contenteditable="false" title="Editar fórmula"><span class="math"><span class="math-text" contenteditable="false">E</span><span class="dist dist-simbolo" contenteditable="false">=</span><span class="math-text" contenteditable="false">m</span><span class="dist dist-indices" contenteditable="false"><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false">c</span></span><span class="indices" contenteditable="false"><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false">2</span></span><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false"></span></span></span></span><span class="math-text" contenteditable="false"></span></span></span>.</p><ul><li>Primera tarea</li><li>Segunda tarea</li></ul><ol><li>Crear contenido</li><li>Editar y guardar</li></ol></div>
+    <div class="contenido" contenteditable="false"><p>Ejemplos de todos los bloques disponibles. Utiliza el modo Edición para probar sus opciones. v2</p><p><strong>Negrita</strong>, <em>cursiva</em>, <u>subrayado</u>, <s>tachado</s> y <a href="https://example.com">enlace</a>.</p><p>Fórmula integrada en el texto: <span class="neodoc-formula" contenteditable="false" title="Editar fórmula"><span class="math"><span class="math-text" contenteditable="false">E</span><span class="dist dist-simbolo" contenteditable="false">=</span><span class="math-text" contenteditable="false">m</span><span class="dist dist-indices" contenteditable="false"><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false">c</span></span><span class="indices" contenteditable="false"><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false">2</span></span><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false"></span></span></span></span><span class="math-text" contenteditable="false"></span></span></span>.</p><ul><li>Primera tarea</li><li>Segunda tarea</li></ul><ol><li>Crear contenido</li><li>Editar y guardar</li></ol></div>
   </div>
 </div></div>
 <div class="seccion"><div class="columna">
@@ -12491,7 +12491,7 @@ function UpdateTitulos() {
   const unaLinea = contenedor?.hasAttribute("data-indice-una-linea");
   const niveles = [0, 0, 0, 0, 0, 0];
   const plegable = contenedor?.hasAttribute("data-indice-desplegable");
-  const titulosIndice = Array.from(document.querySelectorAll("#conten .content.titulo .contenido > :is(h1, h2, h3, h4, h5, h6)"));
+  const titulosIndice = Array.from(document.querySelectorAll("#conten .content.titulo .contenido > :is(h1, h2, h3, h4, h5, h6)")).filter(elemento => !elemento.closest(".neodoc-drag-ghost"));
   const antecesoresIndice = [];
   titulosIndice.forEach((elemento, indice) => {
     const id = `${elemento.tagName}_${indice}`;
@@ -14266,7 +14266,7 @@ let historialActivo = true;
 const PREFIJO_HISTORIAL_DOCUMENTO = "editor-historial-v1:";
 const PREFIJO_ACCESO_HISTORIAL = "editor-historial-acceso-v1:";
 const CLAVE_ACCESO_HISTORIAL = `${PREFIJO_ACCESO_HISTORIAL}${location.pathname}`;
-const CADUCIDAD_HISTORIAL_MS = 30 * 24 * 60 * 60 * 1000;
+const CADUCIDAD_HISTORIAL_MS = 24 * 60 * 60 * 1000;
 const INTERVALO_ACTUALIZACION_ACCESO_HISTORIAL_MS = 5 * 60 * 1000;
 let ultimoAccesoHistorialMarcado = 0;
 const NIVELES_RETENCION_HISTORIAL = [
@@ -14428,7 +14428,7 @@ function recortarHistorialPersistido() {
 function guardarBorradorHistorial(datos) {
   if (!datos) return;
   try {
-    sessionStorage.setItem(CLAVE_BORRADOR_HISTORIAL, JSON.stringify({ base: baseHistorialPersistido, datos }));
+    sessionStorage.setItem(CLAVE_BORRADOR_HISTORIAL, JSON.stringify({ base: baseHistorialPersistido, datos, fecha: Date.now() }));
   } catch (error) {
     document.querySelector("#historial-conflicto [role=status]").textContent =
       "El navegador no puede conservar este borrador al cerrar la pestaña. Expórtalo para guardarlo.";
@@ -14578,7 +14578,11 @@ function cargarHistorialPersistido(restaurarContenido = true) {
       catch (error) { console.warn("No se pudo leer el historial compartido; se comprobará el borrador.", error); }
     }
     try {
-      const borrador = neoBorradorSeleccionado || JSON.parse(sessionStorage.getItem(CLAVE_BORRADOR_HISTORIAL) || "null");
+      let borrador = neoBorradorSeleccionado || JSON.parse(sessionStorage.getItem(CLAVE_BORRADOR_HISTORIAL) || "null");
+      if (!neoBorradorSeleccionado && borrador?.fecha && Date.now() - borrador.fecha >= CADUCIDAD_HISTORIAL_MS) {
+        sessionStorage.removeItem(CLAVE_BORRADOR_HISTORIAL);
+        borrador = null;
+      }
       const datosBorrador = JSON.parse(borrador?.datos || "null");
       if (historialPersistidoValido(datosBorrador) && (neoBorradorSeleccionado || borrador.datos !== compartido)) {
         datos = datosBorrador;
@@ -15069,13 +15073,13 @@ function crearEstadoHistorial() {
   if (!raiz) return null;
 
   const copiasContenido = Array.from(raiz.querySelectorAll(".content"))
-    .filter((contenido) => !contenido.parentElement?.closest(".content"));
+    .filter((contenido) => !contenido.closest(".neodoc-drag-ghost") && !contenido.parentElement?.closest(".content"));
   // La estructura solo necesita las raíces de contenido como marcadores.
   // No se clonan sus hijos: evita crear reproductores y reduce trabajo y memoria.
   function clonarEstructura(nodo) {
     const copia = nodo.cloneNode(false);
     if (!(nodo instanceof Element && nodo.classList.contains("content"))) {
-      nodo.childNodes.forEach(hijo => copia.appendChild(clonarEstructura(hijo)));
+      nodo.childNodes.forEach(hijo => { if (!(hijo instanceof Element && hijo.classList.contains("neodoc-drag-ghost"))) copia.appendChild(clonarEstructura(hijo)); });
     }
     return copia;
   }
@@ -16213,7 +16217,16 @@ function procesarMutacionesHistorial(descripcion = "") {
 }
 
 // Finalidad: Programa captura historial.
-function programarCapturaHistorial() {
+function mutacionTemporalHistorial(registro) {
+  const selector = '.neodoc-drag-ghost, [data-neodoc-temporal]';
+  const temporal = nodo => nodo instanceof Element ? !!nodo.closest(selector) : !!nodo.parentElement?.closest(selector);
+  if (temporal(registro.target)) return true;
+  if (registro.type !== 'childList') return false;
+  const nodos = [...registro.addedNodes, ...registro.removedNodes];
+  return nodos.length > 0 && nodos.every(nodo => nodo instanceof Element && nodo.matches(selector));
+}
+function programarCapturaHistorial(registros) {
+  if (Array.isArray(registros) && registros.length && registros.every(mutacionTemporalHistorial)) return;
   if (!historialActivo) return;
   clearTimeout(historialDocumento.temporizador);
   historialDocumento.temporizador = setTimeout(procesarMutacionesHistorial, 650);
@@ -16302,7 +16315,7 @@ function firmaContenidoArchivo(estado, versiones, normalizar = true) {
 function iniciarHistorialDocumento() {
   const raiz = document.querySelector("#conten");
   if (!raiz) return;
-  // Las copias anteriores se conservan hasta que el usuario decida borrarlas.
+  // Los historiales HTML caducan tras 24 horas sin actividad.
   try {
     historialActivo = localStorage.getItem(CLAVE_HISTORIAL_ACTIVO) !== "false";
     baseHistorialPersistido = localStorage.getItem(CLAVE_HISTORIAL_DOCUMENTO);
@@ -17130,7 +17143,7 @@ window.addEventListener('paste', evento => {
       }
       const anteriores = new Set(chat.querySelectorAll('.Content > .User1, .Content > .User2'));
       const previo = editando; const resumen = origen ? textoCita(origen) : '';
-      queueMicrotask(() => {
+      setTimeout(() => {
         const nuevo = [...chat.querySelectorAll('.Content > .User1, .Content > .User2')].find(m => !anteriores.has(m));
         if (!nuevo) return;
         if (previo?.dataset.neodocMensajeId) nuevo.dataset.neodocMensajeId = previo.dataset.neodocMensajeId;
@@ -17143,7 +17156,7 @@ window.addEventListener('paste', evento => {
         }
         editando = null;
         if (typeof procesarMutacionesHistorial === 'function') procesarMutacionesHistorial('Cita de mensaje.');
-      });
+      }, 0);
     }, true);
     return true;
   }
@@ -17213,7 +17226,7 @@ var neoBorradorSeleccionado = null;
     const db = await abrir();
     return new Promise((resolve, reject) => {
       const tx = db.transaction('copias', 'readonly'); const peticion = tx.objectStore('copias').getAll();
-      peticion.onsuccess = () => resolve(peticion.result.filter(c => c.documento === claveDocumento).sort((a,b) => b.fecha - a.fecha));
+      peticion.onsuccess = () => resolve(peticion.result.filter(c => c.documento === claveDocumento && (!Number.isFinite(c.fecha) || Date.now() - c.fecha < CADUCIDAD_HISTORIAL_MS)).sort((a,b) => b.fecha - a.fecha));
       peticion.onerror = () => reject(peticion.error || new Error('No se pudieron leer las copias'));
     });
   }
@@ -17290,6 +17303,89 @@ var neoBorradorSeleccionado = null;
     });
   };
   actualizarLista();
+})();
+
+
+// Elimina únicamente historiales HTML cuyo último acceso superó 24 horas.
+(() => {
+  const limite = 24 * 60 * 60 * 1000, ahora = Date.now();
+  const prefijo = 'editor-historial-v1:', acceso = 'editor-historial-acceso-v1:';
+  const esHTML = ruta => /\.html?$/i.test(ruta || '');
+  try {
+    const claves = Array.from({length: localStorage.length}, (_, i) => localStorage.key(i)).filter(k => k?.startsWith(prefijo));
+    for (const clave of claves) {
+      const ruta = clave.slice(prefijo.length);
+      if (!esHTML(ruta)) continue;
+      const valor = localStorage.getItem(clave);
+      let fecha = Number(localStorage.getItem(acceso + ruta)) || 0;
+      if (!fecha) { try { fecha = fechaUltimoCambioHistorial(JSON.parse(valor || 'null')); } catch {} }
+      if (fecha > 0 && ahora - fecha >= limite && localStorage.getItem(clave) === valor) {
+        localStorage.removeItem(clave);
+        localStorage.removeItem(acceso + ruta);
+      }
+    }
+  } catch (error) { console.warn('No se pudieron limpiar los historiales caducados.', error); }
+  if (!globalThis.indexedDB) return;
+  const solicitud = indexedDB.open('NeoDoc-recuperacion-v1', 1);
+  solicitud.onupgradeneeded = () => { if (!solicitud.result.objectStoreNames.contains('copias')) solicitud.result.createObjectStore('copias', {keyPath: 'id'}); };
+  solicitud.onerror = () => console.warn('No se pudieron limpiar las copias caducadas.', solicitud.error);
+  solicitud.onsuccess = () => {
+    const db = solicitud.result;
+    try {
+      const tx = db.transaction('copias', 'readwrite');
+      const cursor = tx.objectStore('copias').openCursor();
+      cursor.onsuccess = () => {
+        const registro = cursor.result;
+        if (!registro) return;
+        const copia = registro.value;
+        if (esHTML(copia?.documento) && Number.isFinite(copia.fecha) && copia.fecha > 0 && ahora - copia.fecha >= limite) registro.delete();
+        registro.continue();
+      };
+      tx.oncomplete = () => db.close();
+      tx.onabort = tx.onerror = () => { console.warn('No se pudieron limpiar las copias caducadas.', tx.error); db.close(); };
+    } catch (error) { console.warn('No se pudieron limpiar las copias caducadas.', error); db.close(); }
+  };
+})();
+
+// Traslada historiales de otros archivos sin eliminar el único ejemplar recuperable.
+(() => {
+  const prefijo = 'editor-historial-v1:';
+  const origenActual = location.pathname;
+  if (!globalThis.indexedDB) return;
+  let claves;
+  try { claves = Array.from({length: localStorage.length}, (_, i) => localStorage.key(i)).filter(k => k?.startsWith(prefijo) && k.slice(prefijo.length) !== origenActual); }
+  catch { return; }
+  if (!claves.length) return;
+  const solicitud = indexedDB.open('NeoDoc-recuperacion-v1', 1);
+  solicitud.onupgradeneeded = () => { if (!solicitud.result.objectStoreNames.contains('copias')) solicitud.result.createObjectStore('copias', {keyPath:'id'}); };
+  solicitud.onerror = () => console.warn('No se pudieron trasladar los historiales anteriores.', solicitud.error);
+  solicitud.onsuccess = async () => {
+    const db = solicitud.result;
+    for (const clave of claves) {
+      let datos, contenido;
+      try {
+        datos = localStorage.getItem(clave);
+        contenido = JSON.parse(datos || 'null');
+        if (contenido?.version !== 1 || !Array.isArray(contenido.contenidos) || !Array.isArray(contenido.estructura) || !Array.isArray(contenido.acciones) || !contenido.estadoActual) continue;
+      } catch { continue; }
+      const documento = clave.slice(prefijo.length);
+      const id = `migrado:${documento}:${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
+      const copia = {id, documento, fecha: Number(localStorage.getItem('editor-historial-acceso-v1:' + documento)) || fechaUltimoCambioHistorial(contenido) || Date.now(), base: null, datos};
+      try {
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction('copias', 'readwrite');
+          tx.objectStore('copias').put(copia);
+          tx.oncomplete = resolve;
+          tx.onerror = tx.onabort = () => reject(tx.error || new Error('No se pudo guardar la copia'));
+        });
+        // Una pestaña antigua podría haber actualizado el historial durante la copia.
+        if (localStorage.getItem(clave) === datos) localStorage.removeItem(clave);
+      } catch (error) { console.warn('Se conservó el historial anterior en su ubicación original.', error); }
+    }
+    db.close();
+    // La carga inicial pudo fallar antes de que terminara la migración.
+    guardarPlantillasPersonalizadasPersistidas();
+  };
 })();
 
 </script>
