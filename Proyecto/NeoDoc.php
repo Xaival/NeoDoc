@@ -4552,6 +4552,21 @@ body #conten .ChatTwitter.ChatHangouts .Head::after { content:""; width:21px; he
 #conten .neo-chat-conversacion-menu {position:absolute;right:8px;top:calc(100% - 4px);z-index:20;display:flex;flex-direction:column;min-width:200px;padding:5px;border:1px solid #666;border-radius:7px;background:#252829;box-shadow:0 4px 16px #0006}
 #conten .neo-chat-conversacion-menu button {border:0;border-radius:4px;background:transparent;color:#fff;text-align:left;padding:10px;cursor:pointer}
 #conten .neo-chat-conversacion-menu button:hover,#conten .neo-chat-conversacion-menu button:focus-visible {background:#454b4d}
+
+/* Controles de bloques anidados y menú de formato. */
+body.View #conten .agrupacion[data-info*="enlaceAgrupacion"] > .agrupados,
+body.View #conten .agrupacion[data-info*="enlaceAgrupacion"] > .agrupados .contenido { cursor: pointer; }
+body.Edit #conten .seccion .content .conf,
+body.Edit #conten .seccion .content .ajustes { opacity: 0; }
+body.Edit #conten .seccion .content:hover > .conf,
+body.Edit #conten .seccion .content:hover > .ajustes,
+body.Edit #conten .seccion .content:focus-within > .ajustes,
+body.Edit #conten .seccion .content > .ajustes.openConfig { opacity: 1; }
+body.Edit #conten :is(.seccion,.columna,.content):has(.ajustes.openConfig) { position: relative; z-index: 20; }
+body.Edit #conten .content > .ajustes.openConfig { z-index: 30; }
+#conten .seccion .ajustes .configura { width: 165px; box-sizing: border-box; }
+#conten .seccion .ajustes .configura > button[data-neodoc-copiar-formato] { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+#conten .seccion .ajustes .configura > button[data-neodoc-copiar-formato]::before { content: ""; flex: 0 0 15px; width: 15px; height: 15px; background: currentColor; opacity: .6; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M16 4h3a2 2 0 0 1 2 2v3h-2V6h-3V4zM5 4h3v2H5v3H3V6a2 2 0 0 1 2-2zm-2 9h2v5h5v2H5a2 2 0 0 1-2-2v-5zm7-5h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zm0 2v9h8v-9h-8z'/%3E%3C/svg%3E") center / contain no-repeat; }
 </style>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 550 650'%3E%3Crect fill='%23ebe7e0' width='550' height='650' rx='70' ry='70'/%3E%3Cpath fill='%23b9b9af' d='M0,80v-10C0,31.34,31.34,0,70,0h410c38.66,0,70,31.34,70,70v10H0Z'/%3E%3Crect fill='%23b9b9af' x='75' y='147.46' width='400' height='200' rx='50' ry='50'/%3E%3Crect fill='%23b9b9af' x='75' y='384.94' width='300' height='40' rx='20' ry='20'/%3E%3Crect fill='%23b9b9af' x='75' y='464.94' width='250' height='40' rx='20' ry='20'/%3E%3Cpath fill='%23ebe7e0' d='M304.64,238.66l-44.51-25.7c-6.77-3.91-15.24.98-15.24,8.8v51.4c0,7.82,8.47,12.71,15.24,8.8l44.51-25.7c6.77-3.91,6.77-13.69,0-17.6Z'/%3E%3C/svg%3E">
 <style>
