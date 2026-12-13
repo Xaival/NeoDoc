@@ -6,7 +6,7 @@ const NEODOC_CONTRASENA = 'admin';
 const NEODOC_MAX_BYTES = 64 * 1024 * 1024;
 const NEODOC_HTML_START = '~\A<!doctype html>\s*<html\b[^>]*>\s*<head>~i';
 const NEODOC_META_REVISION = 'neodoc-revision';
-const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','F6+y76JpvGJSOZBRRcXdh9I1uMHmuHK8dopkzcEDjRg=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
+const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','34uBj+2UwNx/JyR5ZVQMGxFsrZgwerxOJPd4Lops0NM=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
 const NEODOC_HASHES_EVENTOS = [
     '+4LW3IHlfFfCw4u0EYp/K5YMIuHUJTsr+yIy8igl2YE=',
     'PoNgzA/RLWCV57HfHLFQffclt2BEkBvMGnDRpeKlGBU=',
