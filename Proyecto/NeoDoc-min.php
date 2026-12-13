@@ -2076,7 +2076,7 @@ var neoBorradorSeleccionado = null;
     if (!document.body.classList.contains('View') || evento.defaultPrevented || evento.button !== 0) return;
     const objetivo = evento.target instanceof Element ? evento.target : evento.target?.parentElement;
     const grupo = objetivo?.closest?.('#conten .content.agrupacion');
-    if (!grupo || !objetivo.closest('.agrupados') || objetivo.closest('a, button, input, select, textarea, audio, video, iframe, img, summary, [role="button"], [contenteditable="true"]')) return;
+    if (!grupo || !objetivo.closest('.agrupados') || objetivo.closest('a, button, input, select, textarea, audio, video, iframe, img, summary, [role="button"], [contenteditable="true"], [onclick]')) return;
     if (window.getSelection()?.toString()) return;
     let info; try { info = JSON.parse(grupo.dataset.info || '{}'); } catch { return; }
     const enlace = validarEnlaceImagen(info.enlaceAgrupacion);
