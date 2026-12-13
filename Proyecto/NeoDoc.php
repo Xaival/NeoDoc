@@ -1,12 +1,12 @@
 <?php
 declare(strict_types=1);
 
-const NEODOC_USUARIO = 'admin';
-const NEODOC_CONTRASENA = 'admin';
+const NEODOC_USUARIO = '';
+const NEODOC_CONTRASENA = '';
 const NEODOC_MAX_BYTES = 64 * 1024 * 1024;
 const NEODOC_HTML_START = '~\A<!doctype html>\s*<html\b[^>]*>\s*<head>~i';
 const NEODOC_META_REVISION = 'neodoc-revision';
-const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','34uBj+2UwNx/JyR5ZVQMGxFsrZgwerxOJPd4Lops0NM=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
+const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','wI2k3YFlJf6zmUUi0Hun+VBjo1AcFUEItCsiVxN/4Iw=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
 const NEODOC_HASHES_EVENTOS = [
     '+4LW3IHlfFfCw4u0EYp/K5YMIuHUJTsr+yIy8igl2YE=',
     'PoNgzA/RLWCV57HfHLFQffclt2BEkBvMGnDRpeKlGBU=',
@@ -275,6 +275,7 @@ function horaAcceso(int $timestamp): string
 // La lectura es pública, pero nunca se habilita edición con la clave de fábrica.
 function configuracionAccesoSegura(): bool
 {
+    if ((getenv('NEODOC_USERNAME') ?: NEODOC_USUARIO) === '') return false;
     $hash = getenv('NEODOC_PASSWORD_HASH');
     if ($hash !== false && $hash !== '') {
         return password_get_info($hash)['algo'] !== null;
@@ -369,7 +370,7 @@ function autenticar(string $accion, bool $sesionValida = false): void
     }
     $hash = getenv('NEODOC_PASSWORD_HASH');
     $autenticado = (!$presentoCredenciales && $sesionValida)
-        || (hash_equals(NEODOC_USUARIO, $usuario ?? '') && (
+        || (hash_equals(getenv('NEODOC_USERNAME') ?: NEODOC_USUARIO, $usuario ?? '') && (
             $hash !== false && $hash !== ''
                 ? password_verify($contrasena ?? '', $hash)
                 : hash_equals(NEODOC_CONTRASENA, $contrasena ?? '')
@@ -17818,6 +17819,90 @@ document.addEventListener('keydown', evento => {
 })();
 
 
+// Copia los ajustes de edición sin sustituir el contenido del bloque.
+(() => {
+  let formato = null;
+  const propiedades = ['--neodoc-fondo-contenedor', '--neodoc-color-contenedor', '--neodoc-pestana-inactiva'];
+  const dimensiones = ['width', 'height', 'max-width', 'max-height'];
+  function tipo(bloque) { try { return JSON.parse(bloque.dataset.info || '{}').tipo || ''; } catch { return ''; } }
+  function estilos(elemento, nombres) { return Object.fromEntries(nombres.map(nombre => [nombre, elemento?.style.getPropertyValue(nombre) || ''])); }
+  function aplicarEstilos(elemento, datos) { if (!elemento) return; for (const [nombre, valor] of Object.entries(datos)) valor ? elemento.style.setProperty(nombre, valor) : elemento.style.removeProperty(nombre); }
+  function copiar(bloque) {
+    const contenido = bloque.querySelector(':scope > .contenido');
+    const medio = contenido?.querySelector('img, iframe, video, audio');
+    const clase = bloque.dataset.neodocClasses || '';
+    let info = {}; try { info = JSON.parse(bloque.dataset.info || '{}'); } catch {}
+    formato = { tipo: tipo(bloque), clases: clase, margen: bloque.style.marginTop, colores: estilos(bloque, propiedades), alineacion: contenido?.dataset.neodocAlign || '', dimensiones: estilos(medio || contenido, dimensiones), accionImagen: info.accionImagen || 'visor', enlaceImagen: info.enlaceImagen || '', lenguaje: info.lenguaje || '' };
+    return formato;
+  }
+  function aplicar(bloque, dato) {
+    if (!dato.tipo || tipo(bloque) !== dato.tipo) return false;
+    const contenido = bloque.querySelector(':scope > .contenido');
+    if (!contenido) return false;
+    const medio = contenido.querySelector('img, iframe, video, audio');
+    for (const clase of (bloque.dataset.neodocClasses || '').split(/\s+/).filter(Boolean)) if (clase !== 'content' && clase !== dato.tipo) bloque.classList.remove(clase);
+    for (const clase of dato.clases.split(/\s+/).filter(Boolean)) bloque.classList.add(clase);
+    bloque.dataset.neodocClasses = dato.clases;
+    bloque.style.marginTop = dato.margen;
+    delete bloque.dataset.neodocEspacioTitulo; delete bloque.dataset.neodocMargenAnterior;
+    aplicarEstilos(bloque, dato.colores);
+    if (dato.alineacion) contenido.dataset.neodocAlign = dato.alineacion; else delete contenido.dataset.neodocAlign;
+    if (['imagen', 'iframe', 'multimedia', 'audio', 'video'].includes(dato.tipo)) aplicarEstilos(medio || contenido, dato.dimensiones);
+    if (dato.tipo === 'imagen') {
+      const info = JSON.parse(bloque.dataset.info || '{}');
+      info.accionImagen = dato.accionImagen;
+      if (dato.enlaceImagen) info.enlaceImagen = dato.enlaceImagen; else delete info.enlaceImagen;
+      bloque.dataset.info = JSON.stringify(info);
+      aplicarAccionImagenContenido(bloque);
+    }
+    if (dato.tipo === 'code' && dato.lenguaje) {
+      const info = JSON.parse(bloque.dataset.info || '{}');
+      aplicarLenguajeCodigo(bloque, info, dato.lenguaje);
+    }
+    return true;
+  }
+  document.addEventListener('click', evento => {
+    const control = evento.target.closest?.('#conten .content > .ajustes > .configuracion');
+    const bloque = control?.closest('.content');
+    const menu = control?.parentElement?.querySelector(':scope > .configura');
+    if (!bloque || !menu || menu.querySelector('[data-neodoc-copiar-formato]')) return;
+    const boton = document.createElement('button'); boton.type = 'button'; boton.dataset.neodocCopiarFormato = ''; boton.dataset.neodocTemporal = '';
+    boton.textContent = 'Copiar formato';
+    boton.addEventListener('click', async e => {
+      e.stopPropagation();
+      const dato = copiar(bloque);
+      if (!dato.tipo) { notificarNeoDoc('No se pudo identificar el tipo de bloque.'); return; }
+      const marca = `neodoc-formato:${globalThis.crypto?.randomUUID?.() || Date.now()}`;
+      try { await navigator.clipboard.writeText(marca); dato.marca = marca; notificarNeoDoc('Formato copiado. Selecciona un bloque del mismo tipo y pega.'); }
+      catch { formato = null; notificarNeoDoc('No se pudo copiar el formato al portapapeles.'); }
+      cerrarConfig();
+    });
+    const duplicar = menu.querySelector('.dup')?.closest('div');
+    menu.insertBefore(boton, duplicar || null);
+  }, true);
+  window.addEventListener('paste', evento => {
+    if (!document.body.classList.contains('Edit')) return;
+    const marca = evento.clipboardData?.getData('text/plain') || '';
+    if (!/^neodoc-formato:(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9]+)$/i.test(marca)) return;
+    evento.preventDefault(); evento.stopImmediatePropagation();
+    if (!formato?.marca || marca !== formato.marca) { notificarNeoDoc('El formato copiado ya no está disponible. Copia el formato de nuevo.'); return; }
+    const objetivo = evento.target instanceof Element ? evento.target : evento.target?.parentElement;
+    if (objetivo?.closest('input, textarea, select')) { notificarNeoDoc('Selecciona un bloque del mismo tipo para aplicar el formato.'); return; }
+    const bloques = new Set();
+    for (const elemento of elementosSeleccionadosNeoDoc) {
+      if (elemento.matches('.content')) bloques.add(elemento);
+      else elemento.querySelectorAll(':scope > .columna > .content').forEach(b => bloques.add(b));
+    }
+    if (!bloques.size) { notificarNeoDoc('Selecciona un bloque del mismo tipo para aplicar el formato.'); return; }
+    clearTimeout(historialDocumento.temporizador); procesarMutacionesHistorial();
+    let aplicados = 0;
+    for (const bloque of bloques) if (aplicar(bloque, formato)) aplicados++;
+    if (aplicados) { procesarMutacionesHistorial('Aplicar formato.'); notificarNeoDoc('Formato aplicado.'); }
+    else notificarNeoDoc('Selecciona un bloque del mismo tipo.');
+  }, true);
+})();
+
+
 // Limpia estilos externos manteniendo el formato de lectura y los enlaces seguros.
 window.addEventListener('paste', evento => {
   if (!document.body.classList.contains('Edit') || !evento.clipboardData) return;
@@ -18597,87 +18682,6 @@ var neoBorradorSeleccionado = null;
     // La carga inicial pudo fallar antes de que terminara la migración.
     guardarPlantillasPersonalizadasPersistidas();
   };
-})();
-
-
-// Copia los ajustes de edición sin sustituir el contenido del bloque.
-(() => {
-  let formato = null;
-  const propiedades = ['--neodoc-fondo-contenedor', '--neodoc-color-contenedor', '--neodoc-pestana-inactiva'];
-  const dimensiones = ['width', 'height', 'max-width', 'max-height'];
-  function tipo(bloque) { try { return JSON.parse(bloque.dataset.info || '{}').tipo || ''; } catch { return ''; } }
-  function estilos(elemento, nombres) { return Object.fromEntries(nombres.map(nombre => [nombre, elemento?.style.getPropertyValue(nombre) || ''])); }
-  function aplicarEstilos(elemento, datos) { if (!elemento) return; for (const [nombre, valor] of Object.entries(datos)) valor ? elemento.style.setProperty(nombre, valor) : elemento.style.removeProperty(nombre); }
-  function copiar(bloque) {
-    const contenido = bloque.querySelector(':scope > .contenido');
-    const medio = contenido?.querySelector('img, iframe, video, audio');
-    const clase = bloque.dataset.neodocClasses || '';
-    let info = {}; try { info = JSON.parse(bloque.dataset.info || '{}'); } catch {}
-    formato = { tipo: tipo(bloque), clases: clase, margen: bloque.style.marginTop, colores: estilos(bloque, propiedades), alineacion: contenido?.dataset.neodocAlign || '', dimensiones: estilos(medio || contenido, dimensiones), accionImagen: info.accionImagen || 'visor', enlaceImagen: info.enlaceImagen || '', lenguaje: info.lenguaje || '' };
-    return formato;
-  }
-  function aplicar(bloque, dato) {
-    if (!dato.tipo || tipo(bloque) !== dato.tipo) return false;
-    const contenido = bloque.querySelector(':scope > .contenido');
-    if (!contenido) return false;
-    const medio = contenido.querySelector('img, iframe, video, audio');
-    for (const clase of (bloque.dataset.neodocClasses || '').split(/\s+/).filter(Boolean)) if (clase !== 'content' && clase !== dato.tipo) bloque.classList.remove(clase);
-    for (const clase of dato.clases.split(/\s+/).filter(Boolean)) bloque.classList.add(clase);
-    bloque.dataset.neodocClasses = dato.clases;
-    bloque.style.marginTop = dato.margen;
-    delete bloque.dataset.neodocEspacioTitulo; delete bloque.dataset.neodocMargenAnterior;
-    aplicarEstilos(bloque, dato.colores);
-    if (dato.alineacion) contenido.dataset.neodocAlign = dato.alineacion; else delete contenido.dataset.neodocAlign;
-    if (['imagen', 'iframe', 'multimedia', 'audio', 'video'].includes(dato.tipo)) aplicarEstilos(medio || contenido, dato.dimensiones);
-    if (dato.tipo === 'imagen') {
-      const info = JSON.parse(bloque.dataset.info || '{}');
-      info.accionImagen = dato.accionImagen;
-      if (dato.enlaceImagen) info.enlaceImagen = dato.enlaceImagen; else delete info.enlaceImagen;
-      bloque.dataset.info = JSON.stringify(info);
-      aplicarAccionImagenContenido(bloque);
-    }
-    if (dato.tipo === 'code' && dato.lenguaje) {
-      const info = JSON.parse(bloque.dataset.info || '{}');
-      aplicarLenguajeCodigo(bloque, info, dato.lenguaje);
-    }
-    return true;
-  }
-  document.addEventListener('click', evento => {
-    const control = evento.target.closest?.('#conten .content > .ajustes > .configuracion');
-    const bloque = control?.closest('.content');
-    const menu = control?.parentElement?.querySelector(':scope > .configura');
-    if (!bloque || !menu || menu.querySelector('[data-neodoc-copiar-formato]')) return;
-    const boton = document.createElement('button'); boton.type = 'button'; boton.dataset.neodocCopiarFormato = ''; boton.dataset.neodocTemporal = '';
-    boton.textContent = 'Copiar formato';
-    boton.addEventListener('click', async e => {
-      e.stopPropagation();
-      const dato = copiar(bloque);
-      if (!dato.tipo) { notificarNeoDoc('No se pudo identificar el tipo de bloque.'); return; }
-      const marca = `neodoc-formato:${globalThis.crypto?.randomUUID?.() || Date.now()}`;
-      try { await navigator.clipboard.writeText(marca); dato.marca = marca; notificarNeoDoc('Formato copiado. Selecciona un bloque del mismo tipo y pega.'); }
-      catch { formato = null; notificarNeoDoc('No se pudo copiar el formato al portapapeles.'); }
-      cerrarConfig();
-    });
-    const duplicar = menu.querySelector('.dup')?.closest('div');
-    menu.insertBefore(boton, duplicar || null);
-  }, true);
-  window.addEventListener('paste', evento => {
-    if (!formato?.marca || evento.clipboardData?.getData('text/plain') !== formato.marca || !document.body.classList.contains('Edit')) return;
-    const objetivo = evento.target instanceof Element ? evento.target : evento.target?.parentElement;
-    if (objetivo?.closest('input, textarea, select')) return;
-    const bloques = new Set();
-    for (const elemento of elementosSeleccionadosNeoDoc) {
-      if (elemento.matches('.content')) bloques.add(elemento);
-      else elemento.querySelectorAll(':scope > .columna > .content').forEach(b => bloques.add(b));
-    }
-    if (!bloques.size) return;
-    evento.preventDefault(); evento.stopImmediatePropagation();
-    clearTimeout(historialDocumento.temporizador); procesarMutacionesHistorial();
-    let aplicados = 0;
-    for (const bloque of bloques) if (aplicar(bloque, formato)) aplicados++;
-    if (aplicados) { procesarMutacionesHistorial('Aplicar formato.'); notificarNeoDoc('Formato aplicado.'); }
-    else notificarNeoDoc('Selecciona un bloque del mismo tipo.');
-  }, true);
 })();
 
 
