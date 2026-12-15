@@ -6,7 +6,7 @@ const NEODOC_CONTRASENA = '';
 const NEODOC_MAX_BYTES = 64 * 1024 * 1024;
 const NEODOC_HTML_START = '~\A<!doctype html>\s*<html\b[^>]*>\s*<head>~i';
 const NEODOC_META_REVISION = 'neodoc-revision';
-const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','wI2k3YFlJf6zmUUi0Hun+VBjo1AcFUEItCsiVxN/4Iw=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
+const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','SBNSjr4ZajpAtbZqrxZFdPAE5DiL0toifec4eQVKuNc=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
 const NEODOC_HASHES_EVENTOS = [
     '+4LW3IHlfFfCw4u0EYp/K5YMIuHUJTsr+yIy8igl2YE=',
     'PoNgzA/RLWCV57HfHLFQffclt2BEkBvMGnDRpeKlGBU=',
@@ -880,6 +880,38 @@ try {
     if ($accion === 'cerrar') {
         emitirSesionNeoDoc('', $cookieHttps);
         http_response_code(204);
+        exit;
+    }
+
+    if ($accion === 'subir-archivo') {
+        if ($sesion === '') responderError(401, 'Inicia sesión para subir archivos.');
+        autenticar($accion, true);
+        $archivo = $_FILES['archivo'] ?? null;
+        if (is_array($archivo) && in_array($archivo['error'] ?? null, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) responderError(413, 'El archivo supera el límite de subida del servidor.');
+        if (!is_array($archivo) || ($archivo['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file($archivo['tmp_name'] ?? '')) responderError(400, 'No se recibió un archivo válido.');
+        $tamano = (int) ($archivo['size'] ?? 0);
+        if ($tamano < 1 || $tamano > 20 * 1024 * 1024) responderError(413, 'El archivo debe ocupar como máximo 20 MiB.');
+        $cabecera = file_get_contents($archivo['tmp_name'], false, null, 0, 32);
+        if ($cabecera === false) responderError(400, 'No se pudo leer el archivo.');
+        $extension = null;
+        if (str_starts_with($cabecera, "\x89PNG\r\n\x1a\n")) $extension = 'png';
+        elseif (str_starts_with($cabecera, "\xff\xd8\xff")) $extension = 'jpg';
+        elseif (str_starts_with($cabecera, 'GIF87a') || str_starts_with($cabecera, 'GIF89a')) $extension = 'gif';
+        elseif (substr($cabecera, 0, 4) === 'RIFF' && substr($cabecera, 8, 4) === 'WEBP') $extension = 'webp';
+        elseif (substr($cabecera, 0, 4) === 'RIFF' && substr($cabecera, 8, 4) === 'WAVE') $extension = 'wav';
+        elseif (str_starts_with($cabecera, 'OggS')) $extension = 'ogg';
+        elseif (str_starts_with($cabecera, "\x1a\x45\xdf\xa3")) $extension = 'webm';
+        elseif (substr($cabecera, 4, 4) === 'ftyp') $extension = 'mp4';
+        elseif (str_starts_with($cabecera, 'ID3') || (strlen($cabecera) >= 2 && ord($cabecera[0]) === 0xff && (ord($cabecera[1]) & 0xe0) === 0xe0)) $extension = 'mp3';
+        if ($extension === null) responderError(415, 'Tipo de archivo no admitido.');
+        $carpeta = __DIR__ . DIRECTORY_SEPARATOR . 'multimedia';
+        if (is_link($carpeta)) responderError(500, 'La carpeta multimedia no es válida.');
+        if (!is_dir($carpeta) && !@mkdir($carpeta, 0755) && !is_dir($carpeta)) responderError(500, 'No se pudo crear la carpeta multimedia.');
+        if (is_link($carpeta) || realpath($carpeta) !== __DIR__ . DIRECTORY_SEPARATOR . 'multimedia') responderError(500, 'La carpeta multimedia no es válida.');
+        $nombre = bin2hex(random_bytes(16)) . '.' . $extension;
+        if (!move_uploaded_file($archivo['tmp_name'], $carpeta . DIRECTORY_SEPARATOR . $nombre)) responderError(500, 'No se pudo guardar el archivo.');
+        header('Content-Type: application/json; charset=UTF-8');
+        echo json_encode(['ruta' => './multimedia/' . $nombre], JSON_THROW_ON_ERROR);
         exit;
     }
     if ($accion === 'historial') {
@@ -18684,6 +18716,46 @@ var neoBorradorSeleccionado = null;
   };
 })();
 
+
+
+// Subida autenticada de archivos multimedia en la versión PHP.
+(() => {
+  const abrirAnterior = openTap;
+  openTap = function(...args) {
+    const resultado = abrirAnterior.apply(this, args);
+    const form = document.querySelector('#menuTap .ContenidoTap form');
+    const ruta = form?.querySelector('#img-ruta, #multimedia-ruta');
+    if (!ruta || form.querySelector('[data-neodoc-subida-servidor]')) return resultado;
+    const control = document.createElement('label');
+    control.dataset.neodocSubidaServidor = '';
+    control.className = 'base64';
+    const archivo = document.createElement('input');
+    archivo.type = 'file';
+    archivo.accept = ruta.id === 'img-ruta' ? 'image/png,image/jpeg,image/gif,image/webp' : 'audio/*,video/*';
+    const texto = document.createElement('span'); texto.textContent = 'Subir archivo';
+    control.append(archivo, texto); ruta.after(control);
+    archivo.addEventListener('change', async () => {
+      const seleccionado = archivo.files?.[0]; if (!seleccionado) return;
+      const acciones = Array.from(form.querySelectorAll('.accion button:not(:disabled), .accion input[type="submit"]:not(:disabled)'));
+      acciones.forEach(b => b.disabled = true); texto.textContent = 'Subiendo…';
+      try {
+        const datos = new FormData(); datos.append('archivo', seleccionado);
+        const respuesta = await peticionNeoDoc('subir-archivo', {}, datos);
+        if (!respuesta.ok) throw new Error('No se pudo subir el archivo (' + respuesta.status + ').');
+        const recibido = await respuesta.json();
+        if (!/^\.\/multimedia\/[a-f0-9]{32}\.(?:png|jpg|gif|webp|wav|ogg|webm|mp4|mp3)$/.test(recibido.ruta || '')) throw new Error('La ruta recibida no es válida.');
+        const url = form.querySelector('#img-url, #multimedia-url');
+        const base64 = form.querySelector('.campo-base64');
+        if (url) url.value = '';
+        if (base64) base64.value = '';
+        ruta.value = recibido.ruta; ruta.dispatchEvent(new Event('input', {bubbles:true}));
+        notificarNeoDoc('Archivo subido.');
+      } catch (error) { notificarNeoDoc(error.message || 'No se pudo subir el archivo.'); }
+      finally { acciones.forEach(b => b.disabled = false); texto.textContent = 'Subir archivo'; archivo.value = ''; }
+    });
+    return resultado;
+  };
+})();
 
 // Las dimensiones y el diseño de la tabla comparten el formulario de contenido.
 (() => {
