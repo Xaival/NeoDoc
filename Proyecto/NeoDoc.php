@@ -6,7 +6,7 @@ const NEODOC_CONTRASENA = '';
 const NEODOC_MAX_BYTES = 64 * 1024 * 1024;
 const NEODOC_HTML_START = '~\A<!doctype html>\s*<html\b[^>]*>\s*<head>~i';
 const NEODOC_META_REVISION = 'neodoc-revision';
-const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','SBNSjr4ZajpAtbZqrxZFdPAE5DiL0toifec4eQVKuNc=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
+const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','fSEIlVAhTwBWGQuv3iilVNDK+XppGSkPbKeEXx0MKiE=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
 const NEODOC_HASHES_EVENTOS = [
     '+4LW3IHlfFfCw4u0EYp/K5YMIuHUJTsr+yIy8igl2YE=',
     'PoNgzA/RLWCV57HfHLFQffclt2BEkBvMGnDRpeKlGBU=',
@@ -4555,13 +4555,12 @@ body.Edit #conten .seccion .content > .conf { position: sticky; top: 85px; z-ind
 #menuTap .ContenidoTap .form_tabla .table-design-toggle span, #menuTap .ContenidoTap .form_tabla .table-design-choice button { display:inline-grid; place-items:center; min-height:36px; padding:7px 13px; border:0; border-radius:10px; background:var(--elemento-fondo); color:var(--text-secundario); cursor:pointer; }
 #menuTap .ContenidoTap .form_tabla .table-design-toggle input:checked + span, #menuTap .ContenidoTap .form_tabla .table-design-choice button[aria-pressed="true"] { background:var(--button-opaco-active); color:var(--text-resaltado); }
 #menuTap .ContenidoTap .form_tabla .table-design-toggle input:focus-visible + span { outline:2px solid var(--text-secundario); outline-offset:2px; }
-#menuTap .ContenidoTap .form_tabla .table-design-colors { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+#menuTap .ContenidoTap .form_tabla .table-design-colors { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 210px),1fr)); gap:8px; }
 #menuTap .ContenidoTap .form_tabla .table-design-color { min-width:0; padding:9px 10px; border:1px solid var(--elemento-fondo-hover); border-radius:9px; background:var(--elemento-fondo); }
 #menuTap .ContenidoTap .form_tabla .table-design-color-modes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
 #menuTap .ContenidoTap .form_tabla .table-design-color-modes label { display:flex; flex-direction:row; width:auto; max-width:none; align-items:center; gap:6px; color:var(--text-secundario); }
 #menuTap .ContenidoTap .form_tabla .table-design-color-modes input { order:-1; width:30px; min-width:30px; height:24px; padding:0; }
 #menuTap .ContenidoTap .form_tabla .table-design-group:has(input[name="alternateEnabled"]:not(:checked)) .table-design-color:has(input[name="alternateLight"]) { display:none; }
-#menuTap .ContenidoTap .form_tabla .table-design-group:has(input[name="alternateEnabled"]:not(:checked)) .table-design-colors { grid-template-columns:repeat(2,minmax(0,1fr)); }
 #menuTap .ContenidoTap .form_tabla .table-design-border-settings { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
 #menuTap .ContenidoTap .form_tabla .table-design-border-settings > label { display:flex; width:auto; max-width:none; min-width:0; align-items:center; gap:8px; padding:9px 10px; border-radius:9px; background:var(--elemento-fondo); }
 #menuTap .ContenidoTap .form_tabla .table-design-border-settings input[type="number"] { width:80px; min-width:0; }
@@ -16188,12 +16187,18 @@ function idContenidoHistorial(contenido) {
 // reproductores clonados no solicitan de nuevo sus fuentes al normalizarlos.
 const documentoInerteHistorial = document.implementation.createHTMLDocument("");
 // Finalidad: Normaliza el HTML de un contenido antes de compararlo y almacenarlo.
+const textosNormalizadosHistorial = new WeakMap();
 function htmlContenidoHistorial(contenido) {
   const cache = elementCache.get(contenido.id);
   const descargado = contenido.classList.contains("unloaded") && typeof cache?.html === "string";
   // No asignar fuentes reales a los nodos temporales: algunos navegadores
   // solicitan audio incluso cuando el documento de destino no está conectado.
   const htmlOriginal = contenido.outerHTML + (descargado ? cache.html : "");
+  const textoSimple = !cache && contenido.classList.contains("texto") && htmlOriginal.length <= 65536;
+  if (textoSimple) {
+    const anterior = textosNormalizadosHistorial.get(contenido);
+    if (anterior?.original === htmlOriginal) return anterior.html;
+  }
   let prefijo = "data-neodoc-copia-recurso-";
   while (htmlOriginal.includes(prefijo)) prefijo += "x-";
   const recursos = new Set(["src", "srcset", "poster"]);
@@ -16258,6 +16263,7 @@ function htmlContenidoHistorial(contenido) {
   });
   let html = copia.outerHTML;
   for (const atributo of recursos) html = html.replaceAll(`${prefijo}${atributo}=`, `${atributo}=`);
+  if (textoSimple) textosNormalizadosHistorial.set(contenido, { original: htmlOriginal, html: html });
   return html;
 }
 
