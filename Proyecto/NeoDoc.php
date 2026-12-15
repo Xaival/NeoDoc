@@ -6,7 +6,7 @@ const NEODOC_CONTRASENA = '';
 const NEODOC_MAX_BYTES = 64 * 1024 * 1024;
 const NEODOC_HTML_START = '~\A<!doctype html>\s*<html\b[^>]*>\s*<head>~i';
 const NEODOC_META_REVISION = 'neodoc-revision';
-const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','fSEIlVAhTwBWGQuv3iilVNDK+XppGSkPbKeEXx0MKiE=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
+const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','+e7LEbN/ujkBPmM19ix8GAYy55LJp10BEHe8utpTEcg=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
 const NEODOC_HASHES_EVENTOS = [
     '+4LW3IHlfFfCw4u0EYp/K5YMIuHUJTsr+yIy8igl2YE=',
     'PoNgzA/RLWCV57HfHLFQffclt2BEkBvMGnDRpeKlGBU=',
@@ -4599,6 +4599,16 @@ body.Edit #conten .content > .ajustes.openConfig { z-index: 30; }
 #conten .seccion .ajustes .configura { width: 165px; box-sizing: border-box; }
 #conten .seccion .ajustes .configura > button[data-neodoc-copiar-formato] { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 #conten .seccion .ajustes .configura > button[data-neodoc-copiar-formato]::before { content: ""; flex: 0 0 15px; width: 15px; height: 15px; background: currentColor; opacity: .6; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M16 4h3a2 2 0 0 1 2 2v3h-2V6h-3V4zM5 4h3v2H5v3H3V6a2 2 0 0 1 2-2zm-2 9h2v5h5v2H5a2 2 0 0 1-2-2v-5zm7-5h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zm0 2v9h8v-9h-8z'/%3E%3C/svg%3E") center / contain no-repeat; }
+
+#menuTap .ConfigTap #config-panel-ayuda { line-height:1.55; color:var(--text-base); }
+#config-panel-ayuda .ayuda-cabecera, #config-panel-ayuda .ayuda-enlaces { display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px; }
+#config-panel-ayuda h2 { margin:0; font-size:1.4rem; color:var(--text-resaltado); }
+#config-panel-ayuda .ayuda-version { background:var(--elemento-fondo); padding:4px 10px; border-radius:6px; font-size:.9rem; }
+#config-panel-ayuda .ayuda-enlaces a { color:var(--text-resaltado); text-underline-offset:3px; text-decoration:underline; }
+@media (max-width:480px) {
+  #menuTap .ConfigTap .config-tabs { overflow-x:auto; }
+  #menuTap .ConfigTap .config-tabs button { flex:none; padding-inline:clamp(4px,1.5vw,7px); font-size:clamp(12px,3.8vw,14px); }
+}
 </style>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 550 650'%3E%3Crect fill='%23ebe7e0' width='550' height='650' rx='70' ry='70'/%3E%3Cpath fill='%23b9b9af' d='M0,80v-10C0,31.34,31.34,0,70,0h410c38.66,0,70,31.34,70,70v10H0Z'/%3E%3Crect fill='%23b9b9af' x='75' y='147.46' width='400' height='200' rx='50' ry='50'/%3E%3Crect fill='%23b9b9af' x='75' y='384.94' width='300' height='40' rx='20' ry='20'/%3E%3Crect fill='%23b9b9af' x='75' y='464.94' width='250' height='40' rx='20' ry='20'/%3E%3Cpath fill='%23ebe7e0' d='M304.64,238.66l-44.51-25.7c-6.77-3.91-15.24.98-15.24,8.8v51.4c0,7.82,8.47,12.71,15.24,8.8l44.51-25.7c6.77-3.91,6.77-13.69,0-17.6Z'/%3E%3C/svg%3E">
 <style>
@@ -5853,6 +5863,7 @@ body.Edit #conten .content > .ajustes.openConfig { z-index: 30; }
             <button type="button" role="tab" id="config-tab-general" aria-controls="config-panel-general" aria-selected="true">General</button>
             <button type="button" role="tab" id="config-tab-apariencia" aria-controls="config-panel-apariencia" aria-selected="false" tabindex="-1">Apariencia</button>
             <button type="button" role="tab" id="config-tab-css" aria-controls="config-panel-css" aria-selected="false" tabindex="-1">Código</button>
+            <button type="button" role="tab" id="config-tab-ayuda" aria-controls="config-panel-ayuda" aria-selected="false" tabindex="-1">Ayuda</button>
           </div>
           <i role="button" tabindex="0" class="close" aria-label="Cerrar" onclick="closeTap(this)"></i>
         </div>
@@ -5982,6 +5993,13 @@ body.Edit #conten .content > .ajustes.openConfig { z-index: 30; }
           <div class="codigo-tabs" aria-label="Tipo de código personalizado"><button type="button" data-codigo="css" aria-pressed="true">CSS</button><button type="button" data-codigo="js" aria-pressed="false">JavaScript</button></div>
           <textarea id="CustomStyleEdit" aria-label="CSS personalizado" placeholder="Añade CSS manual. Se aplica después de los ajustes visuales."></textarea>
           <textarea id="CustomScriptEdit" aria-label="JavaScript personalizado" placeholder="JavaScript que se ejecuta al cargar la página." hidden></textarea>
+          </div>
+          <div class="config-tab-panel" id="config-panel-ayuda" role="tabpanel" aria-labelledby="config-tab-ayuda" hidden>
+            <div class="ayuda-cabecera"><h2>NeoDoc</h2><span class="ayuda-version">Beta 2026.12.16</span></div>
+            <p>NeoDoc es un editor de documentos por bloques que funciona en el navegador. Puedes combinar texto, imágenes, tablas y contenido multimedia, reorganizar las secciones y guardar el documento como una página web.</p>
+            <div class="ayuda-enlaces">
+              <a href="https://github.com/Xaival/NeoDoc" target="_blank" rel="noopener noreferrer">Ver proyecto en GitHub</a>
+            </div>
           </div>
           <div class="accion" hidden>
             <button class="" type="button" onclick="resetCustomStyle()">Restablecer</button>
@@ -6687,7 +6705,7 @@ function iniciarPestanasConfiguracion() {
       if (contenido) contenido.hidden = !activo;
     });
     const acciones = panel.querySelector(".info .accion");
-    if (acciones) acciones.hidden = pestana.id === "config-tab-general";
+    if (acciones) acciones.hidden = ["config-tab-general", "config-tab-ayuda"].includes(pestana.id);
     if (enfocar) pestana.focus();
   };
   pestanas.forEach((pestana, indice) => {
