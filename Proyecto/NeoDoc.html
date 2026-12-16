@@ -3,7 +3,7 @@
 <!-- Avisos de componentes de terceros integrados en NeoDoc. Highlight.js 11.8.0: BSD 3-Clause License Copyright (c) 2006, Ivan Sagalaev. All rights reserved. Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met: * Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer. * Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution. * Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. Babel helpers / regenerator-runtime: MIT License Copyright (c) 2014-present Sebastian McKenzie and other contributors Copyright (c) 2014-present, Facebook, Inc. (ONLY ./src/helpers/regenerator* files) Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. -->
 
     <meta charset="UTF-8">
-    <meta http-equiv="Content-Security-Policy" content="base-uri 'none'; object-src 'none'; form-action 'none'; frame-src https: http: file:; script-src blob: 'sha256-7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=' 'sha256-2+o23beGNlHDWdGSZf32OC9cyO3ZBdK7fU5jFBLHDuY=' 'sha256-uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='; script-src-attr 'unsafe-hashes' 'sha256-+4LW3IHlfFfCw4u0EYp/K5YMIuHUJTsr+yIy8igl2YE=' 'sha256-PoNgzA/RLWCV57HfHLFQffclt2BEkBvMGnDRpeKlGBU=' 'sha256-+SGMi6W6xtLQj/mSMFz1h2nHNjMh6tCmp9jMfkr0His=' 'sha256-+lVZg6VamADAFhKVD7AfBig9TXmBCsDMXGsDGeFMwW0=' 'sha256-/KLYKldskDs1DBnKI5hQoUZioaUFRDE0m2BapPvO9pY=' 'sha256-/lnwEFXDdV4rECG1vR0U95uqSo9JzQHu0BN6itydzTQ=' 'sha256-0C2toIZEajIM+lPY44xjQJTgKrdQEg1hI2Yxmu/3K0o=' 'sha256-0RyI/4zrdFeTlf29PWK8lxN9enSI91pPl7rXL9FNLC0=' 'sha256-0vId0NFwVPaITnBG1sZIRn8J/34zxUuJJRkWEMISyxU=' 'sha256-26ozxUPgjiSwFCHU1fLAhV/AqSYKmcVD1zaGxGi2bEk=' 'sha256-2RzGbeFcw1E5OVsKBFspH2uLWCBK9k/qgPByZzkJIMo=' 'sha256-2w0hgflmNp32cujnyM3TxIaaq1GodLCtmvIbOhCFIiM=' 'sha256-3AoEP2ezx9jNmMZUlPXb0oX/+B1kg7um/RhdyiAUyr8=' 'sha256-4m0eS1/am1DfexGIh2eS+QTNXaZNzdF7Njn9tkPgfQ4=' 'sha256-4m2/4Osw3iWxieEB9n569J9BBtTqwWIJMluVXDXy/Uo=' 'sha256-5bWAMtkuBmyuWsTKoEhwLVWf8x4rgCCPHjM5OHk0qUU=' 'sha256-6rDR4rvQbseqrYIhk2NGc3y9/ZAxClSCe0+pSU+D/lM=' 'sha256-7u+RkE3nKIH/oQiO6pdms2M/SIY1Cqkgod3Nj+qwoJk=' 'sha256-8JofkAQxzfA/8NGl6uigq2CqvEis5g+5Fy+E1KZBiWA=' 'sha256-9/AY3xv7TTL7gvgaFYjmyvw1669fT3OH9FeCqTdfLh0=' 'sha256-9NQ+ycG/3QlsxIWs5n8+WnhynP4oj3I0k4Y8XIfeaBQ=' 'sha256-D3lVFC7IUO99pvFFEQuEqQESDQF/u75ZQ6H7W5+hnXY=' 'sha256-DGlwCU7b42lSjKXhGPLMP8mF9K6ap4M9w04890DmRj8=' 'sha256-EEozqQWp0boK4uEpqGJFJ0R305WGlCCOdYPVK+B6cPE=' 'sha256-ExvkT+V6+z5P8A/1rfqlkfnltq5rlBEoSa42M8QncKw=' 'sha256-EyE6Mx7vaKRlm6iB0dGXFtxj9huPpg8KahEjbHmnkWg=' 'sha256-FawLqjYYpoaXtE5qhfwZbYZ2gzpywChLiW6PV+/wgTw=' 'sha256-GKuSGwZxi4xbfOSYDQ/a/n8m6i7+7aG2UCKE+kNSzqA=' 'sha256-GqeWDTp03lBmBRPDfNWPOtjj+ei6cdL/GfV5tGJFo74=' 'sha256-IfxQrjy/BPv6YDp+cEJCo617o7vyOGJDSh6bhI+8+0U=' 'sha256-KQ9NFoJEGIm2zjK7LEjl7ixyF0UAElTT86Bjq7E80Vc=' 'sha256-Lh0i29HTlMXlHi+z2iZPrwP4o3TGk4E4cDUw5LOXCp8=' 'sha256-LxM0gBS6Oy3GbWAwU8wH8iNXhjiV1u1tqor8MmXH9s0=' 'sha256-LxlC+hEBo8eduXGvR5uZhZfy+ZbIcKf1b4Zv4jwsiAo=' 'sha256-MEp2SAIzWnG3huZoyHl9AO1dzDgJaYGTBKKH6SnVPCI=' 'sha256-NEbhlM02rznzxt44AlPG+G+OyF3jdsV7K2VIoheBYdA=' 'sha256-NPQiAFHfOX//546/pLtrKoVL9QjRuPsCI+6doZczyyI=' 'sha256-NdrBymon6NQVYa92kK9taG8QkZ671FjattsHijsKrr8=' 'sha256-P8A1FcrCjb936UfTmgqL5A5Fi82BelNarPGsuF7VKDE=' 'sha256-PNZzR0gRvXQQnslUXVcZf+BaBkwJIQvCA27yfavjgz4=' 'sha256-PTGh5kNLq3EFCilVdTU/n1hfzOTodjO21tqAILg47gI=' 'sha256-QrdoF2o+BJuHeKx3A/+HiYCW0IpOcT9fkjAtqGcv4BU=' 'sha256-RG+NUh/N4zduFwW9S3EIixFErM/19xfiywpyfs5Mk24=' 'sha256-RJnKy2Fg4y0fi7NrsTcOwrW+M/Z28LTdU1yewB0doP8=' 'sha256-Rd+iGMizVJO9zhhXRA/ij1pUak2k44q6R7Lk7XAFH2o=' 'sha256-Rlpy/RM4QwcpTdZhjWlozp+Bqhyu427XYl8WIhfzafE=' 'sha256-SAr1/wUGTVF/wyJ+Y2aHxTdu4Ah4nzEnM6UzwolppjI=' 'sha256-UNEPu3akUYCE5wjlV55vzsvf+ApbTJhMA/aZcfv54EQ=' 'sha256-UlvmRIIPnSDbW/9TrMNH/0g7AXxq0XZQZkutsVEPS1w=' 'sha256-Uwxo5V3oGwZR0RHEzrsjmi2M3ifv7nruY2hg8eqfP3s=' 'sha256-V+AOOVxX86OiONB43SwR8QgO89BvLP+i7H+SmasetuM=' 'sha256-VF22v7igfrNTSGtDoQBFvaVCAT8gc2kio6yRq4BtSnw=' 'sha256-VZzI0n1EeVi2OFnfT3qy7BeULSplSXdP+quCf7R6O8Y=' 'sha256-WhSZTQ1K7VL+DHf4lR4LuqgNSGp3dDA5P1Ocp7v5wVY=' 'sha256-WtC/KOzRAqs7oxNfnRckiaHwiyzR/IRdoL9ojJ4xU+0=' 'sha256-X04C4+6RE29wxd5mrF2wu6Fi01IxPt470DKCyl6kxDE=' 'sha256-XXsERPzBJVZh21U4ra5WLIca7Z3hib6TlbP2dKz35jQ=' 'sha256-Y3vFpX6IPH/d1A0Od1bjyb3gbrweFKEc0xweqifP0/4=' 'sha256-Y5Hu/VyUu3pY9RcuTwTLMe0QvhEnT/XcnYFmhGex4LA=' 'sha256-YeL5wUphe0FHu3JfpcNxCQRnxtHU9zc1nG8JPyHkvlE=' 'sha256-Yn6n9Li9tKM7jSezGGcP2MWPD/gGFzLeqXnUO29XtVc=' 'sha256-ZcNQ3AovTWmYiu+s4lxRTa5uBqLCKrzyWyxgwDJ4qRY=' 'sha256-bXi3tbzdeBp6BzCqOziMVnTF95PFtpRVVbwKiZtBr78=' 'sha256-bwT2gULVyPynzO7W3wHwxmvpEwwmQyYG4kBEzHj9gB4=' 'sha256-bys8OpgfK3GOdje17MWLzZCGAmlIyKT9BIynIzGX93Q=' 'sha256-cWTi77GIjNli7M1yPlfpuf0Az8/2xWoaCT6DiUYhvUY=' 'sha256-cxEDN7nkcNcoCNssuOvzTFvzX9Mr0r9FWcwRMuU/WqY=' 'sha256-cxQdqFFHqq7bN+MNHnxf39lLOta10KzkKfD34zwzWug=' 'sha256-dn+NmRNlO4mjkzrAnNWTVstCkJUhJUJwPU0OiAVK9Ko=' 'sha256-drbX0AOn3o1eAQM2OfKG6kDgXxQMTQPwGBLRxucWHIM=' 'sha256-efvBYvaN6B86+vsZN19vfLf2adp7Vwmhe48QHHbDwHs=' 'sha256-fOiKj9VNbtpmPwz2fr82eXk+JqLQbRaKt/mWWVWx5ZU=' 'sha256-fUBUq9r2dRCDkyal2CG+39w4CwCrXhn+b2DbgCcgNnw=' 'sha256-fuzOVqHfzGtS0UWkz8G2TI9UMjlbbJ5Ein39CPRbvf0=' 'sha256-i5EMkNyc/y96wEhnh+eitZ0qw2b2NVv6Ixv6qnR3egc=' 'sha256-iZn/cqE/qxH1l6ljABP9JoJUJREG6XReH4sLihRwB98=' 'sha256-jgG0KlfGqe8B1ue3Ji9o5+T0UMAxYu4dgX9eqpCAmV8=' 'sha256-klLkDyE/85DK9mEf3FlvgN6bdVkQwMz5xVzV2+B6g4E=' 'sha256-l9Z/mTVmCu6ghhS9lx4/Nn8xJHX4JQrTee2qpH+Kzyg=' 'sha256-mINagH426p1QGWEoEHXVue3s6CJU9czyKBEPmAuHSuU=' 'sha256-n50+Lkq2YGUP7lMaGC5gBe+DymZ0AHRc+DJ4wEPs6hU=' 'sha256-nMcMX0iIOHFXt4i6YQBDPMDZc78Oa12VfPDbkK2mwik=' 'sha256-o7y4brIXyQy++BQPg7gbxUja4wpdqQ2E1ZWkHa3bzRE=' 'sha256-oE/5tamPU2j0DbUoPyi3dSIAnVkoZrC1pfNiXQR3DS0=' 'sha256-oRywK+UZpVbcND1+54lhgFT0ZXsYndQ+/PZYciRJbhU=' 'sha256-ow2+8n0I6o1vi/oe2Jgo78dLJczleyHntn18pBLHe8I=' 'sha256-oyYc1NfI3FJOdtj05BMZGTlmdoTSI7bWtbsU75mupWk=' 'sha256-ozk/SJYWBRjM/3/4/QuU9TmmgFhg6CnlKb5rL/bqhoA=' 'sha256-p/2CUN4a1ezbSzhI3byQNPL+mpwEQ4SQS8nR0Dmovz0=' 'sha256-qFPkTjk1Akou/Z8g7kVPPXArdV6OOBKAZnk2Caxhf1M=' 'sha256-qWsXf1YLoizQ/tXEihTqmHJlzKKa3zHuyGDU900lnRE=' 'sha256-rsIONplEgVeffAWsbAbP6Cbpzn2kmWW7gwfTz+uer7I=' 'sha256-sLlJAHgGV7PMX6i9dg9mzcH9H6vbZPdL4dDN1dF+fl0=' 'sha256-svuUMcNycM+7669xrwYxnANS/r6rq5uAR9EnxmXr7cY=' 'sha256-t3qtDm+i/B+S+8TFRDZFFtcPrLlnA3euRn3iqwPdDYk=' 'sha256-tffT93PLQtPEFhAHg+KFFK2YHQjURY8QnnKQcRe5gPo=' 'sha256-tnBBTE7LJcfMpypyhXI2reLlieUiks6wgUjmSiK3+Sc=' 'sha256-twLBFeMUhi6eZG/CI4dLhJlFuCtJX7N4XaxwpLDwp94=' 'sha256-v8+GUJiquRvrbzkZjC599ppnCVNLlO1KHokV+xuw60Y=' 'sha256-vZxjejBkveFSP9TKShOwOY7RpmRxdFbX0GFpWKNdyVA=' 'sha256-wXBIn/R3Pz8Uh4rMtIkX1vWF2Uz3PvCGN6GQ7wcolsQ=' 'sha256-wZkingSa9dU7FKS1tDULJT7X215TsP1qOBrdV5/y8BM=' 'sha256-weqo8xFw736qF/jxR3mDj/c5K8mbiySniQAh/DVhQ5s=' 'sha256-ykFl8KZr09ZovgvBgcnugEhv++Mk5Smd4z77vwi0kaE=' 'sha256-zMbpjQe+F/segy00h+7Yf2OMSudY7QFKHmfFPZnH3TE='">
+    <meta http-equiv="Content-Security-Policy" content="base-uri 'none'; object-src 'none'; form-action 'none'; frame-src https: http: file:; script-src blob: 'sha256-7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=' 'sha256-gEVjhxPy7rb9Xc0/uFpoOnQRrr2m3rCkI1ivj+f1kLA=' 'sha256-uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='; script-src-attr 'unsafe-hashes' 'sha256-+4LW3IHlfFfCw4u0EYp/K5YMIuHUJTsr+yIy8igl2YE=' 'sha256-PoNgzA/RLWCV57HfHLFQffclt2BEkBvMGnDRpeKlGBU=' 'sha256-+SGMi6W6xtLQj/mSMFz1h2nHNjMh6tCmp9jMfkr0His=' 'sha256-+lVZg6VamADAFhKVD7AfBig9TXmBCsDMXGsDGeFMwW0=' 'sha256-/KLYKldskDs1DBnKI5hQoUZioaUFRDE0m2BapPvO9pY=' 'sha256-/lnwEFXDdV4rECG1vR0U95uqSo9JzQHu0BN6itydzTQ=' 'sha256-0C2toIZEajIM+lPY44xjQJTgKrdQEg1hI2Yxmu/3K0o=' 'sha256-0RyI/4zrdFeTlf29PWK8lxN9enSI91pPl7rXL9FNLC0=' 'sha256-0vId0NFwVPaITnBG1sZIRn8J/34zxUuJJRkWEMISyxU=' 'sha256-26ozxUPgjiSwFCHU1fLAhV/AqSYKmcVD1zaGxGi2bEk=' 'sha256-2RzGbeFcw1E5OVsKBFspH2uLWCBK9k/qgPByZzkJIMo=' 'sha256-2w0hgflmNp32cujnyM3TxIaaq1GodLCtmvIbOhCFIiM=' 'sha256-3AoEP2ezx9jNmMZUlPXb0oX/+B1kg7um/RhdyiAUyr8=' 'sha256-4m0eS1/am1DfexGIh2eS+QTNXaZNzdF7Njn9tkPgfQ4=' 'sha256-4m2/4Osw3iWxieEB9n569J9BBtTqwWIJMluVXDXy/Uo=' 'sha256-5bWAMtkuBmyuWsTKoEhwLVWf8x4rgCCPHjM5OHk0qUU=' 'sha256-6rDR4rvQbseqrYIhk2NGc3y9/ZAxClSCe0+pSU+D/lM=' 'sha256-7u+RkE3nKIH/oQiO6pdms2M/SIY1Cqkgod3Nj+qwoJk=' 'sha256-8JofkAQxzfA/8NGl6uigq2CqvEis5g+5Fy+E1KZBiWA=' 'sha256-9/AY3xv7TTL7gvgaFYjmyvw1669fT3OH9FeCqTdfLh0=' 'sha256-9NQ+ycG/3QlsxIWs5n8+WnhynP4oj3I0k4Y8XIfeaBQ=' 'sha256-D3lVFC7IUO99pvFFEQuEqQESDQF/u75ZQ6H7W5+hnXY=' 'sha256-DGlwCU7b42lSjKXhGPLMP8mF9K6ap4M9w04890DmRj8=' 'sha256-EEozqQWp0boK4uEpqGJFJ0R305WGlCCOdYPVK+B6cPE=' 'sha256-ExvkT+V6+z5P8A/1rfqlkfnltq5rlBEoSa42M8QncKw=' 'sha256-EyE6Mx7vaKRlm6iB0dGXFtxj9huPpg8KahEjbHmnkWg=' 'sha256-FawLqjYYpoaXtE5qhfwZbYZ2gzpywChLiW6PV+/wgTw=' 'sha256-GKuSGwZxi4xbfOSYDQ/a/n8m6i7+7aG2UCKE+kNSzqA=' 'sha256-GqeWDTp03lBmBRPDfNWPOtjj+ei6cdL/GfV5tGJFo74=' 'sha256-IfxQrjy/BPv6YDp+cEJCo617o7vyOGJDSh6bhI+8+0U=' 'sha256-KQ9NFoJEGIm2zjK7LEjl7ixyF0UAElTT86Bjq7E80Vc=' 'sha256-Lh0i29HTlMXlHi+z2iZPrwP4o3TGk4E4cDUw5LOXCp8=' 'sha256-LxM0gBS6Oy3GbWAwU8wH8iNXhjiV1u1tqor8MmXH9s0=' 'sha256-LxlC+hEBo8eduXGvR5uZhZfy+ZbIcKf1b4Zv4jwsiAo=' 'sha256-MEp2SAIzWnG3huZoyHl9AO1dzDgJaYGTBKKH6SnVPCI=' 'sha256-NEbhlM02rznzxt44AlPG+G+OyF3jdsV7K2VIoheBYdA=' 'sha256-NPQiAFHfOX//546/pLtrKoVL9QjRuPsCI+6doZczyyI=' 'sha256-NdrBymon6NQVYa92kK9taG8QkZ671FjattsHijsKrr8=' 'sha256-P8A1FcrCjb936UfTmgqL5A5Fi82BelNarPGsuF7VKDE=' 'sha256-PNZzR0gRvXQQnslUXVcZf+BaBkwJIQvCA27yfavjgz4=' 'sha256-PTGh5kNLq3EFCilVdTU/n1hfzOTodjO21tqAILg47gI=' 'sha256-QrdoF2o+BJuHeKx3A/+HiYCW0IpOcT9fkjAtqGcv4BU=' 'sha256-RG+NUh/N4zduFwW9S3EIixFErM/19xfiywpyfs5Mk24=' 'sha256-RJnKy2Fg4y0fi7NrsTcOwrW+M/Z28LTdU1yewB0doP8=' 'sha256-Rd+iGMizVJO9zhhXRA/ij1pUak2k44q6R7Lk7XAFH2o=' 'sha256-Rlpy/RM4QwcpTdZhjWlozp+Bqhyu427XYl8WIhfzafE=' 'sha256-SAr1/wUGTVF/wyJ+Y2aHxTdu4Ah4nzEnM6UzwolppjI=' 'sha256-UNEPu3akUYCE5wjlV55vzsvf+ApbTJhMA/aZcfv54EQ=' 'sha256-UlvmRIIPnSDbW/9TrMNH/0g7AXxq0XZQZkutsVEPS1w=' 'sha256-Uwxo5V3oGwZR0RHEzrsjmi2M3ifv7nruY2hg8eqfP3s=' 'sha256-V+AOOVxX86OiONB43SwR8QgO89BvLP+i7H+SmasetuM=' 'sha256-VF22v7igfrNTSGtDoQBFvaVCAT8gc2kio6yRq4BtSnw=' 'sha256-VZzI0n1EeVi2OFnfT3qy7BeULSplSXdP+quCf7R6O8Y=' 'sha256-WhSZTQ1K7VL+DHf4lR4LuqgNSGp3dDA5P1Ocp7v5wVY=' 'sha256-WtC/KOzRAqs7oxNfnRckiaHwiyzR/IRdoL9ojJ4xU+0=' 'sha256-X04C4+6RE29wxd5mrF2wu6Fi01IxPt470DKCyl6kxDE=' 'sha256-XXsERPzBJVZh21U4ra5WLIca7Z3hib6TlbP2dKz35jQ=' 'sha256-Y3vFpX6IPH/d1A0Od1bjyb3gbrweFKEc0xweqifP0/4=' 'sha256-Y5Hu/VyUu3pY9RcuTwTLMe0QvhEnT/XcnYFmhGex4LA=' 'sha256-YeL5wUphe0FHu3JfpcNxCQRnxtHU9zc1nG8JPyHkvlE=' 'sha256-Yn6n9Li9tKM7jSezGGcP2MWPD/gGFzLeqXnUO29XtVc=' 'sha256-ZcNQ3AovTWmYiu+s4lxRTa5uBqLCKrzyWyxgwDJ4qRY=' 'sha256-bXi3tbzdeBp6BzCqOziMVnTF95PFtpRVVbwKiZtBr78=' 'sha256-bwT2gULVyPynzO7W3wHwxmvpEwwmQyYG4kBEzHj9gB4=' 'sha256-bys8OpgfK3GOdje17MWLzZCGAmlIyKT9BIynIzGX93Q=' 'sha256-cWTi77GIjNli7M1yPlfpuf0Az8/2xWoaCT6DiUYhvUY=' 'sha256-cxEDN7nkcNcoCNssuOvzTFvzX9Mr0r9FWcwRMuU/WqY=' 'sha256-cxQdqFFHqq7bN+MNHnxf39lLOta10KzkKfD34zwzWug=' 'sha256-dn+NmRNlO4mjkzrAnNWTVstCkJUhJUJwPU0OiAVK9Ko=' 'sha256-drbX0AOn3o1eAQM2OfKG6kDgXxQMTQPwGBLRxucWHIM=' 'sha256-efvBYvaN6B86+vsZN19vfLf2adp7Vwmhe48QHHbDwHs=' 'sha256-fOiKj9VNbtpmPwz2fr82eXk+JqLQbRaKt/mWWVWx5ZU=' 'sha256-fUBUq9r2dRCDkyal2CG+39w4CwCrXhn+b2DbgCcgNnw=' 'sha256-fuzOVqHfzGtS0UWkz8G2TI9UMjlbbJ5Ein39CPRbvf0=' 'sha256-i5EMkNyc/y96wEhnh+eitZ0qw2b2NVv6Ixv6qnR3egc=' 'sha256-iZn/cqE/qxH1l6ljABP9JoJUJREG6XReH4sLihRwB98=' 'sha256-jgG0KlfGqe8B1ue3Ji9o5+T0UMAxYu4dgX9eqpCAmV8=' 'sha256-klLkDyE/85DK9mEf3FlvgN6bdVkQwMz5xVzV2+B6g4E=' 'sha256-l9Z/mTVmCu6ghhS9lx4/Nn8xJHX4JQrTee2qpH+Kzyg=' 'sha256-mINagH426p1QGWEoEHXVue3s6CJU9czyKBEPmAuHSuU=' 'sha256-n50+Lkq2YGUP7lMaGC5gBe+DymZ0AHRc+DJ4wEPs6hU=' 'sha256-nMcMX0iIOHFXt4i6YQBDPMDZc78Oa12VfPDbkK2mwik=' 'sha256-o7y4brIXyQy++BQPg7gbxUja4wpdqQ2E1ZWkHa3bzRE=' 'sha256-oE/5tamPU2j0DbUoPyi3dSIAnVkoZrC1pfNiXQR3DS0=' 'sha256-oRywK+UZpVbcND1+54lhgFT0ZXsYndQ+/PZYciRJbhU=' 'sha256-ow2+8n0I6o1vi/oe2Jgo78dLJczleyHntn18pBLHe8I=' 'sha256-oyYc1NfI3FJOdtj05BMZGTlmdoTSI7bWtbsU75mupWk=' 'sha256-ozk/SJYWBRjM/3/4/QuU9TmmgFhg6CnlKb5rL/bqhoA=' 'sha256-p/2CUN4a1ezbSzhI3byQNPL+mpwEQ4SQS8nR0Dmovz0=' 'sha256-qFPkTjk1Akou/Z8g7kVPPXArdV6OOBKAZnk2Caxhf1M=' 'sha256-qWsXf1YLoizQ/tXEihTqmHJlzKKa3zHuyGDU900lnRE=' 'sha256-rsIONplEgVeffAWsbAbP6Cbpzn2kmWW7gwfTz+uer7I=' 'sha256-sLlJAHgGV7PMX6i9dg9mzcH9H6vbZPdL4dDN1dF+fl0=' 'sha256-svuUMcNycM+7669xrwYxnANS/r6rq5uAR9EnxmXr7cY=' 'sha256-t3qtDm+i/B+S+8TFRDZFFtcPrLlnA3euRn3iqwPdDYk=' 'sha256-tffT93PLQtPEFhAHg+KFFK2YHQjURY8QnnKQcRe5gPo=' 'sha256-tnBBTE7LJcfMpypyhXI2reLlieUiks6wgUjmSiK3+Sc=' 'sha256-twLBFeMUhi6eZG/CI4dLhJlFuCtJX7N4XaxwpLDwp94=' 'sha256-v8+GUJiquRvrbzkZjC599ppnCVNLlO1KHokV+xuw60Y=' 'sha256-vZxjejBkveFSP9TKShOwOY7RpmRxdFbX0GFpWKNdyVA=' 'sha256-wXBIn/R3Pz8Uh4rMtIkX1vWF2Uz3PvCGN6GQ7wcolsQ=' 'sha256-wZkingSa9dU7FKS1tDULJT7X215TsP1qOBrdV5/y8BM=' 'sha256-weqo8xFw736qF/jxR3mDj/c5K8mbiySniQAh/DVhQ5s=' 'sha256-ykFl8KZr09ZovgvBgcnugEhv++Mk5Smd4z77vwi0kaE=' 'sha256-zMbpjQe+F/segy00h+7Yf2OMSudY7QFKHmfFPZnH3TE='">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>NeoDoc - Pruebas</title>
     <style>/* Iconos de la interfaz: definiciones reutilizables; el color se aplica en cada uso. */
@@ -3649,6 +3649,16 @@ body.Edit #conten .content > .ajustes.openConfig { z-index: 30; }
   #menuTap .ConfigTap .config-tabs { overflow-x:auto; }
   #menuTap .ConfigTap .config-tabs button { flex:none; padding-inline:clamp(4px,1.5vw,7px); font-size:clamp(12px,3.8vw,14px); }
 }
+/* Misma línea activa para las pestañas de configuración y edición. */
+#menuTap .ConfigTap .barraTitulo .config-tabs button[role="tab"],
+#menuTap.edicion-con-pestanas .barraTitulo .editor-tabs button[aria-selected] {
+  border:0; border-radius:0; margin:0;
+}
+#conten .content.pestanas .selector-pestanas { padding-top:2px; margin-top:-2px; }
+#conten .content.pestanas .pestana-item:has([aria-selected="true"]):hover { transform:none; filter:none; }
+.neodoc-table-axis-outline.neodoc-rango-tabla { background:rgba(22,137,232,.16); }
+.neodoc-table-axis-menu { box-sizing:border-box; max-height:calc(100dvh - 16px); overflow-y:auto; }
+.neodoc-table-axis-menu button { flex-shrink:0; }
 </style>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 550 650'%3E%3Crect fill='%23ebe7e0' width='550' height='650' rx='70' ry='70'/%3E%3Cpath fill='%23b9b9af' d='M0,80v-10C0,31.34,31.34,0,70,0h410c38.66,0,70,31.34,70,70v10H0Z'/%3E%3Crect fill='%23b9b9af' x='75' y='147.46' width='400' height='200' rx='50' ry='50'/%3E%3Crect fill='%23b9b9af' x='75' y='384.94' width='300' height='40' rx='20' ry='20'/%3E%3Crect fill='%23b9b9af' x='75' y='464.94' width='250' height='40' rx='20' ry='20'/%3E%3Cpath fill='%23ebe7e0' d='M304.64,238.66l-44.51-25.7c-6.77-3.91-15.24.98-15.24,8.8v51.4c0,7.82,8.47,12.71,15.24,8.8l44.51-25.7c6.77-3.91,6.77-13.69,0-17.6Z'/%3E%3C/svg%3E">
 <style>
@@ -10361,6 +10371,7 @@ function contenidoMenuEjeTabla(eje) {
 
 // Finalidad: Abre menu eje tabla.
 function abrirMenuEjeTabla(event, eje) {
+  seleccionTablaNeoDoc.eje(eje);
   event.preventDefault();
   event.stopPropagation();
   const menu = controlesEjesTabla.menu;
@@ -17423,6 +17434,279 @@ const neoSerializarHistorial = (() => {
     try { trabajador.postMessage({id, valor}); }
     catch { clearTimeout(temporizador); pendientes.delete(id); alternativa(); }
   });
+})();
+
+// Selección de celdas independiente del DOM que se guarda en el documento.
+const seleccionTablaNeoDoc = (() => {
+  const selector = '#conten .content.tabla .contenido table :is(td,th)[contenteditable="true"]';
+  const controles = controlesEjesTabla;
+  const activa = () => document.body.classList.contains('Edit') && !document.querySelector('#menuTap.active');
+  const celda = n => n?.closest?.(selector);
+  const fila = c => c.parentElement.rowIndex;
+  const parar = e => { e.preventDefault(); e.stopImmediatePropagation(); };
+  let rango, inicio, salto, marco, navegando;
+  function limpiar() {
+    rango = inicio = salto = navegando = null;
+    marco?.remove();
+  }
+  function dibujar() {
+    if (!rango) return;
+    const {tabla, y, x, finY, finX} = rango;
+    const a = tabla.rows[y]?.cells[x], b = tabla.rows[finY]?.cells[finX];
+    if (!a?.isConnected || !b || !activa()) return limpiar();
+    const p = a.getBoundingClientRect(), q = b.getBoundingClientRect();
+    const r = interseccionRectangulosTabla({left:p.left,top:p.top,right:q.right,bottom:q.bottom},rectanguloVisibleTabla(tabla));
+    if (!marco) {
+      marco = document.createElement('div');
+      marco.className = 'neodoc-table-axis-outline neodoc-rango-tabla';
+      marco.dataset.neodocTemporal = '';
+    }
+    if (!marco.isConnected) document.body.append(marco);
+    Object.assign(marco.style,{display:r.width && r.height ? 'block':'none',left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});
+  }
+  function seleccionar(a,b,eje) {
+    const tabla = a.closest('table');
+    const [y,finY] = [fila(a),fila(b)].sort((a,b)=>a-b);
+    const [x,finX] = [a.cellIndex,b.cellIndex].sort((a,b)=>a-b);
+    rango = {tabla,y,x,finY,finX,eje};
+    getSelection()?.removeAllRanges();
+    dibujar();
+  }
+  function eje(nombre) {
+    const lista = celdasEjeTabla(nombre);
+    if (lista.length) seleccionar(lista[0],lista[lista.length-1],nombre);
+  }
+  window.addEventListener('pointerdown', e => {
+    if (e.target.closest?.('.neodoc-table-axis-menu')) return;
+    const c = celda(e.target);
+    if (e.button===2 && c && rango && contiene(c)) return;
+    limpiar();
+    if (!c || !activa() || e.button!==0 || obtenerBordeRedimensionTabla(e)) return;
+    
+    aplicarSeleccionNeoDoc([]);
+    inicio = {c,id:e.pointerId};
+  },true);
+  window.addEventListener('pointermove', e => {
+    if (!inicio || e.pointerId!==inicio.id || !(e.buttons&1)) return;
+    const a = inicio.c, b = celda(document.elementFromPoint(e.clientX,e.clientY));
+    if (!b || b.closest('table')!==a.closest('table') || (a===b && !rango)) return;
+    parar(e);
+    seleccionar(a,b);
+  },{capture:true,passive:false});
+  window.addEventListener('pointerup',()=>{ inicio=null; },true);
+  window.addEventListener('pointercancel',limpiar);
+  window.addEventListener('blur',limpiar);
+  window.addEventListener('resize',dibujar);
+  document.addEventListener('scroll',dibujar,true);
+  document.addEventListener('selectstart',e=>{ if(inicio && rango) e.preventDefault(); });
+  document.addEventListener('click',e=>{ if(e.target.closest?.('[data-axis-action]')) limpiar(); },true);
+  function contiene(c) {
+    return c.closest('table')===rango.tabla && fila(c)>=rango.y && fila(c)<=rango.finY &&
+      c.cellIndex>=rango.x && c.cellIndex<=rango.finX;
+  }
+  function foco(c, final=false) {
+    if (!c) return;
+    c.focus({preventScroll:true});
+    const r = document.createRange();
+    r.selectNodeContents(c); r.collapse(!final);
+    getSelection().removeAllRanges(); getSelection().addRange(r);
+    c.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  }
+  function cambiar(descripcion, accion) {
+    limpiar(); ocultarControlesEjesTabla(true);
+    clearTimeout(historialDocumento.temporizador);
+    procesarMutacionesHistorial();
+    accion();
+    procesarMutacionesHistorial(descripcion);
+  }
+  // Las medidas manuales y el colgroup se desplazan junto con sus celdas.
+  function dimension(tabla, filas, pos, cantidad, borrar=false) {
+    const medidas = datosDimensionesGuardadasTabla(tabla);
+    const valores = medidas[filas?'filas':'columnas'];
+    const total = filas ? tabla.rows.length : tabla.rows[0].cells.length;
+    const origen = Math.min(pos,total-1);
+    const grupo = tabla.querySelector(':scope > colgroup');
+    if (Array.isArray(valores)) {
+      if (borrar) valores.splice(pos,cantidad);
+      else valores.splice(pos,0,...Array(cantidad).fill(valores[origen] || {}));
+      tabla.dataset.neodocTableDimensionLimits = JSON.stringify(medidas);
+    }
+    for (let i=0;i<cantidad;i++) {
+      if (filas) {
+        if (borrar) tabla.deleteRow(pos);
+        else {
+          const base = tabla.rows[origen], nueva = base.cloneNode(false);
+          for (const c of base.cells) nueva.append(c.cloneNode(false));
+          base.parentElement.insertBefore(nueva,tabla.rows[pos] || null);
+        }
+      } else {
+        for (const f of tabla.rows) {
+          if (borrar) f.deleteCell(pos);
+          else f.insertBefore(f.cells[origen].cloneNode(false),f.cells[pos] || null);
+        }
+        if (grupo) {
+          if (borrar) grupo.children[pos]?.remove();
+          else grupo.insertBefore(grupo.children[origen]?.cloneNode(false) || document.createElement('col'),grupo.children[pos] || null);
+        }
+      }
+    }
+  }
+  function ajustar(tabla) {
+    aplicarCabecerasDisenoTabla(tabla);
+    actualizarAnchosResponsivosTabla(tabla);
+  }
+  function operar(accion, filas, despues=false) {
+    const {tabla,y,x,finY,finX} = rango;
+    const a = filas?y:x, b = filas?finY:finX, cantidad=b-a+1;
+    const total=filas?tabla.rows.length:tabla.rows[0].cells.length;
+    if (accion==='insertar' && total+cantidad>999) return notificarNeoDoc('El máximo es de 999 filas o columnas.');
+    cambiar('Editar selección de tabla.',()=>{
+      if (accion==='vaciar' || (accion==='eliminar' && cantidad===total)) {
+        for (let i=0;i<tabla.rows.length;i++) for (const c of tabla.rows[i].cells) {
+          const dentroY=i>=y && i<=finY, dentroX=c.cellIndex>=x && c.cellIndex<=finX;
+          if (accion==='vaciar' ? dentroY && dentroX : filas ? dentroY : dentroX) c.replaceChildren();
+        }
+      } else {
+        dimension(tabla,filas,despues?b+1:a,cantidad,accion==='eliminar');
+        ajustar(tabla);
+      }
+    });
+    const f=tabla.rows[Math.min(y,tabla.rows.length-1)];
+    foco(f.cells[Math.min(x,f.cells.length-1)]);
+  }
+  window.addEventListener('contextmenu',e=>{
+    const c=celda(e.target);
+    if (!activa() || !c) return;
+    if (!rango && !getSelection().isCollapsed && c.contains(getSelection().anchorNode)) return;
+    parar(e);
+    if (!rango || !contiene(c)) seleccionar(c,c);
+    inicio=null;
+    ocultarControlesEjesTabla(true); crearControlesEjesTabla();
+    const menu=controles.menu;
+    menu.replaceChildren();
+    function boton(texto,...args) {
+      const b=document.createElement('button'); b.type='button'; b.textContent=texto;
+      b.addEventListener('click',()=>{if(rango) operar(...args);});
+      menu.append(b);
+    }
+    boton('Vaciar contenido','vaciar');
+    for (const filas of [true,false]) {
+      const n=filas?rango.finY-rango.y+1:rango.finX-rango.x+1;
+      const nombre=n+' '+(filas?'fila':'columna')+(n===1?'':'s');
+      menu.append(document.createElement('hr'));
+      boton('Insertar '+nombre+(filas?' arriba':' a la izquierda'),'insertar',filas);
+      boton('Insertar '+nombre+(filas?' debajo':' a la derecha'),'insertar',filas,true);
+      if (n<(filas?rango.tabla.rows.length:rango.tabla.rows[0].cells.length)) boton('Eliminar '+nombre,'eliminar',filas);
+    }
+    menu.classList.add('open');
+    menu.style.left=Math.max(6,Math.min(e.clientX,innerWidth-menu.offsetWidth-6))+'px';
+    menu.style.top=Math.max(6,Math.min(e.clientY,innerHeight-menu.offsetHeight-6))+'px';
+    menu.querySelector('button').focus({preventScroll:true});
+  },true);
+  window.addEventListener('keydown',e=>{
+    if (!activa() || e.isComposing || e.defaultPrevented) return;
+    if (rango && (!rango.tabla.isConnected || (e.key==='Tab' && !controles.menu?.classList.contains('open')))) limpiar();
+    if (!e.key.startsWith('Arrow') || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) navegando=null;
+    if (e.key==='Escape') { limpiar(); ocultarControlesEjesTabla(true); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) {
+      if (['z','y'].includes(e.key.toLowerCase())) limpiar();
+      salto=null; return;
+    }
+    if (rango && e.key==='Delete' && !e.target.closest?.('input,textarea,select')) {
+      parar(e); operar(rango.eje?'eliminar':'vaciar',rango.eje==='fila'); return;
+    }
+    const c=celda(e.target);
+    if (!c) return;
+    const tabla=c.closest('table'), y=fila(c), x=c.cellIndex, sel=getSelection();
+    const anterior=salto; salto=null;
+    if (e.key==='Enter' && y===tabla.rows.length-1 && sel.isCollapsed && !e.repeat && y<998) {
+      if (anterior?.c===c && performance.now()-anterior.t<=350 && anterior.resultado===c.innerHTML) {
+        parar(e);
+        c.replaceChildren(...anterior.nodos);
+        cambiar('Añadir fila al final.',()=>{dimension(tabla,true,y+1,1); ajustar(tabla);});
+        foco(tabla.rows[y+1].cells[x]);
+      } else {
+        salto={c,t:performance.now(),nodos:Array.from(c.childNodes,n=>n.cloneNode(true))};
+        const actual=salto;
+        setTimeout(()=>{if (salto===actual) salto=null;},360);
+      }
+      return;
+    }
+    if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) {
+      if (e.key.length===1 || e.key==='Backspace') limpiar();
+      return;
+    }
+    const horizontal=e.key==='ArrowLeft'||e.key==='ArrowRight';
+    const paso=e.key==='ArrowLeft'||e.key==='ArrowUp'?-1:1;
+    if (!rango && (!sel.isCollapsed || !sel.rangeCount || !c.contains(sel.anchorNode))) return;
+    if (!rango && navegando!==c) {
+      const lado=document.createRange(); lado.selectNodeContents(c);
+      if (paso<0) lado.setEnd(sel.anchorNode,sel.anchorOffset); else lado.setStart(sel.anchorNode,sel.anchorOffset);
+      if (horizontal && lado.toString().length) return;
+      if (!horizontal) {
+        const cursor=sel.getRangeAt(0).getBoundingClientRect();
+        if (cursor.height && [...lado.getClientRects()].some(r=>r.height && (paso<0?r.bottom<=cursor.top+1:r.top>=cursor.bottom-1))) return;
+      }
+    }
+    const destino=tabla.rows[y+(horizontal?0:paso)]?.cells[x+(horizontal?paso:0)];
+    if (destino) { parar(e); limpiar(); ocultarControlesEjesTabla(true); foco(destino,paso<0); navegando=destino; }
+    else if (navegando===c) parar(e);
+  },true);
+  window.addEventListener('input',e=>{
+    navegando=null;
+    if (salto && salto.c===e.target && ['insertParagraph','insertLineBreak'].includes(e.inputType)) salto.resultado=e.target.innerHTML;
+    else salto=null;
+  },true);
+  window.addEventListener('copy',e=>{
+    if (!activa() || !rango?.tabla.isConnected || !e.clipboardData) return;
+    const {tabla,y,x,finY,finX}=rango, copia=document.createElement('table'), texto=[];
+    for (let i=y;i<=finY;i++) {
+      const f=copia.insertRow(), valores=[];
+      for(let j=x;j<=finX;j++) {
+        const valor=tabla.rows[i].cells[j].innerText;
+        f.insertCell().textContent=valor;
+        valores.push(valor.replace(/[\t\r\n]+/g,' '));
+      }
+      texto.push(valores.join('\t'));
+    }
+    parar(e);
+    e.clipboardData.setData('text/plain',texto.join('\n'));
+    e.clipboardData.setData('text/html',copia.outerHTML);
+  },true);
+  window.addEventListener('paste',e=>{
+    if (!activa() || !e.clipboardData || e.defaultPrevented || e.target.closest?.('input,textarea,select')) return;
+    const c=rango?.tabla.isConnected?rango.tabla.rows[rango.y].cells[rango.x]:celda(e.target);
+    if (!c) return;
+    const texto=e.clipboardData.getData('text/plain'), html=e.clipboardData.getData('text/html');
+    if (/^neodoc-formato:/.test(texto)) return;
+    let datos;
+    if (/<table[\s>]/i.test(html)) {
+      const t=document.createElement('template'); t.innerHTML=html;
+      const origen=t.content.querySelector('table');
+      if (origen?.rows.length) datos=Array.from(origen.rows,f=>Array.from(f.cells,n=>{
+        n.querySelectorAll('script,style').forEach(el=>el.remove());
+        n.querySelectorAll('br').forEach(el=>el.replaceWith('\n'));
+        return n.textContent;
+      }));
+    }
+    if (!datos) {
+      if (!texto || (!rango && !/[\t\r\n]/.test(texto))) return;
+      datos=texto.replace(/\r\n?/g,'\n').replace(/\n$/,'').split('\n').map(l=>l.split('\t'));
+    }
+    parar(e);
+    const tabla=c.closest('table'), y=fila(c), x=c.cellIndex;
+    const alto=y+datos.length, ancho=x+datos.reduce((n,f)=>Math.max(n,f.length),0);
+    if (alto>999 || ancho>999) return notificarNeoDoc('Los datos superan el límite de 999 filas o columnas.');
+    cambiar('Pegar celdas.',()=>{
+      const filas=tabla.rows.length, cols=tabla.rows[0].cells.length;
+      if (alto>filas) dimension(tabla,true,filas,alto-filas);
+      if (ancho>cols) dimension(tabla,false,cols,ancho-cols);
+      if (alto>filas || ancho>cols) ajustar(tabla);
+      datos.forEach((f,i)=>f.forEach((valor,j)=>{tabla.rows[y+i].cells[x+j].innerText=valor;}));
+    });
+    foco(tabla.rows[y].cells[x],true);
+  },true);
+  return {eje};
 })();
 
 // Copias independientes para cuotas agotadas y conflictos entre pestañas.

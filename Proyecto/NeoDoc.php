@@ -6,7 +6,7 @@ const NEODOC_CONTRASENA = '';
 const NEODOC_MAX_BYTES = 64 * 1024 * 1024;
 const NEODOC_HTML_START = '~\A<!doctype html>\s*<html\b[^>]*>\s*<head>~i';
 const NEODOC_META_REVISION = 'neodoc-revision';
-const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','+e7LEbN/ujkBPmM19ix8GAYy55LJp10BEHe8utpTEcg=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
+const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','Oyq6wpmQelki/1OMdW4SSDO0O69D7uUMMjHpfwgsNBU=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
 const NEODOC_HASHES_EVENTOS = [
     '+4LW3IHlfFfCw4u0EYp/K5YMIuHUJTsr+yIy8igl2YE=',
     'PoNgzA/RLWCV57HfHLFQffclt2BEkBvMGnDRpeKlGBU=',
@@ -4609,6 +4609,16 @@ body.Edit #conten .content > .ajustes.openConfig { z-index: 30; }
   #menuTap .ConfigTap .config-tabs { overflow-x:auto; }
   #menuTap .ConfigTap .config-tabs button { flex:none; padding-inline:clamp(4px,1.5vw,7px); font-size:clamp(12px,3.8vw,14px); }
 }
+/* Misma línea activa para las pestañas de configuración y edición. */
+#menuTap .ConfigTap .barraTitulo .config-tabs button[role="tab"],
+#menuTap.edicion-con-pestanas .barraTitulo .editor-tabs button[aria-selected] {
+  border:0; border-radius:0; margin:0;
+}
+#conten .content.pestanas .selector-pestanas { padding-top:2px; margin-top:-2px; }
+#conten .content.pestanas .pestana-item:has([aria-selected="true"]):hover { transform:none; filter:none; }
+.neodoc-table-axis-outline.neodoc-rango-tabla { background:rgba(22,137,232,.16); }
+.neodoc-table-axis-menu { box-sizing:border-box; max-height:calc(100dvh - 16px); overflow-y:auto; }
+.neodoc-table-axis-menu button { flex-shrink:0; }
 </style>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 550 650'%3E%3Crect fill='%23ebe7e0' width='550' height='650' rx='70' ry='70'/%3E%3Cpath fill='%23b9b9af' d='M0,80v-10C0,31.34,31.34,0,70,0h410c38.66,0,70,31.34,70,70v10H0Z'/%3E%3Crect fill='%23b9b9af' x='75' y='147.46' width='400' height='200' rx='50' ry='50'/%3E%3Crect fill='%23b9b9af' x='75' y='384.94' width='300' height='40' rx='20' ry='20'/%3E%3Crect fill='%23b9b9af' x='75' y='464.94' width='250' height='40' rx='20' ry='20'/%3E%3Cpath fill='%23ebe7e0' d='M304.64,238.66l-44.51-25.7c-6.77-3.91-15.24.98-15.24,8.8v51.4c0,7.82,8.47,12.71,15.24,8.8l44.51-25.7c6.77-3.91,6.77-13.69,0-17.6Z'/%3E%3C/svg%3E">
 <style>
@@ -11581,6 +11591,7 @@ function contenidoMenuEjeTabla(eje) {
 
 // Finalidad: Abre menu eje tabla.
 function abrirMenuEjeTabla(event, eje) {
+  seleccionTablaNeoDoc.eje(eje);
   event.preventDefault();
   event.stopPropagation();
   const menu = controlesEjesTabla.menu;
@@ -18485,6 +18496,279 @@ const neoSerializarHistorial = (() => {
     try { trabajador.postMessage({id, valor}); }
     catch { clearTimeout(temporizador); pendientes.delete(id); alternativa(); }
   });
+})();
+
+// Selección de celdas independiente del DOM que se guarda en el documento.
+const seleccionTablaNeoDoc = (() => {
+  const selector = '#conten .content.tabla .contenido table :is(td,th)[contenteditable="true"]';
+  const controles = controlesEjesTabla;
+  const activa = () => document.body.classList.contains('Edit') && !document.querySelector('#menuTap.active');
+  const celda = n => n?.closest?.(selector);
+  const fila = c => c.parentElement.rowIndex;
+  const parar = e => { e.preventDefault(); e.stopImmediatePropagation(); };
+  let rango, inicio, salto, marco, navegando;
+  function limpiar() {
+    rango = inicio = salto = navegando = null;
+    marco?.remove();
+  }
+  function dibujar() {
+    if (!rango) return;
+    const {tabla, y, x, finY, finX} = rango;
+    const a = tabla.rows[y]?.cells[x], b = tabla.rows[finY]?.cells[finX];
+    if (!a?.isConnected || !b || !activa()) return limpiar();
+    const p = a.getBoundingClientRect(), q = b.getBoundingClientRect();
+    const r = interseccionRectangulosTabla({left:p.left,top:p.top,right:q.right,bottom:q.bottom},rectanguloVisibleTabla(tabla));
+    if (!marco) {
+      marco = document.createElement('div');
+      marco.className = 'neodoc-table-axis-outline neodoc-rango-tabla';
+      marco.dataset.neodocTemporal = '';
+    }
+    if (!marco.isConnected) document.body.append(marco);
+    Object.assign(marco.style,{display:r.width && r.height ? 'block':'none',left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});
+  }
+  function seleccionar(a,b,eje) {
+    const tabla = a.closest('table');
+    const [y,finY] = [fila(a),fila(b)].sort((a,b)=>a-b);
+    const [x,finX] = [a.cellIndex,b.cellIndex].sort((a,b)=>a-b);
+    rango = {tabla,y,x,finY,finX,eje};
+    getSelection()?.removeAllRanges();
+    dibujar();
+  }
+  function eje(nombre) {
+    const lista = celdasEjeTabla(nombre);
+    if (lista.length) seleccionar(lista[0],lista[lista.length-1],nombre);
+  }
+  window.addEventListener('pointerdown', e => {
+    if (e.target.closest?.('.neodoc-table-axis-menu')) return;
+    const c = celda(e.target);
+    if (e.button===2 && c && rango && contiene(c)) return;
+    limpiar();
+    if (!c || !activa() || e.button!==0 || obtenerBordeRedimensionTabla(e)) return;
+    
+    aplicarSeleccionNeoDoc([]);
+    inicio = {c,id:e.pointerId};
+  },true);
+  window.addEventListener('pointermove', e => {
+    if (!inicio || e.pointerId!==inicio.id || !(e.buttons&1)) return;
+    const a = inicio.c, b = celda(document.elementFromPoint(e.clientX,e.clientY));
+    if (!b || b.closest('table')!==a.closest('table') || (a===b && !rango)) return;
+    parar(e);
+    seleccionar(a,b);
+  },{capture:true,passive:false});
+  window.addEventListener('pointerup',()=>{ inicio=null; },true);
+  window.addEventListener('pointercancel',limpiar);
+  window.addEventListener('blur',limpiar);
+  window.addEventListener('resize',dibujar);
+  document.addEventListener('scroll',dibujar,true);
+  document.addEventListener('selectstart',e=>{ if(inicio && rango) e.preventDefault(); });
+  document.addEventListener('click',e=>{ if(e.target.closest?.('[data-axis-action]')) limpiar(); },true);
+  function contiene(c) {
+    return c.closest('table')===rango.tabla && fila(c)>=rango.y && fila(c)<=rango.finY &&
+      c.cellIndex>=rango.x && c.cellIndex<=rango.finX;
+  }
+  function foco(c, final=false) {
+    if (!c) return;
+    c.focus({preventScroll:true});
+    const r = document.createRange();
+    r.selectNodeContents(c); r.collapse(!final);
+    getSelection().removeAllRanges(); getSelection().addRange(r);
+    c.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  }
+  function cambiar(descripcion, accion) {
+    limpiar(); ocultarControlesEjesTabla(true);
+    clearTimeout(historialDocumento.temporizador);
+    procesarMutacionesHistorial();
+    accion();
+    procesarMutacionesHistorial(descripcion);
+  }
+  // Las medidas manuales y el colgroup se desplazan junto con sus celdas.
+  function dimension(tabla, filas, pos, cantidad, borrar=false) {
+    const medidas = datosDimensionesGuardadasTabla(tabla);
+    const valores = medidas[filas?'filas':'columnas'];
+    const total = filas ? tabla.rows.length : tabla.rows[0].cells.length;
+    const origen = Math.min(pos,total-1);
+    const grupo = tabla.querySelector(':scope > colgroup');
+    if (Array.isArray(valores)) {
+      if (borrar) valores.splice(pos,cantidad);
+      else valores.splice(pos,0,...Array(cantidad).fill(valores[origen] || {}));
+      tabla.dataset.neodocTableDimensionLimits = JSON.stringify(medidas);
+    }
+    for (let i=0;i<cantidad;i++) {
+      if (filas) {
+        if (borrar) tabla.deleteRow(pos);
+        else {
+          const base = tabla.rows[origen], nueva = base.cloneNode(false);
+          for (const c of base.cells) nueva.append(c.cloneNode(false));
+          base.parentElement.insertBefore(nueva,tabla.rows[pos] || null);
+        }
+      } else {
+        for (const f of tabla.rows) {
+          if (borrar) f.deleteCell(pos);
+          else f.insertBefore(f.cells[origen].cloneNode(false),f.cells[pos] || null);
+        }
+        if (grupo) {
+          if (borrar) grupo.children[pos]?.remove();
+          else grupo.insertBefore(grupo.children[origen]?.cloneNode(false) || document.createElement('col'),grupo.children[pos] || null);
+        }
+      }
+    }
+  }
+  function ajustar(tabla) {
+    aplicarCabecerasDisenoTabla(tabla);
+    actualizarAnchosResponsivosTabla(tabla);
+  }
+  function operar(accion, filas, despues=false) {
+    const {tabla,y,x,finY,finX} = rango;
+    const a = filas?y:x, b = filas?finY:finX, cantidad=b-a+1;
+    const total=filas?tabla.rows.length:tabla.rows[0].cells.length;
+    if (accion==='insertar' && total+cantidad>999) return notificarNeoDoc('El máximo es de 999 filas o columnas.');
+    cambiar('Editar selección de tabla.',()=>{
+      if (accion==='vaciar' || (accion==='eliminar' && cantidad===total)) {
+        for (let i=0;i<tabla.rows.length;i++) for (const c of tabla.rows[i].cells) {
+          const dentroY=i>=y && i<=finY, dentroX=c.cellIndex>=x && c.cellIndex<=finX;
+          if (accion==='vaciar' ? dentroY && dentroX : filas ? dentroY : dentroX) c.replaceChildren();
+        }
+      } else {
+        dimension(tabla,filas,despues?b+1:a,cantidad,accion==='eliminar');
+        ajustar(tabla);
+      }
+    });
+    const f=tabla.rows[Math.min(y,tabla.rows.length-1)];
+    foco(f.cells[Math.min(x,f.cells.length-1)]);
+  }
+  window.addEventListener('contextmenu',e=>{
+    const c=celda(e.target);
+    if (!activa() || !c) return;
+    if (!rango && !getSelection().isCollapsed && c.contains(getSelection().anchorNode)) return;
+    parar(e);
+    if (!rango || !contiene(c)) seleccionar(c,c);
+    inicio=null;
+    ocultarControlesEjesTabla(true); crearControlesEjesTabla();
+    const menu=controles.menu;
+    menu.replaceChildren();
+    function boton(texto,...args) {
+      const b=document.createElement('button'); b.type='button'; b.textContent=texto;
+      b.addEventListener('click',()=>{if(rango) operar(...args);});
+      menu.append(b);
+    }
+    boton('Vaciar contenido','vaciar');
+    for (const filas of [true,false]) {
+      const n=filas?rango.finY-rango.y+1:rango.finX-rango.x+1;
+      const nombre=n+' '+(filas?'fila':'columna')+(n===1?'':'s');
+      menu.append(document.createElement('hr'));
+      boton('Insertar '+nombre+(filas?' arriba':' a la izquierda'),'insertar',filas);
+      boton('Insertar '+nombre+(filas?' debajo':' a la derecha'),'insertar',filas,true);
+      if (n<(filas?rango.tabla.rows.length:rango.tabla.rows[0].cells.length)) boton('Eliminar '+nombre,'eliminar',filas);
+    }
+    menu.classList.add('open');
+    menu.style.left=Math.max(6,Math.min(e.clientX,innerWidth-menu.offsetWidth-6))+'px';
+    menu.style.top=Math.max(6,Math.min(e.clientY,innerHeight-menu.offsetHeight-6))+'px';
+    menu.querySelector('button').focus({preventScroll:true});
+  },true);
+  window.addEventListener('keydown',e=>{
+    if (!activa() || e.isComposing || e.defaultPrevented) return;
+    if (rango && (!rango.tabla.isConnected || (e.key==='Tab' && !controles.menu?.classList.contains('open')))) limpiar();
+    if (!e.key.startsWith('Arrow') || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) navegando=null;
+    if (e.key==='Escape') { limpiar(); ocultarControlesEjesTabla(true); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) {
+      if (['z','y'].includes(e.key.toLowerCase())) limpiar();
+      salto=null; return;
+    }
+    if (rango && e.key==='Delete' && !e.target.closest?.('input,textarea,select')) {
+      parar(e); operar(rango.eje?'eliminar':'vaciar',rango.eje==='fila'); return;
+    }
+    const c=celda(e.target);
+    if (!c) return;
+    const tabla=c.closest('table'), y=fila(c), x=c.cellIndex, sel=getSelection();
+    const anterior=salto; salto=null;
+    if (e.key==='Enter' && y===tabla.rows.length-1 && sel.isCollapsed && !e.repeat && y<998) {
+      if (anterior?.c===c && performance.now()-anterior.t<=350 && anterior.resultado===c.innerHTML) {
+        parar(e);
+        c.replaceChildren(...anterior.nodos);
+        cambiar('Añadir fila al final.',()=>{dimension(tabla,true,y+1,1); ajustar(tabla);});
+        foco(tabla.rows[y+1].cells[x]);
+      } else {
+        salto={c,t:performance.now(),nodos:Array.from(c.childNodes,n=>n.cloneNode(true))};
+        const actual=salto;
+        setTimeout(()=>{if (salto===actual) salto=null;},360);
+      }
+      return;
+    }
+    if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) {
+      if (e.key.length===1 || e.key==='Backspace') limpiar();
+      return;
+    }
+    const horizontal=e.key==='ArrowLeft'||e.key==='ArrowRight';
+    const paso=e.key==='ArrowLeft'||e.key==='ArrowUp'?-1:1;
+    if (!rango && (!sel.isCollapsed || !sel.rangeCount || !c.contains(sel.anchorNode))) return;
+    if (!rango && navegando!==c) {
+      const lado=document.createRange(); lado.selectNodeContents(c);
+      if (paso<0) lado.setEnd(sel.anchorNode,sel.anchorOffset); else lado.setStart(sel.anchorNode,sel.anchorOffset);
+      if (horizontal && lado.toString().length) return;
+      if (!horizontal) {
+        const cursor=sel.getRangeAt(0).getBoundingClientRect();
+        if (cursor.height && [...lado.getClientRects()].some(r=>r.height && (paso<0?r.bottom<=cursor.top+1:r.top>=cursor.bottom-1))) return;
+      }
+    }
+    const destino=tabla.rows[y+(horizontal?0:paso)]?.cells[x+(horizontal?paso:0)];
+    if (destino) { parar(e); limpiar(); ocultarControlesEjesTabla(true); foco(destino,paso<0); navegando=destino; }
+    else if (navegando===c) parar(e);
+  },true);
+  window.addEventListener('input',e=>{
+    navegando=null;
+    if (salto && salto.c===e.target && ['insertParagraph','insertLineBreak'].includes(e.inputType)) salto.resultado=e.target.innerHTML;
+    else salto=null;
+  },true);
+  window.addEventListener('copy',e=>{
+    if (!activa() || !rango?.tabla.isConnected || !e.clipboardData) return;
+    const {tabla,y,x,finY,finX}=rango, copia=document.createElement('table'), texto=[];
+    for (let i=y;i<=finY;i++) {
+      const f=copia.insertRow(), valores=[];
+      for(let j=x;j<=finX;j++) {
+        const valor=tabla.rows[i].cells[j].innerText;
+        f.insertCell().textContent=valor;
+        valores.push(valor.replace(/[\t\r\n]+/g,' '));
+      }
+      texto.push(valores.join('\t'));
+    }
+    parar(e);
+    e.clipboardData.setData('text/plain',texto.join('\n'));
+    e.clipboardData.setData('text/html',copia.outerHTML);
+  },true);
+  window.addEventListener('paste',e=>{
+    if (!activa() || !e.clipboardData || e.defaultPrevented || e.target.closest?.('input,textarea,select')) return;
+    const c=rango?.tabla.isConnected?rango.tabla.rows[rango.y].cells[rango.x]:celda(e.target);
+    if (!c) return;
+    const texto=e.clipboardData.getData('text/plain'), html=e.clipboardData.getData('text/html');
+    if (/^neodoc-formato:/.test(texto)) return;
+    let datos;
+    if (/<table[\s>]/i.test(html)) {
+      const t=document.createElement('template'); t.innerHTML=html;
+      const origen=t.content.querySelector('table');
+      if (origen?.rows.length) datos=Array.from(origen.rows,f=>Array.from(f.cells,n=>{
+        n.querySelectorAll('script,style').forEach(el=>el.remove());
+        n.querySelectorAll('br').forEach(el=>el.replaceWith('\n'));
+        return n.textContent;
+      }));
+    }
+    if (!datos) {
+      if (!texto || (!rango && !/[\t\r\n]/.test(texto))) return;
+      datos=texto.replace(/\r\n?/g,'\n').replace(/\n$/,'').split('\n').map(l=>l.split('\t'));
+    }
+    parar(e);
+    const tabla=c.closest('table'), y=fila(c), x=c.cellIndex;
+    const alto=y+datos.length, ancho=x+datos.reduce((n,f)=>Math.max(n,f.length),0);
+    if (alto>999 || ancho>999) return notificarNeoDoc('Los datos superan el límite de 999 filas o columnas.');
+    cambiar('Pegar celdas.',()=>{
+      const filas=tabla.rows.length, cols=tabla.rows[0].cells.length;
+      if (alto>filas) dimension(tabla,true,filas,alto-filas);
+      if (ancho>cols) dimension(tabla,false,cols,ancho-cols);
+      if (alto>filas || ancho>cols) ajustar(tabla);
+      datos.forEach((f,i)=>f.forEach((valor,j)=>{tabla.rows[y+i].cells[x+j].innerText=valor;}));
+    });
+    foco(tabla.rows[y].cells[x],true);
+  },true);
+  return {eje};
 })();
 
 // Copias independientes para cuotas agotadas y conflictos entre pestañas.
