@@ -6,7 +6,7 @@ const NEODOC_CONTRASENA = '';
 const NEODOC_MAX_BYTES = 64 * 1024 * 1024;
 const NEODOC_HTML_START = '~\A<!doctype html>\s*<html\b[^>]*>\s*<head>~i';
 const NEODOC_META_REVISION = 'neodoc-revision';
-const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','Ge6szym6vCWVr7YE6ZvBPvt5PKgc/huHKjNc3wa+mdU=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
+const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','uwX4AO/oSTO98mEv8SZ+vxSLp6Ta9VFH1WDzh01eAY8=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
 const NEODOC_HASHES_EVENTOS = [
     '+4LW3IHlfFfCw4u0EYp/K5YMIuHUJTsr+yIy8igl2YE=',
     'PoNgzA/RLWCV57HfHLFQffclt2BEkBvMGnDRpeKlGBU=',
@@ -4621,6 +4621,7 @@ body.Edit #conten .content > .ajustes.openConfig { z-index: 30; }
   #menuTap.edicion-con-pestanas .barraTitulo .editor-tabs {
     min-width: 0; overflow-x: auto; overflow-y: hidden;
     overscroll-behavior-x: contain; scrollbar-width: none; touch-action: pan-x pinch-zoom;
+    mask-image: linear-gradient(to right, transparent, #000 var(--inicio-tabs, 0px), #000 calc(100% - var(--fin-tabs, 0px)), transparent);
   }
   #menuTap :is(.config-tabs,.editor-tabs)::-webkit-scrollbar { display: none; }
   #menuTap .ConfigTap .barraTitulo .config-tabs button[role="tab"],
@@ -13947,7 +13948,7 @@ function actualizarBotonesFormato() {
   // Lista con numerada
   menuEdicion.querySelector('#lista-numerada').classList.toggle('activo', document.queryCommandState('insertOrderedList'));
   // Enlace
-  menuEdicion.querySelector('#enlaces').classList.toggle('activo', window.getSelection().anchorNode.parentElement.tagName === "A");
+  menuEdicion.querySelector('#enlaces').classList.toggle('activo', window.getSelection()?.anchorNode?.parentElement?.tagName === "A");
   // Color de texto
   menuEdicion.querySelector('#color-texto').style.background = document.queryCommandValue('foreColor');
   // Resaltar texto
@@ -16051,7 +16052,7 @@ function reiniciarDatosHistorial() {
 let lectorImportacionActivo = null;
 
 // Finalidad: Importa de forma segura un documento JSON compatible con NeoDoc.
-function ImportarJSON(input) {
+function ImportarJSON(input, anexar = false) {
   if (!input) {
     document.getElementById("archivo-importar-json")?.click();
     return;
@@ -16093,6 +16094,7 @@ function ImportarJSON(input) {
       plantilla.content.appendChild(fragmentoPersonalizadoNeoDoc(paquete.documento.html, true));
       const raiz = document.querySelector("#conten");
       if (!raiz) throw new Error("No se encontró el área del documento.");
+      if (anexar) return anexarSeccionesNeoDoc(raiz, plantilla.content, anexar);
 
       clearTimeout(historialDocumento.temporizador);
       if (historialActivo) {
@@ -17826,6 +17828,22 @@ document.addEventListener('keydown', evento => {
 }, true);
 
 
+// Al borrar el último carácter subrayado, Chromium puede conservar el estilo sin texto.
+document.getElementById('conten').addEventListener('input', evento => {
+  const area = evento.target;
+  if (!evento.inputType?.startsWith('delete') || evento.isComposing ||
+      !area.matches?.('.content.texto > .contenido[contenteditable="true"]')) return;
+  queueMicrotask(() => {
+    const sel = getSelection();
+    if (!sel?.isCollapsed || !area.contains(sel.anchorNode) || !document.queryCommandState('underline')) return;
+    const nodo = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+    const subrayado = nodo.closest('u, [style*="underline"]');
+    if (subrayado?.textContent.trim()) return;
+    document.execCommand('underline', false, null);
+    actualizarBotonesFormato();
+  });
+});
+
 // Atajos de título y doble Enter, antes de los manejadores del editor.
 (() => {
   const raiz = document.getElementById('conten');
@@ -18797,7 +18815,13 @@ const seleccionTablaNeoDoc = (() => {
 
 // Revelar la pestaña activa al abrir, cambiar de panel o girar la pantalla.
 (() => {
+  function bordes(barra) {
+    const margen = barra.scrollWidth - barra.clientWidth;
+    barra.style.setProperty('--inicio-tabs', barra.scrollLeft > 1 ? '16px' : '0px');
+    barra.style.setProperty('--fin-tabs', margen - barra.scrollLeft > 1 ? '16px' : '0px');
+  }
   function revelar(barra) {
+    bordes(barra);
     if (!barra.clientWidth || barra.scrollWidth <= barra.clientWidth) return;
     const activa = barra.querySelector('[aria-selected="true"]');
     if (!activa) return;
@@ -18807,6 +18831,7 @@ const seleccionTablaNeoDoc = (() => {
   }
   const medidas = new ResizeObserver(entradas => entradas.forEach(e => revelar(e.target)));
   document.querySelectorAll('#menuTap .config-tabs, #menuTap .editor-tabs').forEach(barra => {
+    barra.addEventListener('scroll', () => bordes(barra), {passive:true});
     medidas.observe(barra);
     new MutationObserver(() => revelar(barra)).observe(barra, {subtree:true, attributeFilter:['aria-selected']});
   });
@@ -19628,6 +19653,80 @@ var neoBorradorSeleccionado = null;
     else if (!evento.altKey && !evento.shiftKey) window.location.assign(enlace);
   });
 })();
+
+;
+function anexarSeccionesNeoDoc(raiz, fragmento, destino) {
+  if (!document.body.classList.contains("Edit")) return;
+  const secciones = Array.from(fragmento.children);
+  if (!secciones.length || !secciones.every(s => s.matches("div.seccion") && s.querySelector(":scope > .columna > .content"))) {
+    throw new Error("El documento no contiene secciones válidas para añadir.");
+  }
+  const grupo = document.createElement("div");
+  grupo.append(fragmento);
+  corregirIdsDuplicados(grupo);
+  aplicarEditabilidad(grupo, true);
+  procesarMutacionesHistorial();
+  try {
+    const referencia = destino.seccion;
+    if (referencia.parentElement === raiz) {
+      if (destino.antes) referencia.before(...secciones);
+      else referencia.after(...secciones);
+    } else raiz.append(...secciones);
+    testContenedor();
+    for (const seccion of secciones) {
+      seccion.querySelectorAll(".content:not(.unloaded)").forEach(observeNewContent);
+    }
+    procesarMutacionesHistorial("Añadir documento JSON");
+  } catch (error) {
+    for (const seccion of secciones) {
+      liberarRecursosContenidos(seccion);
+      seccion.remove();
+    }
+    testContenedor();
+    throw error;
+  }
+  notificarNeoDoc("Contenido añadido al documento.", "exito");
+}
+
+function destinoDocumentoNeoDoc(evento) {
+  const raiz = document.getElementById("conten");
+  const seccion = evento.target.closest("#conten > .seccion");
+  const antes = seccion && evento.clientY < seccion.getBoundingClientRect().top + seccion.offsetHeight / 2;
+  return { seccion: seccion || raiz.querySelector(":scope > .seccion:last-of-type") || raiz, antes: !!antes };
+}
+
+function recibirDocumentoNeoDoc(evento) {
+  const datos = evento.dataTransfer;
+  if (!document.body.classList.contains("Edit") || !datos?.types.includes("Files")) return;
+  if (entradaArchivoAlSoltarNeoDoc(evento)) {
+    limpiarIndicadoresArrastre();
+    return;
+  }
+  if (evento.type === "dragover") {
+    evento.preventDefault();
+    const items = Array.from(datos.items).filter(item => item.kind === "file");
+    if (items.length !== 1 || !["application/json", "text/json", "", "application/octet-stream"].includes(items[0].type)) return;
+    evento.stopPropagation();
+    datos.dropEffect = "copy";
+    const { seccion, antes } = destinoDocumentoNeoDoc(evento);
+    const marca = antes ? "moveUP" : "moveDOWN";
+    if (!seccion.classList.contains(marca)) {
+      limpiarIndicadoresArrastre();
+      seccion.classList.add(marca);
+    }
+    return;
+  }
+  const archivos = Array.from(datos.files);
+  limpiarIndicadoresArrastre();
+  if (!archivos.some(f => /\.json$/i.test(f.name) || f.type === "application/json")) return;
+  evento.preventDefault();
+  evento.stopImmediatePropagation();
+  if (archivos.length !== 1) return notificarNeoDoc("Arrastra un solo documento JSON cada vez.");
+  if (lectorImportacionActivo?.readyState === FileReader.LOADING) return notificarNeoDoc("Espera a que termine la importación actual.");
+  ImportarJSON({ files: archivos }, destinoDocumentoNeoDoc(evento));
+}
+contenedorPagina.addEventListener("dragover", recibirDocumentoNeoDoc, true);
+contenedorPagina.addEventListener("drop", recibirDocumentoNeoDoc, true);
 </script>
     <script>
 /*
