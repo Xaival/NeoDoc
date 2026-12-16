@@ -6,7 +6,7 @@ const NEODOC_CONTRASENA = '';
 const NEODOC_MAX_BYTES = 64 * 1024 * 1024;
 const NEODOC_HTML_START = '~\A<!doctype html>\s*<html\b[^>]*>\s*<head>~i';
 const NEODOC_META_REVISION = 'neodoc-revision';
-const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','Oyq6wpmQelki/1OMdW4SSDO0O69D7uUMMjHpfwgsNBU=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
+const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','EXnh1jWQRaemfZ7Zvjiiluit/94rjwxZXyTmeVXj/l0=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
 const NEODOC_HASHES_EVENTOS = [
     '+4LW3IHlfFfCw4u0EYp/K5YMIuHUJTsr+yIy8igl2YE=',
     'PoNgzA/RLWCV57HfHLFQffclt2BEkBvMGnDRpeKlGBU=',
@@ -18745,7 +18745,12 @@ const seleccionTablaNeoDoc = (() => {
     if (/<table[\s>]/i.test(html)) {
       const t=document.createElement('template'); t.innerHTML=html;
       const origen=t.content.querySelector('table');
-      if (origen?.rows.length) datos=Array.from(origen.rows,f=>Array.from(f.cells,n=>{
+      // Excel añade filas ocultas vacías para ajustar el ancho de las columnas.
+      const filasPegadas = Array.from(origen?.rows || []).filter(f =>
+        !((f.hidden || f.style.display === 'none') && !f.textContent.trim() && !f.querySelector('img,video,audio'))
+      );
+      if (origen && !filasPegadas.length) return parar(e);
+      if (filasPegadas.length) datos=filasPegadas.map(f=>Array.from(f.cells,n=>{
         n.querySelectorAll('script,style').forEach(el=>el.remove());
         n.querySelectorAll('br').forEach(el=>el.replaceWith('\n'));
         return n.textContent;
