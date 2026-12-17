@@ -90,7 +90,20 @@ Si dos pestañas modifican el mismo documento y aparece un aviso de conflicto, *
 
 Usa PHP 8.1 o posterior con la extensión DOM, cookies habilitadas y permisos de escritura para el archivo PHP, su carpeta y el directorio temporal. NeoDoc guarda el documento en el propio PHP y utiliza archivos auxiliares para el historial y el acceso. No requiere una base de datos.
 
-### Prueba local con PowerShell 7
+> [!WARNING]
+> **Credenciales iniciales de ambas ediciones PHP**  
+> Usuario `admin` · Contraseña `admin`  
+> **Cambia la contraseña antes de publicar el archivo o compartir el acceso a la red.** Cualquier persona que conozca estos datos podrá editar el documento y subir archivos. NeoDoc muestra un aviso al iniciar sesión con la contraseña predeterminada.
+
+### Primera prueba en local
+
+Desde la carpeta del archivo PHP, ejecuta `php -S 127.0.0.1:8000 -t .`. Abre [NeoDoc.php](http://127.0.0.1:8000/NeoDoc.php) o [NeoDoc-min.php](http://127.0.0.1:8000/NeoDoc-min.php), pulsa **Editar** e introduce las credenciales iniciales. Detén el servidor con `Ctrl+C`.
+
+### Cambiar las credenciales
+
+Configura las variables de entorno `NEODOC_USERNAME` y `NEODOC_PASSWORD_HASH`. La primera contiene el usuario y la segunda, el hash de una contraseña nueva. Estos valores tienen prioridad sobre las constantes `NEODOC_USUARIO` y `NEODOC_CONTRASENA` del archivo PHP. Si cambias solo el usuario, la contraseña seguirá siendo `admin`.
+
+#### Prueba con credenciales propias en PowerShell 7
 
 Coloca una copia de `NeoDoc.php` en una carpeta de prueba y abre una terminal en esa carpeta. Con `php` disponible en la terminal, ejecuta lo siguiente.
 
@@ -105,7 +118,7 @@ Abre [NeoDoc.php en local](http://127.0.0.1:8000/NeoDoc.php) o [NeoDoc-min.php](
 
 ### Publicación en servidor
 
-- Configura `NEODOC_USERNAME` y `NEODOC_PASSWORD_HASH` en el entorno de PHP. No hay credenciales predeterminadas. El segundo valor debe ser un hash generado con `password_hash`.
+- El ejemplo de PowerShell solo configura la sesión actual. Define ambas variables de forma permanente en el entorno del servidor PHP y comprueba que las credenciales iniciales ya no funcionan. Evita guardar contraseñas en el repositorio.
 - Utiliza HTTPS. Las credenciales de NeoDoc protegen la edición. Si el documento también debe ser privado para los lectores, restringe el acceso desde el servidor web.
 - Puedes activar el guardado automático en **Configuración**. Antes de actualizar el PHP con una versión nueva, exporta el documento y conserva una copia del archivo y sus recursos.
 - En imágenes y multimedia, **Subir archivo** guarda el recurso en `./multimedia/` y completa la ruta relativa. **Indicar ruta** permite usar un archivo que ya esté disponible.
