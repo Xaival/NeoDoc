@@ -1,105 +1,124 @@
 # NeoDoc
 
-**NeoDoc** es un editor de documentos interactivos que funciona en el navegador. Permite combinar texto, fórmulas, tablas, imágenes, audio, vídeo, código y contenido personalizado en una página adaptable. Incluye un documento de ejemplo para explorar las distintas secciones.
+**Editor de documentos interactivos por bloques · Beta 2026.12.16**
 
-## Versiones
+Crea una guía, unos apuntes o un manual con índice navegable, tablas, fórmulas, imágenes y contenido desplegable. Con la edición HTML, el documento y el editor viajan juntos en un archivo. Con la edición PHP, puedes publicar el documento en tu servidor y editarlo desde el navegador.
 
-| Archivo | Funcionamiento | Guardado |
+[Probar NeoDoc en el navegador](https://xaival.github.io/NeoDoc/Proyecto/NeoDoc.html) · [Descargar el proyecto en ZIP](https://github.com/Xaival/NeoDoc/archive/refs/heads/main.zip) · [Ver los archivos](./Proyecto/)
+
+## Elige una edición
+
+| Si quieres… | Archivo normal | Archivo minificado |
 | --- | --- | --- |
-| `NeoDoc.html` | Se abre directamente en un navegador; no necesita servidor. | Guarda una copia HTML que puedes volver a abrir o compartir. |
-| `NeoDoc.php` | Se ejecuta en un servidor con PHP. La consulta es pública para quien tenga acceso a la página y la edición requiere credenciales. | Actualiza el archivo PHP del servidor mediante guardado manual o automático. |
-| `NeoDoc-min.html` y `NeoDoc-min.php` | Versiones minificadas de las dos ediciones anteriores. | Usan el mismo sistema de guardado de su edición correspondiente. |
+| Trabajar en tu equipo y compartir un archivo que se abre en el navegador | [NeoDoc.html](./Proyecto/NeoDoc.html) | [NeoDoc-min.html](./Proyecto/NeoDoc-min.html) |
+| Editar con credenciales y guardar los cambios en un servidor | [NeoDoc.php](./Proyecto/NeoDoc.php) | [NeoDoc-min.php](./Proyecto/NeoDoc-min.php) |
 
-Los archivos principales del repositorio están en [`Proyecto`](./Proyecto). Puedes [abrir la versión HTML publicada](https://xaival.github.io/NeoDoc/Proyecto/NeoDoc.html) para probarla. Para conservar cambios en un archivo propio, descarga la edición HTML y guarda tu documento.
+Las variantes minificadas ocupan menos espacio y ofrecen las mismas funciones que su edición normal. Si vas a modificar el código fuente, te resultará más fácil trabajar con los archivos normales.
 
-## Primeros pasos con HTML
+## Empieza con HTML
 
-1. Descarga `NeoDoc.html` o `NeoDoc.min.html` y ábrelo en el navegador.
-2. En el menú lateral, pulsa **Editar**. Añade o modifica secciones y usa **Vista** para comprobar el resultado.
-3. Pulsa **Guardar** y elige dónde guardar el archivo. Si el navegador no ofrece un selector de destino, se descargará una copia HTML.
-4. Abre esa copia para continuar con el documento guardado.
+1. Descarga el ZIP, extráelo y abre `Proyecto/NeoDoc.html` en tu navegador. También puedes empezar con la [demo](https://xaival.github.io/NeoDoc/Proyecto/NeoDoc.html).
+2. Pulsa **Editar** en el menú lateral. El documento de ejemplo incluye los distintos tipos de bloque.
+3. En un bloque de texto vacío, escribe `/` para abrir el menú de creación. Filtra escribiendo el nombre o prueba `/h2` para crear un subtítulo.
+4. Pulsa **Vista** para comprobar cómo se verá el documento y **Guardar** para elegir el archivo de destino. Si el navegador no ofrece un selector, descargará una copia.
+5. Para continuar otro día, abre el HTML que guardaste.
 
-El archivo incluye el editor y el contenido del documento. Puede usarse sin conexión cuando los recursos necesarios estén incrustados o disponibles localmente. Las URL externas necesitan acceso a sus servidores; si utilizas rutas relativas, conserva la relación entre el documento y sus archivos al moverlos.
+**Para compartir un solo archivo sin conexión**, incrusta las imágenes y los medios en Base64. Si usas rutas relativas, envía también los archivos y conserva la estructura de carpetas. Los recursos enlazados a sitios externos necesitan acceso a esos sitios.
 
-El historial de la edición HTML se guarda en el almacenamiento local del navegador, no en el archivo HTML. Si dos pestañas detectan un conflicto, NeoDoc puede conservar un borrador de la pestaña y ofrecer su exportación a JSON. Usa **Guardar** para actualizar el archivo que quieres conservar o compartir.
+## Organiza el contenido
 
-## Primeros pasos con PHP
-
-### Requisitos
-
-- PHP 8.1 o posterior con la extensión **DOM** habilitada.
-- Permisos para que PHP pueda escribir en la carpeta de trabajo, actualizar el propio archivo y utilizar el directorio temporal.
-- Cookies habilitadas en el navegador para mantener la sesión de edición.
-
-No se necesita una base de datos. El documento se guarda en el propio PHP; el historial y el control de acceso utilizan archivos auxiliares.
-
-### Configuración y prueba local
-
-1. Coloca `NeoDoc.php` o `NeoDoc.min.php` en una carpeta de trabajo.
-2. Configura `NEODOC_USUARIO` y una contraseña distinta de la predeterminada. También puedes definir `NEODOC_PASSWORD_HASH` en el entorno del servidor con un hash generado mediante `password_hash`.
-3. Desde esa carpeta, inicia el servidor de desarrollo de PHP:
-
-   ```sh
-   php -S 127.0.0.1:8000 -t .
-   ```
-
-4. Abre `http://127.0.0.1:8000/NeoDoc.php` —o la ruta del archivo minificado—, pulsa **Editar** e introduce las credenciales.
-5. Haz un cambio, pulsa **Guardar** y recarga para comprobarlo.
-
-En un servidor público, utiliza HTTPS. La contraseña controla la edición; si necesitas restringir también la consulta, configura esa restricción en el servidor web.
-
-### Guardado e historial
-
-- **Guardar** actualiza el archivo del servidor. En configuración puedes activar el guardado automático.
-- El historial puede activarse o desactivarse. En PHP, las revisiones se conservan en un archivo auxiliar del servidor cuando hay una sesión autorizada.
-- Si el archivo cambió desde que abriste la página, NeoDoc rechaza el guardado para evitar sobrescribir la versión más reciente. Exporta tu trabajo a JSON antes de recargar.
-- Los límites del propio PHP son 64 MiB por documento guardado y 8 MiB para el historial; el alojamiento puede imponer límites inferiores.
-
-## Crear y organizar el documento
-
-En modo **Editar**, utiliza los controles de cada sección para añadir, configurar, duplicar, mover o eliminar contenido. Puedes seleccionar varias secciones con el lazo y copiarlas, cortarlas o pegarlas. Al escribir `/` al principio de una sección de texto vacía se abre el selector de tipos; continúa escribiendo para filtrar y usa las flechas y **Enter** para elegir.
-
-Las secciones pueden colocarse en distribuciones de una, dos o tres columnas. Las agrupaciones, pestañas y desplegables permiten organizar contenido anidado. Un título también puede configurarse como desplegable para contener secciones.
-
-El menú lateral genera un índice a partir de los títulos. En **Configuración** puedes activar la numeración, plegar los niveles secundarios y limitar los títulos a una línea con puntos suspensivos.
-
-### Tipos de sección
-
-| Sección | Descripción |
+| Bloques | Qué puedes hacer |
 | --- | --- |
-| **Título** | Encabezado de nivel configurable; puede funcionar como desplegable. |
-| **Texto** | Texto con formato, enlaces, listas, alineación y fórmulas insertadas. |
-| **Desplegable** | Contenedor que se abre o se cierra y puede contener otras secciones. |
-| **Agrupación** | Reúne varias secciones en un mismo bloque. |
-| **Pestañas** | Organiza contenido en paneles con pestañas. |
-| **Tabla** | Celdas editables con opciones de filas, columnas, dimensiones, cabeceras, bordes y colores. |
-| **Ecuación** | Fórmula independiente con estructuras, operadores y símbolos. |
-| **Iframe** | Página o recurso web incrustado con opciones de tamaño. |
-| **Imagen** | Imagen desde URL, ruta relativa o datos incrustados; dispone de visor con zoom y navegación. |
-| **Multimedia** | Audio o vídeo desde URL, ruta relativa o datos incrustados. |
-| **Código** | Código con selección de lenguaje, resaltado de sintaxis, leyenda y botón de copia. |
-| **Personalizado** | Contenido HTML y CSS propio que puede guardarse como plantilla reutilizable. |
+| Título y texto | Crear encabezados, listas, enlaces y fórmulas en línea. El índice lateral se genera a partir de los títulos y destaca el apartado actual. |
+| Desplegable, agrupación y pestañas | Anidar secciones, plegar detalles, enlazar una agrupación y distribuir el contenido en una, dos o tres columnas. |
+| Tabla | Pegar rangos de celdas, ajustar filas y columnas y elegir bordes y colores independientes para los temas claro y oscuro. |
+| Ecuación | Componer fracciones, raíces, índices y otras expresiones. El botón **fx** permite insertar una fórmula dentro de un párrafo. |
+| Imagen y multimedia | Mostrar imágenes con zoom, reproducir audio o vídeo y añadir enlaces a imágenes. |
+| Iframe | Incrustar una página que lo permita y ajustar sus permisos y su carga. |
+| Código | Elegir el lenguaje, resaltar la sintaxis y copiar el fragmento. |
+| Personalizado | Crear bloques con HTML y CSS, guardarlos como plantillas y reutilizar las plantillas de conversación. |
 
-### Fórmulas
+Desde **Configuración** puedes cambiar el icono del documento, el comportamiento del índice, la sangría de los títulos, la tipografía, el espacio entre párrafos y los colores de ambos temas. En **Ayuda** encontrarás la versión instalada y el enlace al proyecto.
 
-Puedes crear una sección de ecuación o insertar una fórmula dentro de un texto con el botón **fx** de la barra de formato. Al editar una fórmula aparece una barra con estructuras y símbolos para introducir fracciones, raíces, índices y otros elementos. Los signos insertados desde la barra se tratan como elementos independientes.
+### Atajos y gestos
 
-### Apariencia y código personalizado
+| Acción | Resultado |
+| --- | --- |
+| Escribir `/`, usar las flechas y pulsar Intro | Elegir un tipo de bloque sin salir del teclado. |
+| Arrastrar el tirador de un bloque | Mover el bloque hasta la posición marcada en azul. |
+| Arrastrar desde un espacio libre | Seleccionar varios bloques con el lazo. |
+| Elegir **Copiar formato**, seleccionar otro bloque del mismo tipo y pulsar `Ctrl+V` | Aplicar los ajustes de formato al destino. |
+| Pegar varias celdas en una tabla | Distribuir los valores y dejar seleccionado el rango pegado. Puedes copiarlo otra vez o pulsar `Esc` para quitar la selección. |
+| Seleccionar celdas y pulsar `Supr` | Vaciar su contenido. Si seleccionas una fila o columna completa desde su control, `Supr` elimina esa fila o columna. |
+| Hacer clic derecho sobre un rango | Añadir o eliminar varias filas o columnas según la selección. |
+| Pulsar `Ctrl+Z` o `Ctrl+Y` | Deshacer o rehacer con el historial activo. |
 
-En **Configuración** puedes cambiar la fuente, los colores y las transparencias de los temas claro y oscuro, además del icono de la pestaña. La pestaña **Código** permite editar CSS y JavaScript personalizados del documento.
+## Guardar, importar y combinar documentos
 
-El CSS se aplica desde la configuración. Los cambios en el JavaScript personalizado se guardan en el documento y entran en funcionamiento cuando guardas y vuelves a abrir o recargar la versión guardada. El código personalizado se ejecuta en la página, por lo que conviene utilizar solo código de confianza.
+**Guardar** conserva el documento en su edición actual. **Exportar** crea un JSON que puedes abrir en otra edición de NeoDoc, incluidas las variantes minificadas.
 
-Las plantillas de ejemplo incluyen chats personalizados de WhatsApp, Instagram y Twitter. En edición permiten modificar el perfil y gestionar mensajes; WhatsApp e Instagram incluyen ejemplos de audio. Los chats se adaptan al tema claro u oscuro de la página.
+| Para… | Usa… | Qué se conserva |
+| --- | --- | --- |
+| Trasladar un documento completo | **Exportar** en el origen y **Importar** en el destino | Se cargan el título, el icono, los bloques, las plantillas y la configuración del origen. Se reemplaza el documento abierto. |
+| Añadir los bloques de otro documento sin borrar el actual | Arrastra un JSON de documento sobre el editor en modo **Editar** | Se insertan los bloques del JSON en la línea azul. El documento abierto mantiene su título, icono, configuración y plantillas. |
+| Trasladar una conversación | Menú de la esquina superior del chat | Se intercambian los datos de esa conversación, por separado del resto del documento. |
 
-## Importar y exportar JSON
+Para combinar dos documentos, exporta el primero, abre el segundo y arrastra el JSON sobre el bloque junto al que quieras insertarlo. La mitad superior del bloque coloca el contenido antes y la inferior lo coloca después. Puedes deshacer la inserción con `Ctrl+Z`.
 
-En modo **Editar**, **Exportar** crea un JSON con el título, el contenido, el icono, las plantillas y la configuración del documento, incluidos apariencia, CSS y JavaScript personalizados. **Importar** carga esos datos y reemplaza el contenido abierto: exporta primero una copia si necesitas conservarlo.
+El JSON del documento no incluye el historial de revisiones. Los archivos referenciados mediante rutas o URL siguen siendo externos. Si cambias de servidor, copia también los recursos necesarios.
 
-El JSON permite trasladar documentos entre HTML y PHP, y entre versiones normales y minificadas. La aplicación de destino conserva su propio código; no se sustituye por el de la versión desde la que se exportó. En las versiones minificadas, la importación también compacta comentarios y espacios estructurales del HTML que no forman parte del contenido. El historial de revisiones no se transfiere con el documento.
+> [!IMPORTANT]
+> Una importación completa puede incluir CSS y JavaScript personalizados. Revisa el origen del archivo antes de importarlo. El JavaScript personalizado se activa al guardar y volver a abrir el documento.
 
-Si importas JavaScript personalizado, guarda el documento y vuelve a abrirlo o recárgalo para activarlo.
+### Plantillas de chat
 
-## Licencia y componentes
+En **Personalizado** puedes crear conversaciones con la apariencia de WhatsApp, Instagram, Twitter o Google Hangouts. Son ejemplos editables dentro del documento. No se conectan a cuentas reales.
 
-NeoDoc se distribuye bajo la **Licencia NeoDoc**. Consulta [LICENCIA.txt](./LICENCIA.txt) para los términos del proyecto. Los archivos incluyen también los avisos de licencia de los componentes de terceros integrados, entre ellos Electrolize, DOMPurify, Highlight.js y Babel/regenerator-runtime.
+- Configura el contacto y añade texto, imágenes, audio o vídeo. Puedes subir varias imágenes de una vez.
+- Abre el menú de un mensaje para editarlo, citarlo o copiar su ID. Pulsa una cita para saltar al mensaje original.
+- Desde el menú superior del chat puedes exportar e importar la conversación. El JSON guarda los datos de los mensajes, los archivos y las citas sin incluir el marcado visual de la plantilla. También se admiten exportaciones anteriores.
+
+## Historial y recuperación
+
+En **HTML**, el historial se guarda en el navegador y caduca tras 24 horas de inactividad. NeoDoc comprueba la caducidad al ejecutarse. Guarda el archivo para conservar una copia duradera.
+
+En **PHP**, una sesión autorizada puede guardar las revisiones en el servidor. **Borrar historial** elimina los pasos intermedios y las copias recuperables, y conserva el estado inicial y el actual cuando son distintos.
+
+Si dos pestañas modifican el mismo documento y aparece un aviso de conflicto, **exporta el borrador antes de recargar**. Después puedes recuperar los bloques que necesites a partir de esa copia.
+
+## Ejecutar la edición PHP
+
+Usa PHP 8.1 o posterior con la extensión DOM, cookies habilitadas y permisos de escritura para el archivo PHP, su carpeta y el directorio temporal. NeoDoc guarda el documento en el propio PHP y utiliza archivos auxiliares para el historial y el acceso. No requiere una base de datos.
+
+### Prueba local con PowerShell 7
+
+Coloca una copia de `NeoDoc.php` en una carpeta de prueba y abre una terminal en esa carpeta. Con `php` disponible en la terminal, ejecuta lo siguiente.
+
+```powershell
+$env:NEODOC_USERNAME = Read-Host 'Usuario de edición'
+$env:NEODOC_PASSWORD_HASH = Read-Host 'Contraseña de edición' -MaskInput |
+    php -r 'echo password_hash(rtrim(fgets(STDIN), chr(13).chr(10)), PASSWORD_DEFAULT);'
+php -S 127.0.0.1:8000 -t .
+```
+
+Abre [NeoDoc.php en local](http://127.0.0.1:8000/NeoDoc.php) o [NeoDoc-min.php](http://127.0.0.1:8000/NeoDoc-min.php) según el archivo elegido. Pulsa **Editar**, inicia sesión, modifica un bloque y guarda. Recarga para comprobar que se mantiene el cambio. Para detener el servidor, pulsa `Ctrl+C`.
+
+### Publicación en servidor
+
+- Configura `NEODOC_USERNAME` y `NEODOC_PASSWORD_HASH` en el entorno de PHP. No hay credenciales predeterminadas. El segundo valor debe ser un hash generado con `password_hash`.
+- Utiliza HTTPS. Las credenciales de NeoDoc protegen la edición. Si el documento también debe ser privado para los lectores, restringe el acceso desde el servidor web.
+- Puedes activar el guardado automático en **Configuración**. Antes de actualizar el PHP con una versión nueva, exporta el documento y conserva una copia del archivo y sus recursos.
+- En imágenes y multimedia, **Subir archivo** guarda el recurso en `./multimedia/` y completa la ruta relativa. **Indicar ruta** permite usar un archivo que ya esté disponible.
+
+| Límite de NeoDoc | Tamaño máximo |
+| --- | ---: |
+| Documento guardado en PHP | 64 MiB |
+| Historial en PHP | 8 MiB |
+| Archivo multimedia subido al servidor | 20 MiB |
+| Importación de un documento JSON | 128 MiB |
+
+El alojamiento puede imponer límites inferiores. Para aceptar archivos de 20 MiB, revisa `upload_max_filesize` y deja margen en `post_max_size` para los datos del formulario.
+
+## Licencia
+
+Consulta los términos de uso y distribución en [LICENCIA.txt](./LICENCIA.txt). Los archivos de NeoDoc incluyen los avisos de los componentes integrados, entre ellos Electrolize, DOMPurify, Highlight.js y Babel/regenerator-runtime.
