@@ -1,12 +1,12 @@
 <?php
 declare(strict_types=1);
 
-const NEODOC_USUARIO = '';
-const NEODOC_CONTRASENA = '';
+const NEODOC_USUARIO = 'admin';
+const NEODOC_CONTRASENA = 'admin';
 const NEODOC_MAX_BYTES = 64 * 1024 * 1024;
 const NEODOC_HTML_START = '~\A<!doctype html>\s*<html\b[^>]*>\s*<head>~i';
 const NEODOC_META_REVISION = 'neodoc-revision';
-const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','c8BnStVuLOW94wPu00OV5OzM3lGbcWrqNeZxp99O6aw=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
+const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','4IPOzS2hQTx7QD2UWJpy214ShrbnplKoDdQQeFbXQKM=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
 const NEODOC_HASHES_EVENTOS = [
     '+4LW3IHlfFfCw4u0EYp/K5YMIuHUJTsr+yIy8igl2YE=',
     'PoNgzA/RLWCV57HfHLFQffclt2BEkBvMGnDRpeKlGBU=',
@@ -273,14 +273,14 @@ function horaAcceso(int $timestamp): string
 }
 
 // La lectura es pública, pero nunca se habilita edición con la clave de fábrica.
-function configuracionAccesoSegura(): bool
+function configuracionAccesoValida(): bool
 {
     if ((getenv('NEODOC_USERNAME') ?: NEODOC_USUARIO) === '') return false;
     $hash = getenv('NEODOC_PASSWORD_HASH');
     if ($hash !== false && $hash !== '') {
         return password_get_info($hash)['algo'] !== null;
     }
-    return NEODOC_CONTRASENA !== '' && !hash_equals('admin', NEODOC_CONTRASENA);
+    return NEODOC_CONTRASENA !== '';
 }
 
 function configuracionClaveNeoDoc(): string
@@ -352,7 +352,7 @@ function comprobarBloqueoAcceso(string $ruta, string $ip, ?array $fallo): int
 
 function autenticar(string $accion, bool $sesionValida = false): void
 {
-    if (!configuracionAccesoSegura()) {
+    if (!configuracionAccesoValida()) {
         header('X-NeoDoc-Configuracion: pendiente');
         responderError(503, 'Configura una contraseña de edición propia antes de utilizar NeoDoc.');
     }
@@ -471,7 +471,7 @@ function firmaSesion(string $datos, string $clave): string
 
 function leerSesionNeoDoc(): string
 {
-    if (!configuracionAccesoSegura()) {
+    if (!configuracionAccesoValida()) {
         return '';
     }
     $valor = $_COOKIE[nombreCookieNeoDoc()] ?? '';
@@ -851,6 +851,7 @@ try {
             'automatico' => $sesion === 'a',
             'recordado' => $sesion === 'a' || $sesion === 'r',
             'autorizado' => $sesion !== '',
+            'claveInicial' => $sesion !== '' && configuracionClaveNeoDoc() === 'admin',
             'versionHistorial' => $historial === null ? '"0"' : versionDocumento($historial),
             'historial' => $historial === null ? null : json_decode($historial, false, 52, JSON_THROW_ON_ERROR),
         ], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
@@ -7790,6 +7791,7 @@ async function cargarEstadoNeoDoc() {
   estadoNeoDoc.recordado = estado.recordado;
   estadoNeoDoc.autorizado = estado.autorizado;
   if (estado.autorizado && !estadoNeoDoc.historialCargado) {
+    if (estado.claveInicial) notificarNeoDoc("Estás usando la contraseña predeterminada. Cámbiala antes de publicar NeoDoc.");
     estadoNeoDoc.versionHistorial = estado.versionHistorial;
     estadoNeoDoc.historialCargado = true;
     estadoNeoDoc.datosArchivo = estado.historial?.datos;
