@@ -1,6 +1,6 @@
 # NeoDoc
 
-**Editor de documentos interactivos por bloques · Beta 2026.12.16**
+**Editor de documentos interactivos por bloques · Beta 2026.12.17**
 
 Crea una guía, unos apuntes o un manual con índice navegable, tablas, fórmulas, imágenes y contenido desplegable. Con la edición HTML, el documento y el editor viajan juntos en un archivo. Con la edición PHP, puedes publicar el documento en tu servidor y editarlo desde el navegador.
 
