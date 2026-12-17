@@ -3562,6 +3562,7 @@ body:not(.dark) #conten .ChatTwitter.ChatHangouts .neo-chat-trigger[data-chat-em
 #conten .ChatTwitter.ChatHangouts .Head { border-radius: 8px 8px 0 0; }
 
 /* Cita de un mensaje dentro de un chat. */
+#conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) .Content > :is(.User1,.User2)[data-neodoc-cita-id] { min-width: min(220px, 80%); }
 #conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) .neo-chat-cita { display: block; margin: 6px 8px; padding: 6px 9px; border-left: 3px solid currentColor; border-radius: 4px; background: #80808022; color: inherit; font: 12px/1.35 Arial, sans-serif; overflow-wrap: anywhere; }
 #conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) .neo-chat-cita strong { display: block; font-size: 11px; opacity: .8; }
 
