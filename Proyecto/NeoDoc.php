@@ -6,7 +6,7 @@ const NEODOC_CONTRASENA = '';
 const NEODOC_MAX_BYTES = 64 * 1024 * 1024;
 const NEODOC_HTML_START = '~\A<!doctype html>\s*<html\b[^>]*>\s*<head>~i';
 const NEODOC_META_REVISION = 'neodoc-revision';
-const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','uwX4AO/oSTO98mEv8SZ+vxSLp6Ta9VFH1WDzh01eAY8=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
+const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','c8BnStVuLOW94wPu00OV5OzM3lGbcWrqNeZxp99O6aw=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
 const NEODOC_HASHES_EVENTOS = [
     '+4LW3IHlfFfCw4u0EYp/K5YMIuHUJTsr+yIy8igl2YE=',
     'PoNgzA/RLWCV57HfHLFQffclt2BEkBvMGnDRpeKlGBU=',
@@ -15860,7 +15860,10 @@ function iniciarHistorialArchivo() {
     referencias: Object.fromEntries(Object.entries(estado.referencias).map(([id, version]) => [id, versiones.get(version)]))
   });
   historialDocumento.contenidos.unshift(...datos.contenidos.map((version) => ({ ...version, id: versiones.get(version.id) })));
-  historialDocumento.estructura.unshift(...datos.estructura.map((revision, indice) => ({
+  // El estado inicial corresponde al archivo abierto y ya existe en esta pestaña.
+  const inicio = historialDocumento.estructura[0]?.tipo === "Estado inicial" ? 1 : 0;
+  const revisiones = datos.estructura.filter(revision => revision.tipo !== "Estado inicial");
+  historialDocumento.estructura.splice(inicio, 0, ...revisiones.map((revision, indice) => ({
     ...trasladarEstado(revision),
     id: `archivo-revision-${indice + 1}`
   })));
@@ -15873,6 +15876,7 @@ function iniciarHistorialArchivo() {
   historialDocumento.posicionAcciones += anteriores.length;
   historialDocumento.acciones.forEach((accion, indice) => { accion.id = indice + 1; });
   historialDocumento.secuenciaAccion = historialDocumento.acciones.length;
+  podarVersionesSinReferencias(historialDocumento.contenidos);
   actualizarIndicesVersionesHistorial();
   renderizarHistorialDocumento();
 }
