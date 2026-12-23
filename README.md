@@ -142,13 +142,7 @@ Si abres el HTML desde el disco y aparece **Mostrar onda**, pulsa el botón y se
 
 ## Transcribir con ayuda de una IA
 
-Junto a los archivos de NeoDoc encontrarás [AGENTS.md](./AGENTS.md), una guía para asistentes que trabajan con el proyecto. Si tu herramienta no la lee automáticamente, adjúntala junto con el documento de destino y la fuente que quieras transcribir. Comparte únicamente la información necesaria.
-
-Ejemplo de petición para añadir una entrevista a un documento existente.
-
-> Lee AGENTS.md. Transcribe el audio al final de la sección «Entrevistas» de mi documento. Respeta los turnos de palabra y marca como [inaudible] los fragmentos que no se entiendan. Conserva los demás bloques, enlaces y archivos. Entrégame una copia editable y dime qué has podido comprobar.
-
-Para trabajar con una conversación, exporta el JSON desde el menú del chat. El formato `NeoDoc-chat` versión 2 conserva los mensajes, remitentes, fechas, adjuntos y citas. El formato `NeoDoc` versión 1 corresponde al documento completo. Importa cada uno desde su menú y revisa el resultado en una copia antes de sustituir el original.
+Puedes pedir a un asistente de IA que pase entrevistas, apuntes o conversaciones a un documento de NeoDoc. Entrégale el documento, el material y el archivo [AGENTS.md](./AGENTS.md), que contiene las instrucciones para la IA. Comparte solo la información necesaria y revisa el resultado en una copia antes de sustituir el original.
 
 ## Historial y recuperación
 
