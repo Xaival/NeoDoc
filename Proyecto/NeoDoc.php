@@ -6,7 +6,7 @@ const NEODOC_CONTRASENA = 'admin';
 const NEODOC_MAX_BYTES = 64 * 1024 * 1024;
 const NEODOC_HTML_START = '~\A<!doctype html>\s*<html\b[^>]*>\s*<head>~i';
 const NEODOC_META_REVISION = 'neodoc-revision';
-const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','4IPOzS2hQTx7QD2UWJpy214ShrbnplKoDdQQeFbXQKM=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
+const NEODOC_HASHES_SCRIPTS = ['7QQvwqcgTvEpWkDCSJhV2LB9uL4kMXoUqjN7NxnJ++I=','MBDczPM33BGzqQgGRcP4ZKlkwBUu80qPR+ZDKjNUeBA=','uzRvNzujgY2mMg3e+3JMCHIRD3UAU6VxMAaxG8k7YLU='];
 const NEODOC_HASHES_EVENTOS = [
     '+4LW3IHlfFfCw4u0EYp/K5YMIuHUJTsr+yIy8igl2YE=',
     'PoNgzA/RLWCV57HfHLFQffclt2BEkBvMGnDRpeKlGBU=',
@@ -272,7 +272,7 @@ function horaAcceso(int $timestamp): string
     return gmdate('Y-m-d\TH:i:s\Z', $timestamp);
 }
 
-// La lectura es pública, pero nunca se habilita edición con la clave de fábrica.
+// La lectura es pública. La clave de fábrica permite editar: cámbiala antes de publicar el archivo.
 function configuracionAccesoValida(): bool
 {
     if ((getenv('NEODOC_USERNAME') ?: NEODOC_USUARIO) === '') return false;
@@ -466,7 +466,7 @@ function migrarAuxiliaresNeoDoc(): void
 
 function firmaSesion(string $datos, string $clave): string
 {
-    return hash_hmac('sha256', $datos . "\n" . NEODOC_USUARIO . "\n" . configuracionClaveNeoDoc(), $clave);
+    return hash_hmac('sha256', $datos . "\n" . (getenv('NEODOC_USERNAME') ?: NEODOC_USUARIO) . "\n" . configuracionClaveNeoDoc(), $clave);
 }
 
 function leerSesionNeoDoc(): string
@@ -626,8 +626,35 @@ function atributoUrlPermitido(string $etiqueta, string $atributo, string $valor)
         && preg_match('~\Adata:(?:image/|audio/|video/|text/vtt[;,])~i', $valor) === 1;
 }
 
+// Devuelve el HTML con marcas aleatorias en lugar de los scripts originales y la huella de cada marca.
+function marcarScriptsNeoDoc(string $html): array
+{
+    $marcas = [];
+    $salida = '';
+    $posicion = 0;
+    while (($inicio = strpos($html, '<script>', $posicion)) !== false) {
+        $inicio += 8;
+        $fin = stripos($html, '</script', $inicio);
+        if ($fin === false) {
+            break;
+        }
+        $huella = hashCodigoNeoDoc(substr($html, $inicio, $fin - $inicio));
+        $salida .= substr($html, $posicion, $inicio - $posicion);
+        if (in_array($huella, NEODOC_HASHES_SCRIPTS, true)) {
+            $marca = 'neodoc' . bin2hex(random_bytes(16));
+            $marcas[$marca] = $huella;
+            $salida .= $marca;
+        } else {
+            $salida .= substr($html, $inicio, $fin - $inicio);
+        }
+        $posicion = $fin;
+    }
+    return [$salida . substr($html, $posicion), $marcas];
+}
+
 function documentoGuardable(string $html): bool
 {
+    $marcas = [];
     if (!validarContenido($html) || preg_match('//u', $html) !== 1
         || preg_match('/<\?(?:php\b|=)/i', $html) === 1) {
         return false;
@@ -638,6 +665,12 @@ function documentoGuardable(string $html): bool
     if (class_exists(\Dom\HTMLDocument::class)) {
         $documento = \Dom\HTMLDocument::createFromString($html, LIBXML_NOERROR, 'UTF-8');
     } else {
+        // Antes de PHP 8.4 el analizador altera el código que contiene etiquetas. Los scripts
+        // originales se reconocen antes por su huella y se sustituyen por marcas de un solo uso.
+        [$html, $marcas] = marcarScriptsNeoDoc($html);
+        if (count($marcas) !== count(NEODOC_HASHES_SCRIPTS)) {
+            return false;
+        }
         $documento = new DOMDocument();
         if (!$documento->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING)) {
             return false;
@@ -661,7 +694,7 @@ function documentoGuardable(string $html): bool
             } elseif ($elemento->getAttribute('id') === 'NeoDocCustomScript' && $elemento->getAttribute('type') === 'application/x-neodoc-script' && !$codigoPersonalizado && $elemento->attributes->length === 2 && strlen($elemento->textContent) <= 1398104 && base64_decode(trim($elemento->textContent), true) !== false) {
                 $codigoPersonalizado = true;
             } elseif ($elemento->attributes->length === 0) {
-                $scripts[] = hashCodigoNeoDoc($elemento->textContent);
+                $scripts[] = $marcas[$elemento->textContent] ?? hashCodigoNeoDoc($elemento->textContent);
             } else {
                 return false;
             }
@@ -1469,20 +1502,7 @@ body.View .menuEdicion {visibility: hidden;}
    ============================================================ */
 
 /* Optimización de memoria - Elementos descargados */
-.content.unloaded {
-	opacity: 0.6;
-	pointer-events: none;
-}
-.content.unloaded::after {
-	content: '';
-	position: absolute;
-	top: 0;
-	left: 0;
-	right: 0;
-	bottom: 0;
-	background: rgba(128, 128, 128, 0.1);
-	border: 2px dashed rgba(128, 128, 128, 0.3);
-}
+.content.unloaded { pointer-events: none; }
 
 /* 3.1 Secciones, columnas y seleccion */
 #conten.moveUP::after,
@@ -4067,7 +4087,7 @@ body.dark .neodoc-formula-opciones i.acento {
   body.Edit #conten :is(.desplegado, .desplegado-titulo):not([hidden]) { min-height:24px; position:relative; }
   body.compat-menu-abierto :is(.neodoc-table-axis-outline,.neodoc-table-axis-handle,.neodoc-table-axis-drop,.neodoc-table-axis-menu,.neodoc-table-axis-ghost) { visibility:hidden; pointer-events:none; }
 }
-#menu-lateral .indice #indice .H2{margin-left:18px}#menu-lateral .indice #indice .H3{margin-left:36px}#menu-lateral .indice #indice .H4{margin-left:54px}#menu-lateral .indice #indice .H5{margin-left:72px}#conten .seccion .contenido ol ol{list-style-type:lower-alpha}#conten .seccion .contenido ol ol ol{list-style-type:lower-roman}[data-neodoc-drop-active]{outline:3px dashed #1689e8!important;outline-offset:3px!important}#menu-lateral #indice a[aria-current="location"]{font-weight:inherit;color:#111!important}body.dark #menu-lateral #indice a[aria-current="location"]{color:#fff!important}#conten .content.texto > .contenido p + p{margin-top:var(--neodoc-espacio-parrafos,10px)}
+#menu-lateral .indice #indice .H2{margin-left:18px}#menu-lateral .indice #indice .H3{margin-left:36px}#menu-lateral .indice #indice .H4{margin-left:54px}#menu-lateral .indice #indice .H5{margin-left:72px}#conten .seccion .contenido ol ol{list-style-type:lower-alpha}#conten .seccion .contenido ol ol ol{list-style-type:lower-roman}[data-neodoc-drop-active]{outline:3px dashed #1689e8!important;outline-offset:3px!important}#menu-lateral #indice a[aria-current="location"]{font-weight:inherit;color:#111!important}body.dark #menu-lateral #indice a[aria-current="location"]{color:#fff!important}#conten .content.texto > .contenido p + p,#conten .content.texto > .contenido > :is(p,div) + :is(p,div){margin-top:var(--neodoc-espacio-parrafos,10px)}
 /* Campos de edición y controles numéricos. */
 #menuTap .EditarTap .info .campos-editar > :is(input, select, textarea) { box-sizing: border-box; }
 #menuTap .EditarTap .neodoc-cantidad { display: flex; align-items: stretch; gap: 6px; min-width: 0; width: 100%; }
@@ -4525,6 +4545,10 @@ body:not(.dark) #conten .ChatTwitter.ChatHangouts .neo-chat-trigger[data-chat-em
 
 /* Cita de un mensaje dentro de un chat. */
 #conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) .Content > :is(.User1,.User2)[data-neodoc-cita-id] { min-width: min(220px, 80%); }
+#conten .content :is(.ChatWassap,.ChatInsta,.ChatTwitter,.ChatHangouts) .Content { overflow-x: hidden; overflow-y: auto; min-width: 0; max-width: 100%; box-sizing: border-box; }
+#conten .content :is(.ChatWassap,.ChatInsta,.ChatTwitter,.ChatHangouts) .Content > :is(.User1,.User2) { box-sizing: border-box; overflow-wrap: anywhere; }
+#conten .content :is(.ChatWassap,.ChatInsta,.ChatTwitter,.ChatHangouts) .Content :is(p,a,blockquote,.neo-chat-message-text) { min-width: 0; overflow-wrap: anywhere; }
+#conten .content :is(.ChatWassap,.ChatInsta,.ChatTwitter,.ChatHangouts) .Content :is(img,video,audio,canvas) { min-width: 0; max-width: 100%; box-sizing: border-box; }
 #conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) .neo-chat-cita { display: block; margin: 6px 8px; padding: 6px 9px; border-left: 3px solid currentColor; border-radius: 4px; background: #80808022; color: inherit; font: 12px/1.35 Arial, sans-serif; overflow-wrap: anywhere; }
 #conten :is(.ChatWassap,.ChatInsta,.ChatTwitter) .neo-chat-cita strong { display: block; font-size: 11px; opacity: .8; }
 
@@ -4638,6 +4662,73 @@ body.Edit #conten .content > .ajustes.openConfig { z-index: 30; }
 .neodoc-table-axis-outline.neodoc-rango-tabla { background:rgba(22,137,232,.16); }
 .neodoc-table-axis-menu { box-sizing:border-box; max-height:calc(100dvh - 16px); overflow-y:auto; }
 .neodoc-table-axis-menu button { flex-shrink:0; }
+
+#conten{isolation:isolate}
+.cuerpo>.menu-superior{z-index:10}
+#neodoc-avisos>aside{position:relative;padding-right:2.5rem}
+#neodoc-avisos>aside button.cerrar-aviso,#neodoc-avisos #historial-conflicto button.cerrar-aviso{position:absolute;top:4px;right:4px;display:grid;place-items:center;width:30px;height:30px;margin:0;padding:0;border:0;border-radius:6px;background:transparent;color:var(--text-base);font:22px/1 sans-serif;cursor:pointer}
+#neodoc-avisos>aside button.cerrar-aviso:is(:hover,:focus-visible),#neodoc-avisos #historial-conflicto button.cerrar-aviso:is(:hover,:focus-visible){background:var(--button-opaco)}
+#menuTap .historial-item{min-width:0;flex-shrink:0;box-sizing:border-box}
+#menuTap .historial-item-texto{overflow-wrap:anywhere}
+#menuTap .historial-item.actual .historial-item-accion{opacity:1}
+#conten :is(.wa-audio-track,.ig-audio-track) .onda-local{position:absolute;z-index:1;left:50%;transform:translateX(-50%);width:max-content;max-width:100%;height:auto;padding:3px 6px;border-radius:6px;border:1px solid currentColor;background:var(--elemento-opaco);color:var(--text-base);font:12px/1.2 sans-serif;cursor:pointer}
+#conten,.desplegado{counter-reset:neo-lista}
+#conten .content.desplegable[data-neodoc-lista]{counter-increment:neo-lista}
+#conten .content.desplegable[data-neodoc-lista] > .contenido > .titulo > .arrow{display:inline-flex!important;align-items:center;justify-content:center;filter:none;background:none;opacity:1;transform:none;width:1.5em;min-width:1.5em}
+#conten .content.desplegable[data-neodoc-lista] > .contenido > .titulo > .arrow::before{content:'•';color:var(--text-base)}
+#conten .content.desplegable[data-neodoc-lista='numero'] > .contenido > .titulo > .arrow::before{content:counter(neo-lista) '.'}
+body.View #conten .content.desplegable[data-neodoc-lista] > .contenido > .titulo > .arrow{cursor:default}
+#conten .content.desplegable[data-neodoc-lista] > .desplegado{max-height:none!important;overflow:visible!important}
+#menuTap .nd-lista-icono{font-size:20px;line-height:1}
+body.View #conten .content.desplegable[data-neodoc-lista] > .contenido > .titulo > .arrow, body.Edit #conten .content.desplegable[data-neodoc-lista] > .contenido > .titulo > .arrow {transform:none!important;font-style:normal;background-image:none!important}
+body.View #conten .seccion:has(> .columna > .content.desplegable[data-neodoc-lista]) {margin:0;padding:0;background:transparent}
+body.View #conten .seccion .content.desplegable[data-neodoc-lista]{padding:0;background:transparent}
+body.View #conten .content.desplegable[data-neodoc-lista] > .contenido > .titulo{margin:0;padding:0}
+#conten .content.desplegable[data-neodoc-lista]{counter-increment:none}
+#conten .seccion:has(> .columna > .content.desplegable[data-neodoc-lista='numero']){counter-increment:neo-lista}
+#conten .content.desplegable[data-neodoc-lista] > .contenido > .titulo > .arrow{transition:none!important}
+body.View #conten .content.desplegable[data-neodoc-lista] > .desplegado:not(:has(> .seccion)){display:none}
+body.View #conten .content.desplegable[data-neodoc-lista] > .contenido{padding-top:0;padding-bottom:0}
+#conten .contenido :is(sup,sub){font-size:.75em;line-height:0}
+/* Secciones en modo lista: usan la viñeta y el número nativos, igual que las listas de un bloque de texto. */
+#conten,#conten .content > .desplegado{counter-reset:list-item neo-lista}
+#conten .content.desplegable[data-neodoc-lista] > .contenido > .titulo{display:block;position:relative;margin:0;padding:0}
+#conten .content.desplegable[data-neodoc-lista] > .contenido > .titulo > div{display:list-item;margin-left:20px;list-style:disc outside;counter-increment:list-item 0}
+#conten .content.desplegable[data-neodoc-lista] .desplegado .content.desplegable[data-neodoc-lista] > .contenido > .titulo > div{list-style-type:circle}
+#conten .content.desplegable[data-neodoc-lista] .desplegado .content.desplegable[data-neodoc-lista] .desplegado .content.desplegable[data-neodoc-lista] > .contenido > .titulo > div{list-style-type:square}
+#conten .content.desplegable[data-neodoc-lista='numero'][data-neodoc-lista] > .contenido > .titulo > div{list-style-type:decimal!important;counter-increment:list-item}
+#conten [data-neodoc-lista='numero'] > .desplegado [data-neodoc-lista='numero'][data-neodoc-lista] > .contenido > .titulo > div{list-style-type:lower-alpha!important}
+#conten [data-neodoc-lista='numero'] > .desplegado [data-neodoc-lista='numero'] > .desplegado [data-neodoc-lista='numero'][data-neodoc-lista] > .contenido > .titulo > div{list-style-type:lower-roman!important}
+#conten .content.desplegable[data-neodoc-lista='numero'][data-neodoc-numero] > .contenido > .titulo > div{counter-set:list-item var(--neo-numero)}
+#conten .content.desplegable[data-neodoc-lista][data-neodoc-lista] > .contenido > .titulo > .arrow{display:block!important;position:absolute;left:0;top:0;width:20px;min-width:0;height:1.5em;opacity:0}
+#conten .content.desplegable[data-neodoc-lista][data-neodoc-lista] > .contenido > .titulo > .arrow::before{content:none}
+body.View #conten .content.desplegable[data-neodoc-lista][data-neodoc-lista] > .contenido > .titulo > .arrow{display:none!important}
+#conten .content.desplegable[data-neodoc-lista] > .contenido:has(> .titulo) ~ .desplegado{width:calc(100% - 20px);margin:0 0 0 20px!important;contain:style}
+body.View #conten .seccion:has(> .columna > .content.texto > .contenido > :is(ul,ol):last-child):has(+ .seccion > .columna > .content.desplegable[data-neodoc-lista]) > .columna > .content.texto,body.View #conten .seccion:has(> .columna > .content.texto > .contenido > :is(ul,ol):last-child):has(+ .seccion > .columna > .content.desplegable[data-neodoc-lista]) > .columna > .content.texto > .contenido{padding-bottom:0}
+body.View #conten .seccion:has(> .columna > .content.desplegable[data-neodoc-lista]) + .seccion > .columna > .content.texto:has(> .contenido > :is(ul,ol):first-child),body.View #conten .seccion:has(> .columna > .content.desplegable[data-neodoc-lista]) + .seccion > .columna > .content.texto:has(> .contenido > :is(ul,ol):first-child) > .contenido{padding-top:0}
+body:not(.Edit) #conten > .seccion.seccion:not(:has(> .columna > .content.titulo)):has(> .columna > .content.desplegable[data-neodoc-lista]){content-visibility:visible}
+#menuTap .campo-modo-desplegable{display:flex;flex-direction:column;gap:8px}
+#menuTap .EditarTap .campos-editar > .campo-modo-desplegable{grid-column:1/-1!important;order:-1}
+#menuTap .campo-modo-desplegable[hidden],#menuTap .campo-numero-lista[hidden]{display:none!important}
+#menuTap .EditarTap .info .campo-modo-desplegable .image-action-tabs{grid-template-columns:repeat(3,1fr)}
+#menuTap .campo-numero-lista{display:flex;flex-direction:column;gap:6px}
+#menuTap .campo-numero-lista small{color:var(--text-secundario)}
+
+
+/* Carga progresiva: en lectura solo se calcula y dibuja lo cercano a la pantalla. Los títulos quedan fuera para que el índice sea exacto. */
+body:not(.Edit) #conten > .seccion:not(:has(> .columna > .content.titulo)) { content-visibility: auto; contain-intrinsic-block-size: auto 90px; overflow-clip-margin: 24px; }
+body:not(.Edit) #conten > .seccion:not(:has(> .columna > .content.titulo)):has(> .columna > .content.imagen) { contain-intrinsic-block-size: auto 220px; }
+body:not(.Edit) #conten > .seccion:not(:has(> .columna > .content.titulo)):has(> .columna > .content.custom) { contain-intrinsic-block-size: auto 640px; }
+#conten :is(.ChatWassap,.ChatInsta,.ChatTwitter,.ChatHangouts) { content-visibility: auto; contain-intrinsic-block-size: auto 620px; }
+/* Los cuatro chats miden lo mismo; la conversación ocupa lo que deja la cabecera. El alto se puede cambiar con --neodoc-chat-alto. */
+#conten .content :is(.ChatWassap,.ChatInsta,.ChatTwitter,.ChatHangouts) { display: flex; flex-direction: column; box-sizing: border-box; height: var(--neodoc-chat-alto, min(612px, calc(65vh + 62px))); }
+#conten .content :is(.ChatWassap,.ChatInsta,.ChatTwitter,.ChatHangouts) > .Head { flex: none; }
+#conten .content :is(.ChatWassap,.ChatInsta,.ChatTwitter,.ChatHangouts) > .Content { flex: 1 1 0; height: auto; min-height: 0; }
+/* Fuente y espaciado comparten fila a partes iguales. */
+#menuTap .ConfigTap .info .custom-style-panel { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#menuTap .ConfigTap .info .custom-style-panel > :not(.custom-body-config) { grid-column: 1 / -1; }
+#menuTap .ConfigTap .info .custom-body-config { justify-content: space-between; }
+#menuTap .ConfigTap .info .custom-body-config input { box-sizing: border-box; width: 100%; min-width: 0; }
 </style>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 550 650'%3E%3Crect fill='%23ebe7e0' width='550' height='650' rx='70' ry='70'/%3E%3Cpath fill='%23b9b9af' d='M0,80v-10C0,31.34,31.34,0,70,0h410c38.66,0,70,31.34,70,70v10H0Z'/%3E%3Crect fill='%23b9b9af' x='75' y='147.46' width='400' height='200' rx='50' ry='50'/%3E%3Crect fill='%23b9b9af' x='75' y='384.94' width='300' height='40' rx='20' ry='20'/%3E%3Crect fill='%23b9b9af' x='75' y='464.94' width='250' height='40' rx='20' ry='20'/%3E%3Cpath fill='%23ebe7e0' d='M304.64,238.66l-44.51-25.7c-6.77-3.91-15.24.98-15.24,8.8v51.4c0,7.82,8.47,12.71,15.24,8.8l44.51-25.7c6.77-3.91,6.77-13.69,0-17.6Z'/%3E%3C/svg%3E">
 <style>
@@ -4695,16 +4786,15 @@ body.Edit #conten .content > .ajustes.openConfig { z-index: 30; }
 #menuTap.edicion-con-pestanas .barraTitulo i.close {
   margin-left: clamp(2px, calc((100vw - 180px) / 8), 14px);
 }
-#neodoc-notificaciones {
-  position: fixed;
-  right: max(1rem, env(safe-area-inset-right));
-  bottom: max(1rem, env(safe-area-inset-bottom));
-  z-index: 2147483647;
-  width: min(25rem, calc(100vw - 2rem));
-  display: grid;
-  gap: .5rem;
-  pointer-events: none;
-}
+#neodoc-avisos{position:fixed;right:max(1rem,env(safe-area-inset-right));bottom:max(1rem,env(safe-area-inset-bottom));z-index:2147483647;width:min(25rem,calc(100vw - 2rem));display:flex;flex-direction:column;gap:.5rem;pointer-events:none;max-height:70dvh;overflow:auto}
+#neodoc-avisos>*{flex:none;min-width:0}
+#neodoc-avisos>aside{margin:0;pointer-events:auto;background:var(--elemento-opaco);border-radius:10px;border:1px solid var(--text-secundario);border-left:3px solid #03a9f4;box-shadow:0 6px 24px #0004}
+#neodoc-avisos>aside[hidden]{display:none}
+#neodoc-avisos #historial-conflicto button{margin:6px 0 0;display:block}
+#neodoc-notificaciones{display:grid;gap:.5rem}
+#neodoc-notificaciones:empty{display:none}
+#menu-lateral .nombre p[contenteditable="plaintext-only"]{outline:0}
+
 .neodoc-notificacion {
   display: flex;
   align-items: flex-start;
@@ -4782,11 +4872,11 @@ body.Edit #conten .content > .ajustes.openConfig { z-index: 30; }
       </div>
     </div>
 
-    <div class="cuerpo">
-      <aside id="historial-conflicto" hidden>
+    <div id="neodoc-avisos"><aside id="historial-conflicto" hidden>
         <span role="status">Otra pestaña guardó cambios. Esta pestaña conserva un borrador independiente.</span>
         <button type="button" onclick="ExportarJSON()">Exportar borrador</button>
-      </aside>
+      </aside></div>
+    <div class="cuerpo">
       <div class="menu-superior" id="menuEdicion">
         <div class="menuEdicion">
           <button title="Negrita (Ctrl+B)" class="opcion activo" id="negro" onclick="aplicarFormato('bold')"><i class="bold"></i></button>
@@ -4824,7 +4914,7 @@ body.Edit #conten .content > .ajustes.openConfig { z-index: 30; }
       </div>
 
       <!-- Texto -->
-      <div id="conten">
+      <div id="conten" data-indice-una-linea="">
 <div class="seccion"><div class="columna">
   <div class="content titulo" data-info="{&quot;tipo&quot;:&quot;titulo&quot;,&quot;nivel&quot;:&quot;1&quot;}">
     
@@ -4864,6 +4954,542 @@ body.Edit #conten .content > .ajustes.openConfig { z-index: 30; }
       </div>
     </div>
     <div class="contenido" contenteditable="false"><p>Ejemplos de todos los bloques disponibles. Utiliza el modo Edición para probar sus opciones.</p><p><strong>Negrita</strong>, <em>cursiva</em>, <u>subrayado</u>, <s>tachado</s> y <a href="https://example.com">enlace</a>.</p><p>Fórmula integrada en el texto: <span class="neodoc-formula" contenteditable="false" title="Editar fórmula"><span class="math"><span class="math-text" contenteditable="false">E</span><span class="dist dist-simbolo" contenteditable="false">=</span><span class="math-text" contenteditable="false">m</span><span class="dist dist-indices" contenteditable="false"><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false">c</span></span><span class="indices" contenteditable="false"><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false">2</span></span><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false"></span></span></span></span><span class="math-text" contenteditable="false"></span></span></span>.</p><ul><li>Primera tarea</li><li>Segunda tarea</li></ul><ol><li>Crear contenido</li><li>Editar y guardar</li></ol></div>
+  </div>
+</div></div>
+<div class="seccion"><div class="columna">
+  <div class="content texto" data-info="{&quot;tipo&quot;: &quot;texto&quot;}">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido" contenteditable="false"><p>Superíndice: x<sup>2</sup>. Subíndice: H<sub>2</sub>O. <span style="color: rgb(3, 169, 244);">Texto de color</span> y <span style="background-color: rgb(255, 213, 79); color: rgb(32, 32, 32);">texto resaltado</span>.</p><p style="text-align: center;">Párrafo centrado.</p><p style="text-align: right;">Párrafo alineado a la derecha.</p></div>
+  </div>
+</div></div>
+<div class="seccion"><div class="columna">
+  <div class="content titulo" data-info="{&quot;tipo&quot;:&quot;titulo&quot;,&quot;nivel&quot;:&quot;2&quot;}">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido">
+      <div class="titulo" id="H2_1"></div>
+      <h2 contenteditable="false" onmouseup="actualizarBotonesFormato()" onkeyup="UpdateTitulos()" style="padding-inline-start: min(1ch, 30%);">Títulos</h2>
+    </div>
+  </div>
+</div></div>
+<div class="seccion"><div class="columna">
+  <div class="content texto" data-info="{&quot;tipo&quot;: &quot;texto&quot;}">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido" contenteditable="false"><p>Hay cinco niveles. Cada título puede llevar otro texto o color en el índice y plegar su contenido.</p></div>
+  </div>
+</div></div>
+<div class="seccion"><div class="columna">
+  <div class="content titulo" data-info="{&quot;tipo&quot;:&quot;titulo&quot;,&quot;nivel&quot;:&quot;3&quot;}">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido">
+      <div class="titulo" id="H3_2"></div>
+      <h3 contenteditable="false" onmouseup="actualizarBotonesFormato()" onkeyup="UpdateTitulos()" style="padding-inline-start: min(2ch, 30%);">Título de nivel 3</h3>
+    </div>
+  </div>
+</div></div>
+<div class="seccion"><div class="columna">
+  <div class="content titulo" data-info="{&quot;tipo&quot;:&quot;titulo&quot;,&quot;nivel&quot;:&quot;4&quot;}">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido">
+      <div class="titulo" id="H4_3"></div>
+      <h4 contenteditable="false" onmouseup="actualizarBotonesFormato()" onkeyup="UpdateTitulos()" style="padding-inline-start: min(3ch, 30%);">Título de nivel 4</h4>
+    </div>
+  </div>
+</div></div>
+<div class="seccion"><div class="columna">
+  <div class="content titulo" data-info="{&quot;tipo&quot;:&quot;titulo&quot;,&quot;nivel&quot;:&quot;5&quot;}">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido">
+      <div class="titulo" id="H5_4"></div>
+      <h5 contenteditable="false" onmouseup="actualizarBotonesFormato()" onkeyup="UpdateTitulos()" style="padding-inline-start: min(4ch, 30%);">Título de nivel 5</h5>
+    </div>
+  </div>
+</div></div>
+<div class="seccion"><div class="columna">
+  <div class="content titulo" data-info="{&quot;tipo&quot;:&quot;titulo&quot;,&quot;nivel&quot;:&quot;3&quot;,&quot;textoIndice&quot;:&quot;Texto propio del índice&quot;,&quot;colorIndice&quot;:&quot;#03a9f4&quot;}">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido">
+      <div class="titulo" id="H3_5"></div>
+      <h3 contenteditable="false" onmouseup="actualizarBotonesFormato()" onkeyup="UpdateTitulos()" style="padding-inline-start: min(2ch, 30%);">Título con un texto más corto en el índice</h3>
+    </div>
+  </div>
+</div></div>
+<div class="seccion"><div class="columna">
+  <div class="content titulo" data-info="{&quot;tipo&quot;:&quot;titulo&quot;,&quot;nivel&quot;:&quot;3&quot;,&quot;desplegable&quot;:true}">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido">
+      <div class="titulo" id="H3_6"></div>
+      <h3 contenteditable="false" onmouseup="actualizarBotonesFormato()" onkeyup="UpdateTitulos()" style="padding-inline-start: min(2ch, 30%);">Título desplegable</h3>
+    <button type="button" class="titulo-desplegable-boton" aria-label="Contraer título" aria-expanded="true">▾</button></div>
+  <div class="desplegado-titulo"><div class="seccion"><div class="columna">
+  <div class="content texto" data-info="{&quot;tipo&quot;: &quot;texto&quot;}">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido" contenteditable="false"><p>Pulsa la flecha del título para mostrar u ocultar este contenido.</p></div>
+  </div>
+</div></div></div></div>
+</div></div>
+<div class="seccion"><div class="columna">
+  <div class="content titulo" data-info="{&quot;tipo&quot;:&quot;titulo&quot;,&quot;nivel&quot;:&quot;2&quot;}">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido">
+      <div class="titulo" id="H2_7"></div>
+      <h2 contenteditable="false" onmouseup="actualizarBotonesFormato()" onkeyup="UpdateTitulos()" style="padding-inline-start: min(1ch, 30%);">Listas con secciones</h2>
+    </div>
+  </div>
+</div></div>
+<div class="seccion"><div class="columna">
+  <div class="content texto" data-info="{&quot;tipo&quot;: &quot;texto&quot;}">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido" contenteditable="false"><p>Se ven igual que las listas de un texto, pero cada elemento puede contener otros bloques. El modo se elige en <strong>Editar</strong> › <strong>Mostrar como</strong>.</p></div>
+  </div>
+</div></div>
+<div class="seccion"><div class="columna">
+  <div class="content desplegable" data-info="{&quot;tipo&quot;: &quot;desplegable&quot;}" data-neodoc-classes="" data-neodoc-lista="vineta">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido">
+      <div class="titulo active">
+        <i class="arrow" title="Cambiar entre viñeta y numeración" role="button" tabindex="0"></i>
+        <div contenteditable="false" onmouseup="actualizarBotonesFormato()">Elemento con viñeta</div>
+      </div>
+    </div>
+    <div class="desplegado" style="max-height: max-content; overflow: visible;"></div>
+  </div>
+</div></div>
+<div class="seccion"><div class="columna">
+  <div class="content desplegable" data-info="{&quot;tipo&quot;: &quot;desplegable&quot;}" data-neodoc-classes="" data-neodoc-lista="vineta">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido">
+      <div class="titulo active">
+        <i class="arrow" title="Cambiar entre viñeta y numeración" role="button" tabindex="0"></i>
+        <div contenteditable="false" onmouseup="actualizarBotonesFormato()">Viñeta con otra lista dentro</div>
+      </div>
+    </div>
+    <div class="desplegado" style="max-height: max-content; overflow: visible;"><div class="seccion"><div class="columna">
+  <div class="content desplegable" data-info="{&quot;tipo&quot;: &quot;desplegable&quot;}" data-neodoc-classes="" data-neodoc-lista="vineta">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido">
+      <div class="titulo active">
+        <i class="arrow" title="Cambiar entre viñeta y numeración" role="button" tabindex="0"></i>
+        <div contenteditable="false" onmouseup="actualizarBotonesFormato()">Segundo nivel</div>
+      </div>
+    </div>
+    <div class="desplegado" style="max-height: max-content; overflow: visible;"><div class="seccion"><div class="columna">
+  <div class="content desplegable" data-info="{&quot;tipo&quot;: &quot;desplegable&quot;}" data-neodoc-classes="" data-neodoc-lista="vineta">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido">
+      <div class="titulo active">
+        <i class="arrow" title="Cambiar entre viñeta y numeración" role="button" tabindex="0"></i>
+        <div contenteditable="false" onmouseup="actualizarBotonesFormato()">Tercer nivel</div>
+      </div>
+    </div>
+    <div class="desplegado" style="max-height: max-content; overflow: visible;"></div>
+  </div>
+</div></div></div>
+  </div>
+</div></div></div>
+  </div>
+</div></div>
+<div class="seccion"><div class="columna">
+  <div class="content desplegable" data-info="{&quot;tipo&quot;: &quot;desplegable&quot;}" data-neodoc-classes="" data-neodoc-lista="vineta">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido">
+      <div class="titulo active">
+        <i class="arrow" title="Cambiar entre viñeta y numeración" role="button" tabindex="0"></i>
+        <div contenteditable="false" onmouseup="actualizarBotonesFormato()">Viñeta con un texto y una imagen</div>
+      </div>
+    </div>
+    <div class="desplegado" style="max-height: max-content; overflow: visible;"><div class="seccion"><div class="columna">
+  <div class="content texto" data-info="{&quot;tipo&quot;: &quot;texto&quot;}">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido" contenteditable="false"><p>Este párrafo y la imagen pertenecen al elemento.</p></div>
+  </div>
+</div></div><div class="seccion"><div class="columna">
+  <div class="content imagen" data-info="{&quot;tipo&quot;:&quot;imagen&quot;,&quot;contenido&quot;:&quot;base64&quot;,&quot;accionImagen&quot;:&quot;visor&quot;}" data-neodoc-classes="">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido" data-neodoc-align="center"><img alt="Paisaje ilustrado de ejemplo" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA4MDAgNDQwIj48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9InNreSIgeDI9IjAiIHkyPSIxIj48c3RvcCBzdG9wLWNvbG9yPSIjMTkzZDVmIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNzhiNWQ0Ii8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHJlY3Qgd2lkdGg9IjgwMCIgaGVpZ2h0PSI0NDAiIGZpbGw9InVybCgjc2t5KSIvPjxjaXJjbGUgY3g9IjYzNSIgY3k9IjEwNSIgcj0iNTEiIGZpbGw9IiNmZmUyYTEiLz48cGF0aCBkPSJNMCAzNTAgMjIwIDEyNSA0MjAgMzUwIDU2MCAxODUgODAwIDM2MFY0NDBIMFoiIGZpbGw9IiMzMDRlNjYiLz48cGF0aCBkPSJNMCAzODAgMTgwIDI3NSAzNjAgMzc1IDUyMCAzMDAgODAwIDQwMFY0NDBIMFoiIGZpbGw9IiMyMDNhMzYiLz48dGV4dCB4PSI0MDAiIHk9IjQxMCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC1mYW1pbHk9IkFyaWFsIiBmb250LXNpemU9IjI0IiBmaWxsPSJ3aGl0ZSI+TmVvRG9jIMK3IEltYWdlbiBkZSBlamVtcGxvPC90ZXh0Pjwvc3ZnPg==" style="width: 200px; max-width: 100%;" tabindex="0" role="button" aria-label="Abrir imagen ampliada"></div>
+  </div>
+</div></div></div>
+  </div>
+</div></div>
+<div class="seccion"><div class="columna">
+  <div class="content desplegable" data-info="{&quot;tipo&quot;: &quot;desplegable&quot;}" data-neodoc-classes="" data-neodoc-lista="numero">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido">
+      <div class="titulo active">
+        <i class="arrow" title="Cambiar entre viñeta y numeración" role="button" tabindex="0"></i>
+        <div contenteditable="false" onmouseup="actualizarBotonesFormato()">Primer paso</div>
+      </div>
+    </div>
+    <div class="desplegado" style="max-height: max-content; overflow: visible;"></div>
+  </div>
+</div></div>
+<div class="seccion"><div class="columna">
+  <div class="content desplegable" data-info="{&quot;tipo&quot;: &quot;desplegable&quot;}" data-neodoc-classes="" data-neodoc-lista="numero">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido">
+      <div class="titulo active">
+        <i class="arrow" title="Cambiar entre viñeta y numeración" role="button" tabindex="0"></i>
+        <div contenteditable="false" onmouseup="actualizarBotonesFormato()">Segundo paso, con apartados</div>
+      </div>
+    </div>
+    <div class="desplegado" style="max-height: max-content; overflow: visible;"><div class="seccion"><div class="columna">
+  <div class="content desplegable" data-info="{&quot;tipo&quot;: &quot;desplegable&quot;}" data-neodoc-classes="" data-neodoc-lista="numero">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido">
+      <div class="titulo active">
+        <i class="arrow" title="Cambiar entre viñeta y numeración" role="button" tabindex="0"></i>
+        <div contenteditable="false" onmouseup="actualizarBotonesFormato()">Apartado</div>
+      </div>
+    </div>
+    <div class="desplegado" style="max-height: max-content; overflow: visible;"></div>
+  </div>
+</div></div><div class="seccion"><div class="columna">
+  <div class="content desplegable" data-info="{&quot;tipo&quot;: &quot;desplegable&quot;}" data-neodoc-classes="" data-neodoc-lista="numero">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido">
+      <div class="titulo active">
+        <i class="arrow" title="Cambiar entre viñeta y numeración" role="button" tabindex="0"></i>
+        <div contenteditable="false" onmouseup="actualizarBotonesFormato()">Otro apartado</div>
+      </div>
+    </div>
+    <div class="desplegado" style="max-height: max-content; overflow: visible;"></div>
+  </div>
+</div></div></div>
+  </div>
+</div></div>
+<div class="seccion"><div class="columna">
+  <div class="content desplegable" data-info="{&quot;tipo&quot;: &quot;desplegable&quot;}" data-neodoc-classes="" data-neodoc-lista="numero" data-neodoc-numero="10" style="--neo-numero: 10;">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido">
+      <div class="titulo active">
+        <i class="arrow" title="Cambiar entre viñeta y numeración" role="button" tabindex="0"></i>
+        <div contenteditable="false" onmouseup="actualizarBotonesFormato()">Paso con el número 10 puesto a mano</div>
+      </div>
+    </div>
+    <div class="desplegado" style="max-height: max-content; overflow: visible;"></div>
+  </div>
+</div></div>
+<div class="seccion"><div class="columna">
+  <div class="content desplegable" data-info="{&quot;tipo&quot;: &quot;desplegable&quot;}" data-neodoc-classes="" data-neodoc-lista="numero">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido">
+      <div class="titulo active">
+        <i class="arrow" title="Cambiar entre viñeta y numeración" role="button" tabindex="0"></i>
+        <div contenteditable="false" onmouseup="actualizarBotonesFormato()">El siguiente continúa en el 11</div>
+      </div>
+    </div>
+    <div class="desplegado" style="max-height: max-content; overflow: visible;"></div>
   </div>
 </div></div>
 <div class="seccion"><div class="columna">
@@ -4910,7 +5536,7 @@ body.Edit #conten .content > .ajustes.openConfig { z-index: 30; }
         <div contenteditable="false" onmouseup="actualizarBotonesFormato()">Material complementario</div>
       </div>
     </div>
-    <div class="desplegado" style="max-height: 0px; overflow: hidden;">
+    <div class="desplegado" style="max-height: 0; overflow: hidden;">
       <div class="seccion">
         <div class="columna">
   <div class="content texto" data-info="{&quot;tipo&quot;: &quot;texto&quot;}">
@@ -4972,6 +5598,44 @@ body.Edit #conten .content > .ajustes.openConfig { z-index: 30; }
         <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
       </div>
     </div><div class="contenido" contenteditable="false">Este segundo bloque pertenece a la misma agrupación.</div></div></div></div></div></div></div></div>
+<div class="seccion"><div class="columna">
+  <div class="content agrupacion" data-info="{&quot;tipo&quot;:&quot;agrupacion&quot;}" style="--neodoc-fondo-contenedor: #1d4e6b; --neodoc-color-contenedor: #ffffff;" data-neodoc-classes="">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido" aria-hidden="true"></div>
+    <div class="agrupados"><div class="seccion"><div class="columna">
+  <div class="content texto" data-info="{&quot;tipo&quot;: &quot;texto&quot;}">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido" contenteditable="false"><p><strong>Agrupación con colores propios</strong></p><p>El fondo y el texto se cambian en Editar.</p></div>
+  </div>
+</div></div></div>
+  </div>
+</div></div>
 <div class="seccion"><div class="columna"><div class="content pestanas" data-info="{&quot;tipo&quot;:&quot;pestanas&quot;}"><div class="conf">
       <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
       <i class="drag" draggable="true" ondragstart="iniciarArrastre(event)"></i>
@@ -5427,6 +6091,61 @@ body.Edit #conten .content > .ajustes.openConfig { z-index: 30; }
   </div>
 </div></div>
 <div class="seccion"><div class="columna">
+  <div class="content texto" data-info="{&quot;tipo&quot;: &quot;texto&quot;}">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido" contenteditable="false"><p>La misma tabla con otro diseño: columnas alternas, líneas verticales y marco.</p></div>
+  </div>
+</div></div>
+<div class="seccion"><div class="columna"><div class="content tabla" data-info="{&quot;tipo&quot;: &quot;tabla&quot;}">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" draggable="true" ondragstart="iniciarArrastre(event)"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido" data-neodoc-align="center">
+      <!-- Contenido aquí -->
+      <table data-neodoc-alternate="columns" data-neodoc-border-frame="true" data-neodoc-border-horizontal="true" data-neodoc-border-vertical="true" data-neodoc-header-left="false" data-neodoc-header-top="true" data-neodoc-table-design="" style="--neodoc-table-header-light: #d8d2c8; --neodoc-table-header-dark: #2a2a2a; --neodoc-table-base-light: #e4ded4; --neodoc-table-base-dark: #171717; --neodoc-table-alternate-light: #dcd5ca; --neodoc-table-alternate-dark: #202020; --neodoc-table-border-light: #b3aa9d; --neodoc-table-border-dark: #4a4a4a; --neodoc-table-border-width: 1px;"><tbody>
+        <tr>
+        <th contenteditable="false" data-neodoc-header="" onmouseup="actualizarBotonesFormato()">Producto</th>
+        <th contenteditable="false" data-neodoc-header="" onmouseup="actualizarBotonesFormato()">Cantidad</th>
+        <th contenteditable="false" data-neodoc-header="" onmouseup="actualizarBotonesFormato()">Precio</th>
+        </tr>
+        <tr>
+        <td contenteditable="false" onmouseup="actualizarBotonesFormato()">Cuaderno</td>
+        <td contenteditable="false" onmouseup="actualizarBotonesFormato()">3</td>
+        <td contenteditable="false" onmouseup="actualizarBotonesFormato()">4,50 €</td>
+        </tr>
+        <tr>
+        <td contenteditable="false" onmouseup="actualizarBotonesFormato()">Bolígrafo</td>
+        <td contenteditable="false" onmouseup="actualizarBotonesFormato()">5</td>
+        <td contenteditable="false" onmouseup="actualizarBotonesFormato()">1,20 €</td>
+        </tr>
+      </tbody></table>
+    </div>
+  </div></div></div>
+<div class="seccion"><div class="columna">
   <div class="content titulo" data-info="{&quot;tipo&quot;:&quot;titulo&quot;,&quot;nivel&quot;:&quot;2&quot;}">
     
     <div class="conf">
@@ -5515,6 +6234,44 @@ body.Edit #conten .content > .ajustes.openConfig { z-index: 30; }
   </div>
 </div></div>
 <div class="seccion"><div class="columna">
+  <div class="content texto" data-info="{&quot;tipo&quot;: &quot;texto&quot;}">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido" contenteditable="false"><p>Imagen de 200 px de ancho que abre un enlace al pulsarla.</p></div>
+  </div>
+</div></div>
+<div class="seccion"><div class="columna">
+  <div class="content imagen" data-info="{&quot;tipo&quot;:&quot;imagen&quot;,&quot;contenido&quot;:&quot;base64&quot;,&quot;accionImagen&quot;:&quot;enlace&quot;,&quot;enlaceImagen&quot;:&quot;https://example.com&quot;}" data-neodoc-classes="">
+    
+    <div class="conf">
+      <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
+      <i class="drag" ondragstart="iniciarArrastre(event)" draggable="true"></i>
+    </div>
+    <div class="ajustes">
+      <i class="configuracion" role="button" tabindex="0" aria-label="Opciones del bloque" onclick="abrirConfig(this)"></i>
+      <div class="configura">
+        <div role="button" tabindex="0" onclick="openTap(this, 'Editar')"><i class="edit"></i> Editar</div>
+        <div onclick="openTap(this, 'Contenido')"><i class="conte"></i> Contenido</div>
+        <div role="button" tabindex="0" onclick="duplicarContenido(this)"><i class="dup"></i> Duplicar</div>
+        <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
+      </div>
+    </div>
+    <div class="contenido" data-neodoc-align="center"><a href="https://example.com"><img alt="Paisaje ilustrado de ejemplo" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA4MDAgNDQwIj48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9InNreSIgeDI9IjAiIHkyPSIxIj48c3RvcCBzdG9wLWNvbG9yPSIjMTkzZDVmIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNzhiNWQ0Ii8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHJlY3Qgd2lkdGg9IjgwMCIgaGVpZ2h0PSI0NDAiIGZpbGw9InVybCgjc2t5KSIvPjxjaXJjbGUgY3g9IjYzNSIgY3k9IjEwNSIgcj0iNTEiIGZpbGw9IiNmZmUyYTEiLz48cGF0aCBkPSJNMCAzNTAgMjIwIDEyNSA0MjAgMzUwIDU2MCAxODUgODAwIDM2MFY0NDBIMFoiIGZpbGw9IiMzMDRlNjYiLz48cGF0aCBkPSJNMCAzODAgMTgwIDI3NSAzNjAgMzc1IDUyMCAzMDAgODAwIDQwMFY0NDBIMFoiIGZpbGw9IiMyMDNhMzYiLz48dGV4dCB4PSI0MDAiIHk9IjQxMCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC1mYW1pbHk9IkFyaWFsIiBmb250LXNpemU9IjI0IiBmaWxsPSJ3aGl0ZSI+TmVvRG9jIMK3IEltYWdlbiBkZSBlamVtcGxvPC90ZXh0Pjwvc3ZnPg==" style="width: 200px; max-width: 100%;"></a></div>
+  </div>
+</div></div>
+<div class="seccion"><div class="columna">
   <div class="content multimedia" data-info="{&quot;tipo&quot;:&quot;multimedia&quot;,&quot;contenido&quot;:&quot;base64&quot;}" id="elem-ewxdbhwnb">
     
     <div class="conf">
@@ -5532,7 +6289,7 @@ body.Edit #conten .content > .ajustes.openConfig { z-index: 30; }
     </div>
     <div class="contenido" style="">
       <!-- Contenido aquí -->
-      <audio controls="" preload="none"><source src="data:audio/wav;base64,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" type="audio/wav"></audio>
+      <audio controls="" preload="none"><source src="data:audio/mpeg;base64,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" type="audio/mpeg"></audio>
     </div>
   </div>
 </div></div>
@@ -5641,7 +6398,7 @@ body.Edit #conten .content > .ajustes.openConfig { z-index: 30; }
       </div>
     </div><div class="contenido"><div class="ChatWassap"><div class="Head"><span class="chat-avatar"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="#d5d9dd"/><circle cx="24" cy="18" r="9" fill="#fff"/><path d="M8 42c2-9 8-13 16-13s14 4 16 13a24 24 0 0 1-32 0" fill="#fff"/></svg></span><div class="chat-head-name"><strong>Usuario</strong></div></div><div class="Content">
 <p class="chat-fecha" data-chat-fecha="2026-12-01" data-chat-owned="1">01/12/2026</p>
-<div class="User2" data-chat-fecha="2026-12-01" data-chat-hora="10:00"><p>Hola, te enseño algunas cosas.<span class="chat-hora">10:00</span></p></div>
+<div data-neodoc-mensaje-id="ejemplo-saludo" class="User2" data-chat-fecha="2026-12-01" data-chat-hora="10:00"><p>Hola, te enseño algunas cosas.<span class="chat-hora">10:00</span></p></div>
 <div class="User1" data-chat-fecha="2026-12-01" data-chat-hora="10:01"><p>¡Perfecto! Aquí tienes mi respuesta.<span class="chat-hora">10:01 <span class="chat-visto" aria-label="Leído"></span></span></p></div>
 <div class="User2" data-chat-fecha="2026-12-01" data-chat-hora="10:02"><img data-neodoc-visor="" src="https://unsplash.it/800/500/" alt="Imagen de ejemplo" loading="lazy"><p>Esta es mi imagen.<span class="chat-hora">10:02</span></p></div>
 <div class="User1" data-chat-fecha="2026-12-01" data-chat-hora="10:03"><img data-neodoc-visor="" src="https://unsplash.it/800/500/" alt="Imagen de ejemplo" loading="lazy"><p>Y esta es la mía.<span class="chat-hora">10:03 <span class="chat-visto" aria-label="Leído"></span></span></p></div>
@@ -5663,6 +6420,7 @@ body.Edit #conten .content > .ajustes.openConfig { z-index: 30; }
               <button type="button" class="wa-audio-speed" aria-label="Velocidad de reproducción: 1×">1</button>
             </div>
           </div></div>
+<div class="User1" data-chat-fecha="2026-12-01" data-chat-hora="10:08" data-neodoc-mensaje-id="ejemplo-respuesta" data-neodoc-cita-id="ejemplo-saludo"><blockquote class="neo-chat-cita"><strong>Usuario</strong><span>Hola, te enseño algunas cosas.</span></blockquote><p>Pulsa la cita para ir al mensaje original.<span class="chat-hora">10:08 <span class="chat-visto" aria-label="Leído"></span></span></p></div>
 </div></div></div></div></div></div>
 <div class="seccion"><div class="columna"><div class="content custom" data-info="{&quot;tipo&quot;:&quot;custom&quot;,&quot;nombrePlantilla&quot;:&quot;Instagram&quot;}"><div class="conf">
       <i class="add" role="button" tabindex="0" aria-label="Añadir bloque" onclick="openTap(this, 'Add')"></i>
@@ -5821,6 +6579,20 @@ body.Edit #conten .content > .ajustes.openConfig { z-index: 30; }
               </div>
               <div class="campo-lenguaje-codigo" hidden=""></div>
               <div class="campo-tabla" hidden=""></div>
+
+              <div class="campo-modo-desplegable" hidden="">
+                <label>Mostrar como</label>
+                <div class="image-action-tabs" role="group" aria-label="Modo del desplegable">
+                  <button type="button" data-modo-lista="normal" aria-pressed="true">Desplegable</button>
+                  <button type="button" data-modo-lista="vineta" aria-pressed="false">Viñeta</button>
+                  <button type="button" data-modo-lista="numero" aria-pressed="false">Numerada</button>
+                </div>
+                <div class="campo-numero-lista" hidden="">
+                  <label for="numero-lista">Número</label>
+                  <input id="numero-lista" name="numeroLista" type="number" step="1" placeholder="Automático">
+                  <small>Déjalo vacío para continuar la numeración. Los siguientes seguirán desde este número.</small>
+                </div>
+              </div>
 
               <div class="campo-alineacion" hidden="">
                 <label for="contentAlignment">Alinear contenido</label>
@@ -6024,7 +6796,7 @@ body.Edit #conten .content > .ajustes.openConfig { z-index: 30; }
           <textarea id="CustomScriptEdit" aria-label="JavaScript personalizado" placeholder="JavaScript que se ejecuta al cargar la página." hidden></textarea>
           </div>
           <div class="config-tab-panel" id="config-panel-ayuda" role="tabpanel" aria-labelledby="config-tab-ayuda" hidden>
-            <div class="ayuda-cabecera"><h2>NeoDoc</h2><span class="ayuda-version">Beta 2026.12.17</span></div>
+            <div class="ayuda-cabecera"><h2>NeoDoc</h2><span class="ayuda-version">Beta 2026.12.23</span></div>
             <p>NeoDoc es un editor de documentos por bloques que funciona en el navegador. Puedes combinar texto, imágenes, tablas y contenido multimedia, reorganizar las secciones y guardar el documento como una página web.</p>
             <div class="ayuda-enlaces">
               <a href="https://github.com/Xaival/NeoDoc" target="_blank" rel="noopener noreferrer">Ver proyecto en GitHub</a>
@@ -6403,7 +7175,7 @@ body:not(.dark) #conten .ChatTwitter .Head { background:#3fabf3; color:#0f1419; 
 }
 </style>
 <script id="NeoDocCustomTemplates" type="application/x-neodoc-templates">W10=</script>
-<script id="NeoDocCustomScript" type="application/x-neodoc-script">Ly8gUmVwcm9kdWN0b3JlcyBkZSBhdWRpbyBkZSBsb3MgZWplbXBsb3MgcGVyc29uYWxpemFkb3MgZGUgV2hhdHNBcHAgZSBJbnN0YWdyYW0uCigoKSA9PiB7CiAgaWYgKHdpbmRvdy5fX25lb0RvY1doYXRzQXVkaW9JbnN0YWxhZG8pIHJldHVybjsKICB3aW5kb3cuX19uZW9Eb2NXaGF0c0F1ZGlvSW5zdGFsYWRvID0gdHJ1ZTsKLy8gUmV0aXJhIGRlIGxhcyBjb3BpYXMgZWwgZXN0YWRvIHRlbXBvcmFsIGRlIHJlcHJvZHVjY2nDs24gZGUgbG9zIGNoYXRzLgpkb2N1bWVudC5hZGRFdmVudExpc3RlbmVyKCJuZW9kb2M6bm9ybWFsaXphci1jb3BpYSIsIChldmVudG8pID0+IHsKICBjb25zdCByYWl6ID0gZXZlbnRvLmRldGFpbDsKICBpZiAoIXJhaXo/LnF1ZXJ5U2VsZWN0b3JBbGwpIHJldHVybjsKICByYWl6LnF1ZXJ5U2VsZWN0b3JBbGwoJy5uZW8tY2hhdC1kb2NrW2RhdGEtbmVvZG9jLXRlbXBvcmFsXSwgLm5lby1jaGF0LXRvb2xiYXJbZGF0YS1uZW9kb2MtdGVtcG9yYWxdJykuZm9yRWFjaChuID0+IG4ucmVtb3ZlKCkpOwogIHJhaXoucXVlcnlTZWxlY3RvckFsbCgnLkNoYXRXYXNzYXAgLkhlYWQgLmNoYXQtaGVhZC1uYW1lIHN0cm9uZywgOmlzKC5DaGF0SW5zdGEsLkNoYXRUd2l0dGVyKSAuSGVhZCA+IHAnKS5mb3JFYWNoKG4gPT4gbi5yZW1vdmVBdHRyaWJ1dGUoJ2NvbnRlbnRlZGl0YWJsZScpKTsKICByYWl6LnF1ZXJ5U2VsZWN0b3JBbGwoJy5DaGF0V2Fzc2FwIC53YS1hdWRpbywgOmlzKC5DaGF0SW5zdGEsLkNoYXRUd2l0dGVyKSAuaWctYXVkaW8nKS5mb3JFYWNoKHJlcHJvZHVjdG9yID0+IHsKICAgIHJlcHJvZHVjdG9yLmNsYXNzTGlzdC5yZW1vdmUoJ2lzLXJlYWR5JywgJ2lzLXBsYXlpbmcnKTsKICAgIHJlcHJvZHVjdG9yLnN0eWxlLnJlbW92ZVByb3BlcnR5KCctLXdhLXByb2dyZXNzJyk7CiAgICBpZiAoIXJlcHJvZHVjdG9yLmdldEF0dHJpYnV0ZSgnc3R5bGUnKT8udHJpbSgpKSByZXByb2R1Y3Rvci5yZW1vdmVBdHRyaWJ1dGUoJ3N0eWxlJyk7CiAgICByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yQWxsKCcud2EtYXVkaW8td2F2ZSwgLmlnLWF1ZGlvLXdhdmUnKS5mb3JFYWNoKG4gPT4geyBuLnJlbW92ZUF0dHJpYnV0ZSgnd2lkdGgnKTsgbi5yZW1vdmVBdHRyaWJ1dGUoJ2hlaWdodCcpOyB9KTsKICAgIHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3JBbGwoJy53YS1hdWRpby10cmFjaywgLmlnLWF1ZGlvLXRyYWNrJykuZm9yRWFjaChuID0+IG4ucmVtb3ZlQXR0cmlidXRlKCd0aXRsZScpKTsKICAgIHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3JBbGwoJy53YS1hdWRpby1zZWVrLCAuaWctYXVkaW8tc2VlaycpLmZvckVhY2gobiA9PiB7IG4udmFsdWU9JzAnOyBuLnNldEF0dHJpYnV0ZSgndmFsdWUnLCcwJyk7IG4uc2V0QXR0cmlidXRlKCdhcmlhLXZhbHVldGV4dCcsJzA6MDAnKTsgfSk7CiAgICByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yQWxsKCcud2EtYXVkaW8tY3VycmVudCwgLmlnLWF1ZGlvLWR1cmF0aW9uJykuZm9yRWFjaChuID0+IG4udGV4dENvbnRlbnQ9JzA6MDAnKTsKICAgIHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3JBbGwoJy53YS1hdWRpby1wbGF5LCAuaWctYXVkaW8tcGxheScpLmZvckVhY2gobiA9PiBuLnNldEF0dHJpYnV0ZSgnYXJpYS1sYWJlbCcsJ1JlcHJvZHVjaXIgYXVkaW8nKSk7CiAgICByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yQWxsKCcud2EtYXVkaW8tc3BlZWQnKS5mb3JFYWNoKG4gPT4geyBuLnRleHRDb250ZW50PScxJzsgbi5zZXRBdHRyaWJ1dGUoJ2FyaWEtbGFiZWwnLCdWZWxvY2lkYWQgZGUgcmVwcm9kdWNjacOzbjogMcOXJyk7IH0pOwogIH0pOwp9KTsKICBjb25zdCBzZWxlY3RvciA9ICIjY29udGVuIC5DaGF0V2Fzc2FwIC53YS1hdWRpbyI7CiAgY29uc3Qgc2VsZWN0b3JJbnN0YWdyYW0gPSAiI2NvbnRlbiA6aXMoLkNoYXRJbnN0YSwuQ2hhdFR3aXR0ZXIpIC5pZy1hdWRpbyI7CiAgY29uc3QgZm9ybWF0byA9IChzZWd1bmRvcykgPT4gewogICAgaWYgKCFOdW1iZXIuaXNGaW5pdGUoc2VndW5kb3MpIHx8IHNlZ3VuZG9zIDwgMCkgcmV0dXJuICIwOjAwIjsKICAgIGNvbnN0IHRvdGFsID0gTWF0aC5mbG9vcihzZWd1bmRvcyksIGhvcmFzID0gTWF0aC5mbG9vcih0b3RhbCAvIDM2MDApOwogICAgY29uc3QgbWludXRvcyA9IE1hdGguZmxvb3IodG90YWwgLyA2MCkgJSA2MCwgcmVzdG8gPSBTdHJpbmcodG90YWwgJSA2MCkucGFkU3RhcnQoMiwgIjAiKTsKICAgIHJldHVybiBob3JhcyA/IGAke2hvcmFzfToke1N0cmluZyhtaW51dG9zKS5wYWRTdGFydCgyLCAiMCIpfToke3Jlc3RvfWAgOiBgJHttaW51dG9zfToke3Jlc3RvfWA7CiAgfTsKICBjb25zdCBhbmFsaXNpcyA9IG5ldyBXZWFrTWFwKCk7CiAgY29uc3QgZm9ybWFzRGVPbmRhID0gbmV3IFdlYWtNYXAoKTsKICBjb25zdCBsaWVuem9zT2JzZXJ2YWRvcyA9IG5ldyBXZWFrU2V0KCk7CiAgY29uc3QgbGltaXRlQXVkaW8gPSAyNSAqIDEwMjQgKiAxMDI0OwogIGNvbnN0IG51bWVyb0JhcnJhcyA9IDQ1OwogIGNvbnN0IHBpbnRhckZvcm1hID0gKHJlcHJvZHVjdG9yLCBhbHR1cmFzKSA9PiB7CiAgICBjb25zdCBhdWRpbyA9IHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoImF1ZGlvIik7CiAgICBjb25zdCBsaWVuem8gPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCIud2EtYXVkaW8td2F2ZSwgLmlnLWF1ZGlvLXdhdmUiKTsKICAgIGlmICghYXVkaW8gfHwgIWxpZW56bykgcmV0dXJuOwogICAgaWYgKGFsdHVyYXMpIGZvcm1hc0RlT25kYS5zZXQoYXVkaW8sIGFsdHVyYXMpOwogICAgY29uc3QgYW5jaG8gPSBsaWVuem8uY2xpZW50V2lkdGgsIGFsdG8gPSBsaWVuem8uY2xpZW50SGVpZ2h0OwogICAgaWYgKCFhbmNobyB8fCAhYWx0bykgcmV0dXJuOwogICAgY29uc3QgZHByID0gTWF0aC5taW4od2luZG93LmRldmljZVBpeGVsUmF0aW8gfHwgMSwgMik7CiAgICBjb25zdCBhbmNob1JlYWwgPSBNYXRoLnJvdW5kKGFuY2hvICogZHByKSwgYWx0b1JlYWwgPSBNYXRoLnJvdW5kKGFsdG8gKiBkcHIpOwogICAgaWYgKGxpZW56by53aWR0aCAhPT0gYW5jaG9SZWFsIHx8IGxpZW56by5oZWlnaHQgIT09IGFsdG9SZWFsKSB7IGxpZW56by53aWR0aCA9IGFuY2hvUmVhbDsgbGllbnpvLmhlaWdodCA9IGFsdG9SZWFsOyB9CiAgICBjb25zdCBjdHggPSBsaWVuem8uZ2V0Q29udGV4dCgiMmQiKTsKICAgIGlmICghY3R4KSByZXR1cm47CiAgICBjdHguc2V0VHJhbnNmb3JtKGRwciwgMCwgMCwgZHByLCAwLCAwKTsKICAgIGN0eC5jbGVhclJlY3QoMCwgMCwgYW5jaG8sIGFsdG8pOwogICAgY29uc3Qgbml2ZWxlcyA9IGZvcm1hc0RlT25kYS5nZXQoYXVkaW8pIHx8IFtdOwogICAgY29uc3QgZHVyYWNpb24gPSBOdW1iZXIuaXNGaW5pdGUoYXVkaW8uZHVyYXRpb24pICYmIGF1ZGlvLmR1cmF0aW9uID4gMCA/IGF1ZGlvLmR1cmF0aW9uIDogMDsKICAgIGNvbnN0IHByb2dyZXNvID0gZHVyYWNpb24gPyBNYXRoLm1heCgwLCBNYXRoLm1pbigxLCBhdWRpby5jdXJyZW50VGltZSAvIGR1cmFjaW9uKSkgOiAwOwogICAgY29uc3QgcGFzbyA9IGFuY2hvIC8gbnVtZXJvQmFycmFzLCBncm9zb3IgPSBNYXRoLm1pbigyLCBwYXNvICogLjYpOwogICAgZm9yIChsZXQgaSA9IDA7IGkgPCBudW1lcm9CYXJyYXM7IGkrKykgewogICAgICBjb25zdCBhbHR1cmEgPSBNYXRoLm1heCgxLCBhbHRvICogTWF0aC5tYXgoMCwgTWF0aC5taW4oMTAwLCBuaXZlbGVzW2ldIHx8IDApKSAvIDEwMCk7CiAgICAgIGNvbnN0IGluc3RhZ3JhbSA9IHJlcHJvZHVjdG9yLmNsYXNzTGlzdC5jb250YWlucygiaWctYXVkaW8iKTsKICAgICAgY29uc3QgZW52aWFkbyA9ICFpbnN0YWdyYW0gJiYgISFyZXByb2R1Y3Rvci5jbG9zZXN0KCIuVXNlcjEiKTsKICAgICAgY3R4LmZpbGxTdHlsZSA9IChpICsgLjUpIC8gbnVtZXJvQmFycmFzIDw9IHByb2dyZXNvID8gKGluc3RhZ3JhbSA/ICIjZTllOWU5IiA6ICIjNTNiZGViIikgOiAoaW5zdGFncmFtID8gIiM4NTg5OGEiIDogZW52aWFkbyA/ICIjNzBhOTlhIiA6ICIjYWViYWMxIik7CiAgICAgIGN0eC5maWxsUmVjdCgoaSArIC41KSAqIHBhc28gLSBncm9zb3IgLyAyLCAoYWx0byAtIGFsdHVyYSkgLyAyLCBncm9zb3IsIGFsdHVyYSk7CiAgICB9CiAgfTsKICBjb25zdCBvYnNlcnZhZG9yT25kYXMgPSB0eXBlb2YgUmVzaXplT2JzZXJ2ZXIgPT09ICJmdW5jdGlvbiIgPyBuZXcgUmVzaXplT2JzZXJ2ZXIoKGVudHJhZGFzKSA9PiB7CiAgICBlbnRyYWRhcy5mb3JFYWNoKCh7IHRhcmdldCB9KSA9PiB7CiAgICAgIGNvbnN0IHJlcHJvZHVjdG9yID0gdGFyZ2V0LmNsb3Nlc3QoIi53YS1hdWRpbywgLmlnLWF1ZGlvIik7CiAgICAgIGlmIChyZXByb2R1Y3RvcikgcGludGFyRm9ybWEocmVwcm9kdWN0b3IpOwogICAgfSk7CiAgfSkgOiBudWxsOwogIGNvbnN0IGFuYWxpemFyQXVkaW8gPSBhc3luYyAocmVwcm9kdWN0b3IpID0+IHsKICAgIGNvbnN0IGF1ZGlvID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiYXVkaW8iKTsKICAgIGNvbnN0IHBpc3RhID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiLndhLWF1ZGlvLXRyYWNrLCAuaWctYXVkaW8tdHJhY2siKTsKICAgIGlmICghYXVkaW8gfHwgIXBpc3RhKSByZXR1cm47CiAgICBjb25zdCBmdWVudGUgPSBhdWRpby5oYXNBdHRyaWJ1dGUoInNyYyIpID8gYXVkaW8uc3JjIDogKGF1ZGlvLmN1cnJlbnRTcmMgfHwgYXVkaW8ucXVlcnlTZWxlY3Rvcigic291cmNlW3NyY10iKT8uc3JjIHx8ICIiKTsKICAgIGlmICghZnVlbnRlKSByZXR1cm47CiAgICBjb25zdCBhbnRlcmlvciA9IGFuYWxpc2lzLmdldChhdWRpbyk7CiAgICBpZiAoYW50ZXJpb3I/LmZ1ZW50ZSA9PT0gZnVlbnRlKSByZXR1cm47CiAgICBhbnRlcmlvcj8uY29udHJvbC5hYm9ydCgpOwogICAgY29uc3QgY29udHJvbCA9IG5ldyBBYm9ydENvbnRyb2xsZXIoKTsKICAgIGNvbnN0IGVzdGFkbyA9IHsgZnVlbnRlLCBjb250cm9sIH07CiAgICBhbmFsaXNpcy5zZXQoYXVkaW8sIGVzdGFkbyk7CiAgICBjb25zdCBiYXJyYXMgPSBudW1lcm9CYXJyYXM7CiAgICBwaW50YXJGb3JtYShyZXByb2R1Y3RvciwgQXJyYXkoYmFycmFzKS5maWxsKDApKTsKICAgIHBpc3RhLnRpdGxlID0gIkFuYWxpemFuZG8gbGEgZm9ybWEgZGUgb25kYSI7CiAgICBjb25zdCB0ZW1wb3JpemFkb3IgPSBzZXRUaW1lb3V0KCgpID0+IGNvbnRyb2wuYWJvcnQoKSwgMTUwMDApOwogICAgbGV0IGNvbnRleHRvID0gbnVsbDsKICAgIHRyeSB7CiAgICAgIGlmIChOdW1iZXIuaXNGaW5pdGUoYXVkaW8uZHVyYXRpb24pICYmIGF1ZGlvLmR1cmF0aW9uID4gOTAwKSB0aHJvdyBuZXcgRXJyb3IoIkF1ZGlvIGRlbWFzaWFkbyBsYXJnbyIpOwogICAgICBjb25zdCByZXNwdWVzdGEgPSBhd2FpdCBmZXRjaChmdWVudGUsIHsgc2lnbmFsOiBjb250cm9sLnNpZ25hbCwgY3JlZGVudGlhbHM6ICJzYW1lLW9yaWdpbiIgfSk7CiAgICAgIGlmICghcmVzcHVlc3RhLm9rIHx8IE51bWJlcihyZXNwdWVzdGEuaGVhZGVycy5nZXQoImNvbnRlbnQtbGVuZ3RoIikpID4gbGltaXRlQXVkaW8pIHRocm93IG5ldyBFcnJvcigiQXVkaW8gbm8gZGlzcG9uaWJsZSBvIGRlbWFzaWFkbyBncmFuZGUiKTsKICAgICAgbGV0IGRhdG9zOwogICAgICBpZiAocmVzcHVlc3RhLmJvZHk/LmdldFJlYWRlcikgewogICAgICAgIGNvbnN0IGxlY3RvciA9IHJlc3B1ZXN0YS5ib2R5LmdldFJlYWRlcigpLCBwYXJ0ZXMgPSBbXTsKICAgICAgICBsZXQgdG90YWwgPSAwOwogICAgICAgIHdoaWxlICh0cnVlKSB7CiAgICAgICAgICBjb25zdCB7IHZhbHVlLCBkb25lIH0gPSBhd2FpdCBsZWN0b3IucmVhZCgpOwogICAgICAgICAgaWYgKGRvbmUpIGJyZWFrOwogICAgICAgICAgdG90YWwgKz0gdmFsdWUuYnl0ZUxlbmd0aDsKICAgICAgICAgIGlmICh0b3RhbCA+IGxpbWl0ZUF1ZGlvKSB7IGF3YWl0IGxlY3Rvci5jYW5jZWwoKTsgdGhyb3cgbmV3IEVycm9yKCJBdWRpbyBkZW1hc2lhZG8gZ3JhbmRlIik7IH0KICAgICAgICAgIHBhcnRlcy5wdXNoKHZhbHVlKTsKICAgICAgICB9CiAgICAgICAgZGF0b3MgPSBuZXcgVWludDhBcnJheSh0b3RhbCk7CiAgICAgICAgbGV0IHBvc2ljaW9uID0gMDsKICAgICAgICBwYXJ0ZXMuZm9yRWFjaCgocGFydGUpID0+IHsgZGF0b3Muc2V0KHBhcnRlLCBwb3NpY2lvbik7IHBvc2ljaW9uICs9IHBhcnRlLmJ5dGVMZW5ndGg7IH0pOwogICAgICB9IGVsc2UgewogICAgICAgIGRhdG9zID0gbmV3IFVpbnQ4QXJyYXkoYXdhaXQgcmVzcHVlc3RhLmFycmF5QnVmZmVyKCkpOwogICAgICAgIGlmIChkYXRvcy5ieXRlTGVuZ3RoID4gbGltaXRlQXVkaW8pIHRocm93IG5ldyBFcnJvcigiQXVkaW8gZGVtYXNpYWRvIGdyYW5kZSIpOwogICAgICB9CiAgICAgIGNvbnN0IENvbnRleHRvID0gd2luZG93LkF1ZGlvQ29udGV4dCB8fCB3aW5kb3cud2Via2l0QXVkaW9Db250ZXh0OwogICAgICBpZiAoIUNvbnRleHRvKSB0aHJvdyBuZXcgRXJyb3IoIkFuYWxpc2lzIG5vIGRpc3BvbmlibGUiKTsKICAgICAgY29udGV4dG8gPSBuZXcgQ29udGV4dG8oeyBzYW1wbGVSYXRlOiA4MDAwIH0pOwogICAgICBjb25zdCBzb25pZG8gPSBhd2FpdCBjb250ZXh0by5kZWNvZGVBdWRpb0RhdGEoZGF0b3MuYnVmZmVyKTsKICAgICAgaWYgKGNvbnRyb2wuc2lnbmFsLmFib3J0ZWQgfHwgYW5hbGlzaXMuZ2V0KGF1ZGlvKSAhPT0gZXN0YWRvIHx8ICFyZXByb2R1Y3Rvci5pc0Nvbm5lY3RlZCkgcmV0dXJuOwogICAgICBjb25zdCB2YWxvcmVzID0gW107CiAgICAgIGZvciAobGV0IGluZGljZSA9IDA7IGluZGljZSA8IGJhcnJhczsgaW5kaWNlKyspIHsKICAgICAgICBjb25zdCBpbmljaW8gPSBNYXRoLmZsb29yKGluZGljZSAqIHNvbmlkby5sZW5ndGggLyBiYXJyYXMpOwogICAgICAgIGNvbnN0IGZpbiA9IE1hdGguZmxvb3IoKGluZGljZSArIDEpICogc29uaWRvLmxlbmd0aCAvIGJhcnJhcyk7CiAgICAgICAgY29uc3QgcGFzbyA9IE1hdGgubWF4KDEsIE1hdGguZmxvb3IoKGZpbiAtIGluaWNpbykgLyA1MTIpKTsKICAgICAgICBsZXQgc3VtYSA9IDAsIG11ZXN0cmFzID0gMDsKICAgICAgICBmb3IgKGxldCBjYW5hbCA9IDA7IGNhbmFsIDwgc29uaWRvLm51bWJlck9mQ2hhbm5lbHM7IGNhbmFsKyspIHsKICAgICAgICAgIGNvbnN0IGNhbmFsRGF0b3MgPSBzb25pZG8uZ2V0Q2hhbm5lbERhdGEoY2FuYWwpOwogICAgICAgICAgZm9yIChsZXQgaSA9IGluaWNpbzsgaSA8IGZpbjsgaSArPSBwYXNvKSB7IHN1bWEgKz0gY2FuYWxEYXRvc1tpXSAqIGNhbmFsRGF0b3NbaV07IG11ZXN0cmFzKys7IH0KICAgICAgICB9CiAgICAgICAgdmFsb3Jlcy5wdXNoKG11ZXN0cmFzID8gTWF0aC5zcXJ0KHN1bWEgLyBtdWVzdHJhcykgOiAwKTsKICAgICAgfQogICAgICBjb25zdCBtYXhpbW8gPSBNYXRoLm1heCguLi52YWxvcmVzKTsKICAgICAgY29uc3QgYWx0dXJhcyA9IHZhbG9yZXMubWFwKCh2YWxvcikgPT4gbWF4aW1vID8gTWF0aC5yb3VuZCgxMDAgKiB2YWxvciAvIG1heGltbykgOiAwKTsKICAgICAgcGludGFyRm9ybWEocmVwcm9kdWN0b3IsIGFsdHVyYXMpOwogICAgICBwaXN0YS50aXRsZSA9ICJGb3JtYSBkZSBvbmRhIGRlbCBhdWRpbyI7CiAgICB9IGNhdGNoIChlcnJvcikgewogICAgICBpZiAoYW5hbGlzaXMuZ2V0KGF1ZGlvKSA9PT0gZXN0YWRvICYmIHJlcHJvZHVjdG9yLmlzQ29ubmVjdGVkKSBwaXN0YS50aXRsZSA9ICJObyBzZSBwdWRvIGFuYWxpemFyIGxhIGZvcm1hIGRlIG9uZGEgZGUgZXN0ZSBhdWRpbyI7CiAgICB9IGZpbmFsbHkgewogICAgICBjbGVhclRpbWVvdXQodGVtcG9yaXphZG9yKTsKICAgICAgaWYgKGNvbnRleHRvKSBjb250ZXh0by5jbG9zZSgpLmNhdGNoKCgpID0+IHt9KTsKICAgIH0KICB9OwogIC8vIEVsIGFuw6FsaXNpcyBkZXNjYXJnYSB5IGRlY29kaWZpY2EgZWwgYXVkaW8gZW50ZXJvOiBzb2xvIGluaWNpYXJsbyBjZXJjYSBkZWwgbWVuc2FqZS4KICBjb25zdCBhdWRpb3NWaXNpYmxlcyA9IG5ldyBXZWFrU2V0KCk7CiAgY29uc3Qgb2JzZXJ2YWRvckF1ZGlvID0gdHlwZW9mIEludGVyc2VjdGlvbk9ic2VydmVyID09PSAiZnVuY3Rpb24iID8gbmV3IEludGVyc2VjdGlvbk9ic2VydmVyKChlbnRyYWRhcykgPT4gewogICAgZW50cmFkYXMuZm9yRWFjaCgoeyB0YXJnZXQsIGlzSW50ZXJzZWN0aW5nIH0pID0+IHsKICAgICAgaWYgKCFpc0ludGVyc2VjdGluZykgcmV0dXJuOwogICAgICBvYnNlcnZhZG9yQXVkaW8udW5vYnNlcnZlKHRhcmdldCk7CiAgICAgIGF1ZGlvc1Zpc2libGVzLmFkZCh0YXJnZXQpOwogICAgICBhbmFsaXphckF1ZGlvKHRhcmdldCk7CiAgICB9KTsKICB9LCB7IHJvb3RNYXJnaW46ICIzMDBweCIgfSkgOiBudWxsOwogIGNvbnN0IHByZXBhcmFyQW5hbGlzaXNBdWRpbyA9IChyZXByb2R1Y3RvcikgPT4gewogICAgaWYgKCFvYnNlcnZhZG9yQXVkaW8gfHwgYXVkaW9zVmlzaWJsZXMuaGFzKHJlcHJvZHVjdG9yKSkgYW5hbGl6YXJBdWRpbyhyZXByb2R1Y3Rvcik7CiAgICBlbHNlIG9ic2VydmFkb3JBdWRpby5vYnNlcnZlKHJlcHJvZHVjdG9yKTsKICB9OwogIGNvbnN0IGFjdHVhbGl6YXIgPSAocmVwcm9kdWN0b3IpID0+IHsKICAgIGNvbnN0IGF1ZGlvID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiYXVkaW8iKSwgYmFycmEgPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCIud2EtYXVkaW8tc2VlayIpOwogICAgaWYgKCFhdWRpbyB8fCAhYmFycmEpIHJldHVybjsKICAgIGNvbnN0IGR1cmFjaW9uID0gTnVtYmVyLmlzRmluaXRlKGF1ZGlvLmR1cmF0aW9uKSAmJiBhdWRpby5kdXJhdGlvbiA+IDAgPyBhdWRpby5kdXJhdGlvbiA6IDA7CiAgICBjb25zdCBhY3R1YWwgPSBOdW1iZXIuaXNGaW5pdGUoYXVkaW8uY3VycmVudFRpbWUpID8gYXVkaW8uY3VycmVudFRpbWUgOiAwOwogICAgY29uc3QgcHJvZ3Jlc28gPSBkdXJhY2lvbiA/IE1hdGgubWF4KDAsIE1hdGgubWluKDEsIGFjdHVhbCAvIGR1cmFjaW9uKSkgOiAwOwogICAgYmFycmEudmFsdWUgPSBTdHJpbmcoTWF0aC5yb3VuZChwcm9ncmVzbyAqIDEwMDApKTsKICAgIGJhcnJhLnNldEF0dHJpYnV0ZSgiYXJpYS12YWx1ZXRleHQiLCBgJHtmb3JtYXRvKGFjdHVhbCl9IGRlICR7Zm9ybWF0byhkdXJhY2lvbil9YCk7CiAgICByZXByb2R1Y3Rvci5zdHlsZS5zZXRQcm9wZXJ0eSgiLS13YS1wcm9ncmVzcyIsIGAke3Byb2dyZXNvICogMTAwfSVgKTsKICAgIHBpbnRhckZvcm1hKHJlcHJvZHVjdG9yKTsKICAgIGNvbnN0IGFjdGl2byA9ICFhdWRpby5wYXVzZWQgJiYgIWF1ZGlvLmVuZGVkOwogICAgcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiLndhLWF1ZGlvLWN1cnJlbnQiKS50ZXh0Q29udGVudCA9IGZvcm1hdG8oYWN0aXZvID8gYWN0dWFsIDogZHVyYWNpb24pOwogICAgY29uc3QgdmVsb2NpZGFkID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiLndhLWF1ZGlvLXNwZWVkIik7CiAgICBpZiAodmVsb2NpZGFkKSB7CiAgICAgIHZlbG9jaWRhZC50ZXh0Q29udGVudCA9IFN0cmluZyhhdWRpby5wbGF5YmFja1JhdGUpOwogICAgICB2ZWxvY2lkYWQuc2V0QXR0cmlidXRlKCJhcmlhLWxhYmVsIiwgYFZlbG9jaWRhZCBkZSByZXByb2R1Y2Npw7NuOiAke2F1ZGlvLnBsYXliYWNrUmF0ZX3Dl2ApOwogICAgfQogICAgcmVwcm9kdWN0b3IuY2xhc3NMaXN0LnRvZ2dsZSgiaXMtcGxheWluZyIsIGFjdGl2byk7CiAgICByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCIud2EtYXVkaW8tcGxheSIpLnNldEF0dHJpYnV0ZSgiYXJpYS1sYWJlbCIsIGFjdGl2byA/ICJQYXVzYXIgYXVkaW8iIDogIlJlcHJvZHVjaXIgYXVkaW8iKTsKICB9OwogIGNvbnN0IGFjdHVhbGl6YXJJbnN0YWdyYW0gPSAocmVwcm9kdWN0b3IpID0+IHsKICAgIGNvbnN0IGF1ZGlvID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiYXVkaW8iKSwgYmFycmEgPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCIuaWctYXVkaW8tc2VlayIpOwogICAgY29uc3QgZHVyYWNpb25WaXN1YWwgPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCIuaWctYXVkaW8tZHVyYXRpb24iKSwgYm90b24gPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCIuaWctYXVkaW8tcGxheSIpOwogICAgaWYgKCFhdWRpbyB8fCAhYmFycmEgfHwgIWR1cmFjaW9uVmlzdWFsIHx8ICFib3RvbikgcmV0dXJuOwogICAgY29uc3QgZHVyYWNpb24gPSBOdW1iZXIuaXNGaW5pdGUoYXVkaW8uZHVyYXRpb24pICYmIGF1ZGlvLmR1cmF0aW9uID4gMCA/IGF1ZGlvLmR1cmF0aW9uIDogMDsKICAgIGNvbnN0IGFjdHVhbCA9IE51bWJlci5pc0Zpbml0ZShhdWRpby5jdXJyZW50VGltZSkgPyBhdWRpby5jdXJyZW50VGltZSA6IDA7CiAgICBjb25zdCBwcm9ncmVzbyA9IGR1cmFjaW9uID8gTWF0aC5tYXgoMCwgTWF0aC5taW4oMSwgYWN0dWFsIC8gZHVyYWNpb24pKSA6IDA7CiAgICBiYXJyYS52YWx1ZSA9IFN0cmluZyhNYXRoLnJvdW5kKHByb2dyZXNvICogMTAwMCkpOwogICAgYmFycmEuc2V0QXR0cmlidXRlKCJhcmlhLXZhbHVldGV4dCIsIGAke2Zvcm1hdG8oYWN0dWFsKX0gZGUgJHtmb3JtYXRvKGR1cmFjaW9uKX1gKTsKICAgIHBpbnRhckZvcm1hKHJlcHJvZHVjdG9yKTsKICAgIGR1cmFjaW9uVmlzdWFsLnRleHRDb250ZW50ID0gZm9ybWF0byhkdXJhY2lvbik7CiAgICBjb25zdCBhY3Rpdm8gPSAhYXVkaW8ucGF1c2VkICYmICFhdWRpby5lbmRlZDsKICAgIHJlcHJvZHVjdG9yLmNsYXNzTGlzdC50b2dnbGUoImlzLXBsYXlpbmciLCBhY3Rpdm8pOwogICAgYm90b24uc2V0QXR0cmlidXRlKCJhcmlhLWxhYmVsIiwgYWN0aXZvID8gIlBhdXNhciBhdWRpbyIgOiAiUmVwcm9kdWNpciBhdWRpbyIpOwogIH07CiAgY29uc3QgaW5pY2lhciA9IChyYWl6KSA9PiB7CiAgICBpZiAoIShyYWl6IGluc3RhbmNlb2YgRWxlbWVudCkpIHJldHVybjsKICAgIGNvbnN0IHJlcHJvZHVjdG9yZXMgPSBbLi4uKHJhaXoubWF0Y2hlcyhzZWxlY3RvcikgPyBbcmFpel0gOiBbXSksIC4uLnJhaXoucXVlcnlTZWxlY3RvckFsbChzZWxlY3RvcildOwogICAgcmVwcm9kdWN0b3Jlcy5mb3JFYWNoKChyZXByb2R1Y3RvcikgPT4gewogICAgICBpZiAoIXJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoImF1ZGlvIikgfHwgIXJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoIi53YS1hdWRpby1zZWVrIikgfHwgIXJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoIi53YS1hdWRpby1wbGF5IikpIHJldHVybjsKICAgICAgcmVwcm9kdWN0b3IuY2xhc3NMaXN0LmFkZCgiaXMtcmVhZHkiKTsgYWN0dWFsaXphcihyZXByb2R1Y3Rvcik7CiAgICAgIGNvbnN0IGxpZW56byA9IHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoIi53YS1hdWRpby13YXZlLCAuaWctYXVkaW8td2F2ZSIpOwogICAgICBpZiAobGllbnpvICYmICFsaWVuem9zT2JzZXJ2YWRvcy5oYXMobGllbnpvKSkgeyBsaWVuem9zT2JzZXJ2YWRvcy5hZGQobGllbnpvKTsgb2JzZXJ2YWRvck9uZGFzPy5vYnNlcnZlKGxpZW56byk7IH0KICAgICAgY29uc3QgYXVkaW8gPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCJhdWRpbyIpOwogICAgICBpZiAoYXVkaW8ucmVhZHlTdGF0ZSA+PSBIVE1MTWVkaWFFbGVtZW50LkhBVkVfTUVUQURBVEEpIHByZXBhcmFyQW5hbGlzaXNBdWRpbyhyZXByb2R1Y3Rvcik7CiAgICB9KTsKICAgIGNvbnN0IHJlcHJvZHVjdG9yZXNJbnN0YWdyYW0gPSBbLi4uKHJhaXoubWF0Y2hlcyhzZWxlY3Rvckluc3RhZ3JhbSkgPyBbcmFpel0gOiBbXSksIC4uLnJhaXoucXVlcnlTZWxlY3RvckFsbChzZWxlY3Rvckluc3RhZ3JhbSldOwogICAgcmVwcm9kdWN0b3Jlc0luc3RhZ3JhbS5mb3JFYWNoKChyZXByb2R1Y3RvcikgPT4gewogICAgICBpZiAoIXJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoImF1ZGlvIikgfHwgIXJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoIi5pZy1hdWRpby1zZWVrIikgfHwgIXJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoIi5pZy1hdWRpby1wbGF5IikgfHwgIXJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoIi5pZy1hdWRpby1kdXJhdGlvbiIpKSByZXR1cm47CiAgICAgIHJlcHJvZHVjdG9yLmNsYXNzTGlzdC5hZGQoImlzLXJlYWR5Iik7IGFjdHVhbGl6YXJJbnN0YWdyYW0ocmVwcm9kdWN0b3IpOwogICAgICBjb25zdCBsaWVuem8gPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCIuaWctYXVkaW8td2F2ZSIpOwogICAgICBpZiAobGllbnpvICYmICFsaWVuem9zT2JzZXJ2YWRvcy5oYXMobGllbnpvKSkgeyBsaWVuem9zT2JzZXJ2YWRvcy5hZGQobGllbnpvKTsgb2JzZXJ2YWRvck9uZGFzPy5vYnNlcnZlKGxpZW56byk7IH0KICAgICAgY29uc3QgYXVkaW8gPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCJhdWRpbyIpOwogICAgICBpZiAoYXVkaW8ucmVhZHlTdGF0ZSA+PSBIVE1MTWVkaWFFbGVtZW50LkhBVkVfTUVUQURBVEEpIHByZXBhcmFyQW5hbGlzaXNBdWRpbyhyZXByb2R1Y3Rvcik7CiAgICB9KTsKICB9OwogIGNvbnN0IGFycmFuY2FyID0gKCkgPT4gewogICAgY29uc3QgY29udGVuaWRvID0gZG9jdW1lbnQuZ2V0RWxlbWVudEJ5SWQoImNvbnRlbiIpOwogICAgaWYgKCFjb250ZW5pZG8pIHJldHVybjsKICAgIGluaWNpYXIoY29udGVuaWRvKTsKICAgIG5ldyBNdXRhdGlvbk9ic2VydmVyKChtdXRhY2lvbmVzKSA9PiBtdXRhY2lvbmVzLmZvckVhY2goKG11dGFjaW9uKSA9PiB7CiAgICAgIG11dGFjaW9uLmFkZGVkTm9kZXMuZm9yRWFjaChpbmljaWFyKTsKICAgICAgaWYgKCFvYnNlcnZhZG9yQXVkaW8pIHJldHVybjsKICAgICAgbXV0YWNpb24ucmVtb3ZlZE5vZGVzLmZvckVhY2goKG5vZG8pID0+IHsKICAgICAgICBpZiAoIShub2RvIGluc3RhbmNlb2YgRWxlbWVudCkgfHwgbm9kby5pc0Nvbm5lY3RlZCkgcmV0dXJuOwogICAgICAgIGlmIChub2RvLm1hdGNoZXMoIi53YS1hdWRpbywgLmlnLWF1ZGlvIikpIG9ic2VydmFkb3JBdWRpby51bm9ic2VydmUobm9kbyk7CiAgICAgICAgbm9kby5xdWVyeVNlbGVjdG9yQWxsKCIud2EtYXVkaW8sIC5pZy1hdWRpbyIpLmZvckVhY2goKHJlcHJvZHVjdG9yKSA9PiBvYnNlcnZhZG9yQXVkaW8udW5vYnNlcnZlKHJlcHJvZHVjdG9yKSk7CiAgICAgIH0pOwogICAgfSkpLm9ic2VydmUoY29udGVuaWRvLCB7IGNoaWxkTGlzdDogdHJ1ZSwgc3VidHJlZTogdHJ1ZSB9KTsKICB9OwogIGRvY3VtZW50LmFkZEV2ZW50TGlzdGVuZXIoImNsaWNrIiwgKGV2ZW50bykgPT4gewogICAgY29uc3QgYm90b25JbnN0YWdyYW0gPSBldmVudG8udGFyZ2V0LmNsb3Nlc3Q/LihgJHtzZWxlY3Rvckluc3RhZ3JhbX0gLmlnLWF1ZGlvLXBsYXlgKTsKICAgIGlmIChib3Rvbkluc3RhZ3JhbSkgewogICAgICBjb25zdCByZXByb2R1Y3RvciA9IGJvdG9uSW5zdGFncmFtLmNsb3Nlc3QoIi5pZy1hdWRpbyIpLCBhdWRpbyA9IHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoImF1ZGlvIik7CiAgICAgIGlmICghYXVkaW8pIHJldHVybjsKICAgICAgaWYgKGF1ZGlvLnBhdXNlZCkgYXVkaW8ucGxheSgpLmNhdGNoKCgpID0+IHsgaWYgKHR5cGVvZiBub3RpZmljYXJOZW9Eb2MgPT09ICJmdW5jdGlvbiIpIG5vdGlmaWNhck5lb0RvYygiTm8gc2UgcHVkbyByZXByb2R1Y2lyIGVzdGUgYXVkaW8uIik7IH0pOwogICAgICBlbHNlIHsgYXVkaW8ucGF1c2UoKTsgYWN0dWFsaXphckluc3RhZ3JhbShyZXByb2R1Y3Rvcik7IH0KICAgICAgcmV0dXJuOwogICAgfQogICAgY29uc3QgYm90b25WZWxvY2lkYWQgPSBldmVudG8udGFyZ2V0LmNsb3Nlc3Q/LihgJHtzZWxlY3Rvcn0gLndhLWF1ZGlvLXNwZWVkYCk7CiAgICBpZiAoYm90b25WZWxvY2lkYWQpIHsKICAgICAgY29uc3QgcmVwcm9kdWN0b3IgPSBib3RvblZlbG9jaWRhZC5jbG9zZXN0KCIud2EtYXVkaW8iKSwgYXVkaW8gPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCJhdWRpbyIpOwogICAgICBpZiAoIWF1ZGlvKSByZXR1cm47CiAgICAgIGNvbnN0IHZlbG9jaWRhZGVzID0gWzEsIDEuNSwgMl07CiAgICAgIGNvbnN0IGluZGljZSA9IHZlbG9jaWRhZGVzLmluZGV4T2YoYXVkaW8ucGxheWJhY2tSYXRlKTsKICAgICAgYXVkaW8ucGxheWJhY2tSYXRlID0gdmVsb2NpZGFkZXNbKGluZGljZSArIDEpICUgdmVsb2NpZGFkZXMubGVuZ3RoXTsKICAgICAgYWN0dWFsaXphcihyZXByb2R1Y3Rvcik7CiAgICAgIHJldHVybjsKICAgIH0KICAgIGNvbnN0IGJvdG9uID0gZXZlbnRvLnRhcmdldC5jbG9zZXN0Py4oYCR7c2VsZWN0b3J9IC53YS1hdWRpby1wbGF5YCk7CiAgICBpZiAoIWJvdG9uKSByZXR1cm47CiAgICBjb25zdCBhdWRpbyA9IGJvdG9uLmNsb3Nlc3QoIi53YS1hdWRpbyIpLnF1ZXJ5U2VsZWN0b3IoImF1ZGlvIik7CiAgICBpZiAoIWF1ZGlvKSByZXR1cm47CiAgICBpZiAoYXVkaW8ucGF1c2VkKSBhdWRpby5wbGF5KCkuY2F0Y2goKCkgPT4geyBpZiAodHlwZW9mIG5vdGlmaWNhck5lb0RvYyA9PT0gImZ1bmN0aW9uIikgbm90aWZpY2FyTmVvRG9jKCJObyBzZSBwdWRvIHJlcHJvZHVjaXIgZXN0ZSBhdWRpby4iKTsgfSk7CiAgICBlbHNlIHsgYXVkaW8ucGF1c2UoKTsgYWN0dWFsaXphcihib3Rvbi5jbG9zZXN0KCIud2EtYXVkaW8iKSk7IH0KICB9KTsKICBkb2N1bWVudC5hZGRFdmVudExpc3RlbmVyKCJpbnB1dCIsIChldmVudG8pID0+IHsKICAgIGNvbnN0IGJhcnJhSW5zdGFncmFtID0gZXZlbnRvLnRhcmdldC5jbG9zZXN0Py4oYCR7c2VsZWN0b3JJbnN0YWdyYW19IC5pZy1hdWRpby1zZWVrYCk7CiAgICBpZiAoYmFycmFJbnN0YWdyYW0pIHsKICAgICAgY29uc3QgcmVwcm9kdWN0b3IgPSBiYXJyYUluc3RhZ3JhbS5jbG9zZXN0KCIuaWctYXVkaW8iKSwgYXVkaW8gPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCJhdWRpbyIpOwogICAgICBpZiAoTnVtYmVyLmlzRmluaXRlKGF1ZGlvPy5kdXJhdGlvbikgJiYgYXVkaW8uZHVyYXRpb24gPiAwKSBhdWRpby5jdXJyZW50VGltZSA9IGF1ZGlvLmR1cmF0aW9uICogTnVtYmVyKGJhcnJhSW5zdGFncmFtLnZhbHVlKSAvIDEwMDA7CiAgICAgIGFjdHVhbGl6YXJJbnN0YWdyYW0ocmVwcm9kdWN0b3IpOwogICAgICByZXR1cm47CiAgICB9CiAgICBjb25zdCBiYXJyYSA9IGV2ZW50by50YXJnZXQuY2xvc2VzdD8uKGAke3NlbGVjdG9yfSAud2EtYXVkaW8tc2Vla2ApOwogICAgaWYgKCFiYXJyYSkgcmV0dXJuOwogICAgY29uc3QgcmVwcm9kdWN0b3IgPSBiYXJyYS5jbG9zZXN0KCIud2EtYXVkaW8iKSwgYXVkaW8gPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCJhdWRpbyIpOwogICAgaWYgKE51bWJlci5pc0Zpbml0ZShhdWRpbz8uZHVyYXRpb24pICYmIGF1ZGlvLmR1cmF0aW9uID4gMCkgYXVkaW8uY3VycmVudFRpbWUgPSBhdWRpby5kdXJhdGlvbiAqIE51bWJlcihiYXJyYS52YWx1ZSkgLyAxMDAwOwogICAgYWN0dWFsaXphcihyZXByb2R1Y3Rvcik7CiAgfSk7CiAgWyJsb2Fkc3RhcnQiLCAiZXJyb3IiLCAidGltZXVwZGF0ZSIsICJsb2FkZWRtZXRhZGF0YSIsICJkdXJhdGlvbmNoYW5nZSIsICJwbGF5IiwgInBhdXNlIiwgImVuZGVkIiwgImVtcHRpZWQiLCAicmF0ZWNoYW5nZSJdLmZvckVhY2goKHRpcG8pID0+IHsKICAgIGRvY3VtZW50LmFkZEV2ZW50TGlzdGVuZXIodGlwbywgKGV2ZW50bykgPT4gewogICAgICBjb25zdCBhdWRpbyA9IGV2ZW50by50YXJnZXQ7CiAgICAgIGNvbnN0IHJlcHJvZHVjdG9yID0gYXVkaW8uY2xvc2VzdD8uKGAke3NlbGVjdG9yfSwgJHtzZWxlY3Rvckluc3RhZ3JhbX1gKTsKICAgICAgaWYgKGF1ZGlvLm1hdGNoZXM/LigiYXVkaW8iKSAmJiByZXByb2R1Y3RvcikgewogICAgICAgIGlmICh0aXBvID09PSAibG9hZHN0YXJ0IiB8fCB0aXBvID09PSAiZXJyb3IiKSB7CiAgICAgICAgICBhbmFsaXNpcy5nZXQoYXVkaW8pPy5jb250cm9sLmFib3J0KCk7CiAgICAgICAgICBhbmFsaXNpcy5kZWxldGUoYXVkaW8pOwogICAgICAgICAgcGludGFyRm9ybWEocmVwcm9kdWN0b3IsIEFycmF5KG51bWVyb0JhcnJhcykuZmlsbCgwKSk7CiAgICAgICAgICBjb25zdCBwaXN0YSA9IHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoIi53YS1hdWRpby10cmFjaywgLmlnLWF1ZGlvLXRyYWNrIik7CiAgICAgICAgICBpZiAocGlzdGEpIHBpc3RhLnRpdGxlID0gdGlwbyA9PT0gImVycm9yIiA/ICJObyBzZSBwdWRvIGNhcmdhciBlbCBhdWRpbyIgOiAiQ2FyZ2FuZG8gYXVkaW8iOwogICAgICAgIH0KICAgICAgICBpZiAocmVwcm9kdWN0b3IubWF0Y2hlcyhzZWxlY3Rvckluc3RhZ3JhbSkpIGFjdHVhbGl6YXJJbnN0YWdyYW0ocmVwcm9kdWN0b3IpOwogICAgICAgIGVsc2UgYWN0dWFsaXphcihyZXByb2R1Y3Rvcik7CiAgICAgICAgaWYgKHRpcG8gPT09ICJsb2FkZWRtZXRhZGF0YSIpIHByZXBhcmFyQW5hbGlzaXNBdWRpbyhyZXByb2R1Y3Rvcik7CiAgICAgICAgaWYgKHRpcG8gPT09ICJwbGF5IikgYW5hbGl6YXJBdWRpbyhyZXByb2R1Y3Rvcik7CiAgICAgIH0KICAgIH0sIHRydWUpOwogIH0pOwogIGlmIChkb2N1bWVudC5yZWFkeVN0YXRlID09PSAibG9hZGluZyIpIGRvY3VtZW50LmFkZEV2ZW50TGlzdGVuZXIoIkRPTUNvbnRlbnRMb2FkZWQiLCBhcnJhbmNhciwgeyBvbmNlOiB0cnVlIH0pOwogIGVsc2UgYXJyYW5jYXIoKTsKfSkoKTsKKCgpID0+IHsKICBpZiAod2luZG93Ll9fbmVvQ2hhdEVkaXRvcikgcmV0dXJuOwogIHdpbmRvdy5fX25lb0NoYXRFZGl0b3IgPSB0cnVlOwogIGNvbnN0IHNlbGVjdG9yID0gJyNjb250ZW4gOmlzKC5DaGF0V2Fzc2FwLC5DaGF0SW5zdGEsLkNoYXRUd2l0dGVyKSc7CiAgY29uc3QgdG9vbHMgPSBuZXcgTWFwKCksIHRlbXBsYXRlcyA9IG5ldyBNYXAoKTsKICBjb25zdCB1aSA9IGRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2RpdicpOyB1aS5jbGFzc05hbWUgPSAnbmVvLWNoYXQtZWRpdG9yLXVpJzsgdWkuZGF0YXNldC5uZW9kb2NUZW1wb3JhbCA9ICcnOyBkb2N1bWVudC5ib2R5LmFwcGVuZCh1aSk7CiAgY29uc3QgbWVudSA9IGRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2RpdicpOyBtZW51LmNsYXNzTmFtZSA9ICduZW8tY2hhdC1tZW51JzsgbWVudS5oaWRkZW4gPSB0cnVlOwogIG1lbnUuaW5uZXJIVE1MID0gJzxidXR0b24gdHlwZT0iYnV0dG9uIiBkYXRhLWFjdGlvbj0iZWRpdCI+PGkgY2xhc3M9ImVkaXQiIGFyaWEtaGlkZGVuPSJ0cnVlIj48L2k+RWRpdGFyPC9idXR0b24+PGJ1dHRvbiB0eXBlPSJidXR0b24iIGRhdGEtYWN0aW9uPSJkZWxldGUiPjxpIGNsYXNzPSJuZW8tY2hhdC1kZWxldGUiIGFyaWEtaGlkZGVuPSJ0cnVlIj48L2k+RWxpbWluYXI8L2J1dHRvbj4nOwogIGNvbnN0IHRyaWdnZXIgPSBkb2N1bWVudC5jcmVhdGVFbGVtZW50KCdidXR0b24nKTsgdHJpZ2dlci50eXBlPSdidXR0b24nOyB0cmlnZ2VyLmNsYXNzTmFtZT0nbmVvLWNoYXQtdHJpZ2dlcic7IHRyaWdnZXIuaW5uZXJIVE1MPSc8c3BhbiBjbGFzcz0ibmQtaWNvbiBuZC1pY29uLWNoZXZyb24gYWJham8iIGFyaWEtaGlkZGVuPSJ0cnVlIj48L3NwYW4+JzsgdHJpZ2dlci5zZXRBdHRyaWJ1dGUoJ2FyaWEtbGFiZWwnLCdPcGNpb25lcyBkZWwgbWVuc2FqZScpOyB0cmlnZ2VyLmRhdGFzZXQubmVvZG9jVGVtcG9yYWw9Jyc7IHRyaWdnZXIuaGlkZGVuPXRydWU7CiAgdWkuYXBwZW5kKHRyaWdnZXIsbWVudSk7CiAgY29uc3QgbW9kYWwgPSBkb2N1bWVudC5jcmVhdGVFbGVtZW50KCdkaXYnKTsgbW9kYWwuY2xhc3NOYW1lPSduZW8tY2hhdC1kaWFsb2cnOyBtb2RhbC5oaWRkZW49dHJ1ZTsgbW9kYWwuc2V0QXR0cmlidXRlKCdyb2xlJywncmVnaW9uJyk7IG1vZGFsLnNldEF0dHJpYnV0ZSgnYXJpYS1sYWJlbCcsJ0VkaXRvciBkZSBtZW5zYWplJyk7CiAgbW9kYWwuaW5uZXJIVE1MID0gYDxmb3JtPjxoZWFkZXI+PHN0cm9uZz5NZW5zYWplPC9zdHJvbmc+PGJ1dHRvbiB0eXBlPSJidXR0b24iIGRhdGEtY2FuY2VsIGFyaWEtbGFiZWw9IkNlcnJhciI+w5c8L2J1dHRvbj48L2hlYWRlcj48bGFiZWw+UXVpw6luIGxvIGVudsOtYTxzZWxlY3QgbmFtZT0ic2VuZGVyIj48b3B0aW9uIHZhbHVlPSJVc2VyMSI+WW88L29wdGlvbj48b3B0aW9uIHZhbHVlPSJVc2VyMiI+VXN1YXJpbzwvb3B0aW9uPjwvc2VsZWN0PjwvbGFiZWw+PGRpdiBjbGFzcz0ibmVvLWNoYXQtZGF0ZXMiPjxsYWJlbD5GZWNoYTxpbnB1dCB0eXBlPSJkYXRlIiBuYW1lPSJkYXRlIiByZXF1aXJlZD48L2xhYmVsPjxsYWJlbD5Ib3JhPGlucHV0IHR5cGU9InRpbWUiIG5hbWU9InRpbWUiIHJlcXVpcmVkPjwvbGFiZWw+PC9kaXY+PGxhYmVsPlRleHRvPHRleHRhcmVhIG5hbWU9InRleHQiIHJvd3M9IjMiPjwvdGV4dGFyZWE+PC9sYWJlbD48ZGl2IGRhdGEtbWVkaWEgaGlkZGVuPjxkaXYgY2xhc3M9Im5lby1jaGF0LXNvdXJjZS1oZWFkaW5nIj48bGFiZWwgZm9yPSJuZW8tY2hhdC1zb3VyY2UiPlVSTCwgcnV0YSBvIGJhc2U2NDwvbGFiZWw+PGJ1dHRvbiB0eXBlPSJidXR0b24iIGRhdGEtZmlsZT5CYXNlNjQ8L2J1dHRvbj48L2Rpdj48aW5wdXQgaWQ9Im5lby1jaGF0LXNvdXJjZSIgbmFtZT0ic291cmNlIiB0eXBlPSJ0ZXh0IiBwbGFjZWhvbGRlcj0iUnV0YSwgVVJMIG8gYmFzZTY0IGRlbCBhcmNoaXZvIj48aW5wdXQgbmFtZT0iZmlsZSIgdHlwZT0iZmlsZSIgaGlkZGVuPjwvZGl2PjxwIGNsYXNzPSJuZW8tY2hhdC1lcnJvciIgcm9sZT0iYWxlcnQiPjwvcD48Zm9vdGVyPjxidXR0b24gdHlwZT0iYnV0dG9uIiBkYXRhLWNhbmNlbD5DYW5jZWxhcjwvYnV0dG9uPjxidXR0b24gdHlwZT0ic3VibWl0Ij5HdWFyZGFyPC9idXR0b24+PC9mb290ZXI+PC9mb3JtPmA7CiAgdWkuYXBwZW5kKG1vZGFsKTsKICBjb25zdCBmb3JtPW1vZGFsLnF1ZXJ5U2VsZWN0b3IoJ2Zvcm0nKSwgZmllbGQ9bmFtZT0+Zm9ybS5lbGVtZW50cy5uYW1lZEl0ZW0obmFtZSk7CiAgY29uc3QgcHJvZmlsZUZvcm09ZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgnZm9ybScpOyBwcm9maWxlRm9ybS5oaWRkZW49dHJ1ZTsKICBwcm9maWxlRm9ybS5pbm5lckhUTUw9JzxoZWFkZXI+PHN0cm9uZz5Gb3RvIGRlIHBlcmZpbDwvc3Ryb25nPjxidXR0b24gdHlwZT0iYnV0dG9uIiBkYXRhLWNhbmNlbC1wcm9maWxlIGFyaWEtbGFiZWw9IkNlcnJhciI+w5c8L2J1dHRvbj48L2hlYWRlcj48ZGl2IGNsYXNzPSJuZW8tY2hhdC1zb3VyY2UtaGVhZGluZyI+PGxhYmVsIGZvcj0ibmVvLWNoYXQtcHJvZmlsZS1zb3VyY2UiPlVSTCwgcnV0YSBvIGJhc2U2NDwvbGFiZWw+PGJ1dHRvbiB0eXBlPSJidXR0b24iIGRhdGEtcHJvZmlsZS1maWxlPkJhc2U2NDwvYnV0dG9uPjwvZGl2PjxpbnB1dCBpZD0ibmVvLWNoYXQtcHJvZmlsZS1zb3VyY2UiIG5hbWU9InByb2ZpbGVTb3VyY2UiIHR5cGU9InRleHQiIHBsYWNlaG9sZGVyPSJSdXRhLCBVUkwgbyBiYXNlNjQgZGUgbGEgaW1hZ2VuIj48aW5wdXQgbmFtZT0icHJvZmlsZUZpbGUiIHR5cGU9ImZpbGUiIGFjY2VwdD0iaW1hZ2UvKiIgaGlkZGVuPjxwIGNsYXNzPSJuZW8tY2hhdC1lcnJvciIgcm9sZT0iYWxlcnQiPjwvcD48Zm9vdGVyPjxidXR0b24gdHlwZT0iYnV0dG9uIiBkYXRhLWNhbmNlbC1wcm9maWxlPkNhbmNlbGFyPC9idXR0b24+PGJ1dHRvbiB0eXBlPSJzdWJtaXQiPkd1YXJkYXI8L2J1dHRvbj48L2Zvb3Rlcj4nOwogIG1vZGFsLmFwcGVuZChwcm9maWxlRm9ybSk7CiAgbGV0IHBlcmZpbEFjdGl2bz1mYWxzZTsgY29uc3QgcHJvZmlsZUJ1dHRvbnM9bmV3IE1hcCgpOwogIHByb2ZpbGVGb3JtLnF1ZXJ5U2VsZWN0b3JBbGwoJ1tkYXRhLWNhbmNlbC1wcm9maWxlXScpLmZvckVhY2goYj0+Yi5hZGRFdmVudExpc3RlbmVyKCdjbGljaycsKCk9Pnttb2RhbC5oaWRkZW49dHJ1ZTtsYXlvdXQoKTt9KSk7CiAgbGV0IGNoYXQ9bnVsbCwgbWVzc2FnZT1udWxsLCBhY3RpdmVNZXNzYWdlPW51bGwsIGtpbmQ9J3RleHRvJywgbGVjdG9yQXJjaGl2bz1udWxsOwogIGNvbnN0IGxpbWl0ZUJhc2U2ND0yKjEwMjQqMTAyNDsKICBjb25zdCBpc0VkaXQ9KCk9PmRvY3VtZW50LmJvZHkuY2xhc3NMaXN0LmNvbnRhaW5zKCdFZGl0Jyk7CiAgY29uc3QgbGF5b3V0PSgpPT57CiAgICBpZiAoIWlzRWRpdCgpKSB7IG1vZGFsLmhpZGRlbj10cnVlOyB0cmlnZ2VyLmhpZGRlbj10cnVlOyBtZW51LmhpZGRlbj10cnVlOyByZXR1cm47IH0KICAgIGZvciAoY29uc3QgW2MsYmFyXSBvZiB0b29scykgewogICAgICBpZighYy5pc0Nvbm5lY3RlZCl7YmFyLnJlbW92ZSgpO3Byb2ZpbGVCdXR0b25zLmdldChjKT8ucmVtb3ZlKCk7cHJvZmlsZUJ1dHRvbnMuZGVsZXRlKGMpO3Rvb2xzLmRlbGV0ZShjKTtpZihjaGF0PT09Yyltb2RhbC5oaWRkZW49dHJ1ZTtjb250aW51ZTt9CiAgICAgIGNvbnN0IHI9Yy5nZXRCb3VuZGluZ0NsaWVudFJlY3QoKSwgY2xpcD1jLmNsb3Nlc3QoJy5jdWVycG8nKT8uZ2V0Qm91bmRpbmdDbGllbnRSZWN0KCksIGNsaXBUb3A9TWF0aC5tYXgoMCxjbGlwPy50b3AgPz8gMCksIGNsaXBCb3R0b209TWF0aC5taW4oaW5uZXJIZWlnaHQsY2xpcD8uYm90dG9tID8/IGlubmVySGVpZ2h0KSwgdmlzaWJsZT1pc0VkaXQoKSAmJiByLmJvdHRvbT5jbGlwVG9wICYmIHIudG9wPGNsaXBCb3R0b207CiAgICAgIGNvbnN0IGF2YXRhcj1jLnF1ZXJ5U2VsZWN0b3IoJy5IZWFkIC5jaGF0LWF2YXRhcicpLHBiPXByb2ZpbGVCdXR0b25zLmdldChjKTtpZihwYil7Y29uc3QgYXI9YXZhdGFyPy5nZXRCb3VuZGluZ0NsaWVudFJlY3QoKTtwYi5oaWRkZW49IXZpc2libGV8fCFhcnx8YXIuYm90dG9tPDB8fGFyLnRvcD5pbm5lckhlaWdodDtpZighcGIuaGlkZGVuKXtwYi5zdHlsZS5sZWZ0PWFyLmxlZnQrJ3B4JztwYi5zdHlsZS50b3A9YXIudG9wKydweCc7cGIuc3R5bGUud2lkdGg9YXIud2lkdGgrJ3B4JztwYi5zdHlsZS5oZWlnaHQ9YXIuaGVpZ2h0KydweCc7fX0KICAgICAgaWYoIXZpc2libGUpe2lmKGNoYXQ9PT1jICYmICFwZXJmaWxBY3Rpdm8pbW9kYWwuc3R5bGUudmlzaWJpbGl0eT0naGlkZGVuJztjb250aW51ZTt9CiAgICAgIGNvbnN0IGVkaXRpbmc9Y2hhdD09PWMgJiYgIW1vZGFsLmhpZGRlbiAmJiAhcGVyZmlsQWN0aXZvOwogICAgICBpZihlZGl0aW5nKW1vZGFsLnN0eWxlLnZpc2liaWxpdHk9J3Zpc2libGUnOwogICAgfQogICAgaWYocGVyZmlsQWN0aXZvICYmICFtb2RhbC5oaWRkZW4gJiYgY2hhdD8uaXNDb25uZWN0ZWQpe2NvbnN0IGE9Y2hhdC5xdWVyeVNlbGVjdG9yKCcuSGVhZCAuY2hhdC1hdmF0YXInKT8uZ2V0Qm91bmRpbmdDbGllbnRSZWN0KCk7aWYoYSl7bW9kYWwuc3R5bGUudmlzaWJpbGl0eT0oaXNFZGl0KCkmJmEuYm90dG9tPjAmJmEudG9wPGlubmVySGVpZ2h0KT8ndmlzaWJsZSc6J2hpZGRlbic7bW9kYWwuc3R5bGUud2lkdGg9TWF0aC5tYXgoMTYwLE1hdGgubWluKDM5MCxjaGF0LmdldEJvdW5kaW5nQ2xpZW50UmVjdCgpLndpZHRoLTEyLGlubmVyV2lkdGgtMTYpKSsncHgnO21vZGFsLnN0eWxlLm1heEhlaWdodD1NYXRoLm1heCgxMDAsaW5uZXJIZWlnaHQtYS5ib3R0b20tMTIpKydweCc7bW9kYWwuc3R5bGUubGVmdD1NYXRoLm1heCg0LE1hdGgubWluKGlubmVyV2lkdGgtbW9kYWwub2Zmc2V0V2lkdGgtNCxhLmxlZnQpKSsncHgnO21vZGFsLnN0eWxlLnRvcD1NYXRoLm1pbihpbm5lckhlaWdodC00MCxhLmJvdHRvbSs2KSsncHgnO319CiAgICBpZihhY3RpdmVNZXNzYWdlICYmICF0cmlnZ2VyLmhpZGRlbil7CiAgICAgIGlmKCFhY3RpdmVNZXNzYWdlLmlzQ29ubmVjdGVkIHx8ICFpc0VkaXQoKSl7dHJpZ2dlci5oaWRkZW49dHJ1ZTttZW51LmhpZGRlbj10cnVlO30KICAgICAgZWxzZSB7bGV0IHI9YWN0aXZlTWVzc2FnZS5nZXRCb3VuZGluZ0NsaWVudFJlY3QoKTtjb25zdCBhcmVhPWFjdGl2ZU1lc3NhZ2UuY2xvc2VzdCgnLkNvbnRlbnQnKT8uZ2V0Qm91bmRpbmdDbGllbnRSZWN0KCksY2xpcD1hY3RpdmVNZXNzYWdlLmNsb3Nlc3QoJy5jdWVycG8nKT8uZ2V0Qm91bmRpbmdDbGllbnRSZWN0KCk7Y29uc3QgYXJyaWJhPU1hdGgubWF4KDAsYXJlYT8udG9wID8/IDAsY2xpcD8udG9wID8/IDApLGFiYWpvPU1hdGgubWluKGlubmVySGVpZ2h0LGFyZWE/LmJvdHRvbSA/PyBpbm5lckhlaWdodCxjbGlwPy5ib3R0b20gPz8gaW5uZXJIZWlnaHQpO2lmKCFhcmVhIHx8IHIudG9wKzE8YXJyaWJhIHx8IHIudG9wKzMzPmFiYWpvKXt0cmlnZ2VyLmhpZGRlbj10cnVlO21lbnUuaGlkZGVuPXRydWU7YWN0aXZlTWVzc2FnZT1udWxsO3JldHVybjt9Y29uc3QgZXN0aWxvTWVuc2FqZT1nZXRDb21wdXRlZFN0eWxlKGFjdGl2ZU1lc3NhZ2UpO2NvbnN0IGluc2V0VG9wPU1hdGgubWF4KDAscGFyc2VGbG9hdChlc3RpbG9NZW5zYWplLmJvcmRlclRvcFdpZHRoKXx8MCksaW5zZXRSaWdodD1NYXRoLm1heCgwLHBhcnNlRmxvYXQoZXN0aWxvTWVuc2FqZS5ib3JkZXJSaWdodFdpZHRoKXx8MCksaW5zZXRCb3R0b209TWF0aC5tYXgoMCxwYXJzZUZsb2F0KGVzdGlsb01lbnNhamUuYm9yZGVyQm90dG9tV2lkdGgpfHwwKTtjb25zdCBncmFkQWx0bz1NYXRoLm1heCgwLE1hdGgubWluKHIuaGVpZ2h0LWluc2V0VG9wLWluc2V0Qm90dG9tLGFiYWpvLXIudG9wLWluc2V0VG9wKSk7dHJpZ2dlci5zdHlsZS5zZXRQcm9wZXJ0eSgnLS1uZW8tY2hhdC1ncmFkLWFsdG8nLGdyYWRBbHRvKydweCcpO3RyaWdnZXIuc3R5bGUuc2V0UHJvcGVydHkoJy0tbmVvLWNoYXQtZ3JhZC1hbmNobycsTWF0aC5tYXgoMCxyLndpZHRoLWluc2V0UmlnaHQtMSkrJ3B4Jyk7Y29uc3QgdGFtYW5vR3JhZD0zLjIqKHBhcnNlRmxvYXQoZ2V0Q29tcHV0ZWRTdHlsZSh0cmlnZ2VyKS5mb250U2l6ZSl8fDIwKTt0cmlnZ2VyLnN0eWxlLnNldFByb3BlcnR5KCctLW5lby1jaGF0LWdyYWQtcmFkaW8taW5mZXJpb3InLGdyYWRBbHRvPHRhbWFub0dyYWQ/TWF0aC5tYXgoMCwocGFyc2VGbG9hdChlc3RpbG9NZW5zYWplLmJvcmRlckJvdHRvbVJpZ2h0UmFkaXVzKXx8MCktTWF0aC5tYXgoaW5zZXRCb3R0b20saW5zZXRSaWdodCkpKydweCc6JzBweCcpO3RyaWdnZXIuc3R5bGUuYm9yZGVyVG9wUmlnaHRSYWRpdXM9ZXN0aWxvTWVuc2FqZS5ib3JkZXJUb3BSaWdodFJhZGl1czt0cmlnZ2VyLnN0eWxlLnNldFByb3BlcnR5KCctLW5lby1jaGF0LWdyYWQtcmFkaW8tc3VwZXJpb3InLE1hdGgubWF4KDAsKHBhcnNlRmxvYXQoZXN0aWxvTWVuc2FqZS5ib3JkZXJUb3BSaWdodFJhZGl1cyl8fDApLU1hdGgubWF4KGluc2V0VG9wLGluc2V0UmlnaHQpKSsncHgnKTt0cmlnZ2VyLnN0eWxlLnBhZGRpbmdSaWdodD1NYXRoLm1pbigxMixNYXRoLm1heCg2LChwYXJzZUZsb2F0KGVzdGlsb01lbnNhamUuYm9yZGVyVG9wUmlnaHRSYWRpdXMpfHwwKSouNikpKydweCc7bGV0IGZvbmRvPWVzdGlsb01lbnNhamUuYmFja2dyb3VuZENvbG9yO2lmKGZvbmRvPT09J3JnYmEoMCwgMCwgMCwgMCknfHxmb25kbz09PSd0cmFuc3BhcmVudCcpZm9uZG89Z2V0Q29tcHV0ZWRTdHlsZShhY3RpdmVNZXNzYWdlLmNsb3Nlc3QoJy5DaGF0V2Fzc2FwLC5DaGF0SW5zdGEsLkNoYXRUd2l0dGVyJykpLmJhY2tncm91bmRDb2xvcjt0cmlnZ2VyLnN0eWxlLnNldFByb3BlcnR5KCctLW5lby1jaGF0LWZvbmRvLW1lbnNhamUnLGZvbmRvKTtjb25zdCBlc0luc3RhZ3JhbT0hIWFjdGl2ZU1lc3NhZ2UuY2xvc2VzdCgnLkNoYXRJbnN0YSwuQ2hhdFR3aXR0ZXInKTt0cmlnZ2VyLmRhdGFzZXQuY2hhdFRpcG89ZXNJbnN0YWdyYW0/J2luc3RhZ3JhbSc6J3doYXRzYXBwJzt0cmlnZ2VyLmRhdGFzZXQuY2hhdEVtaXNvcj1hY3RpdmVNZXNzYWdlLmNsYXNzTGlzdC5jb250YWlucygnVXNlcjEnKT8neW8nOidvdHJvJzt0cmlnZ2VyLnN0eWxlLmxlZnQ9KHIucmlnaHQtaW5zZXRSaWdodC0oZXNJbnN0YWdyYW0/NTI6NDQpKSsncHgnO3RyaWdnZXIuc3R5bGUudG9wPShyLnRvcCtpbnNldFRvcCkrJ3B4JztpZighbWVudS5oaWRkZW4pe21lbnUuc3R5bGUubGVmdD1NYXRoLm1heCg0LE1hdGgubWluKGlubmVyV2lkdGgtMTUwLHIucmlnaHQtMTQ1KSkrJ3B4JzttZW51LnN0eWxlLnRvcD0oci50b3ArMjQpKydweCc7fX0KICAgIH0KICB9OwogIGNvbnN0IGljb249e3RleHRvOic8cGF0aCBkPSJNNCA1aDE2TTEyIDV2MTRNOCAxOWg4Ii8+JyxpbWFnZW46JzxyZWN0IHg9IjMiIHk9IjQiIHdpZHRoPSIxOCIgaGVpZ2h0PSIxNiIgcng9IjIiLz48Y2lyY2xlIGN4PSI4IiBjeT0iOSIgcj0iMS41Ii8+PHBhdGggZD0ibTQgMTggNS01IDMgMyAzLTQgNSA2Ii8+Jyx2aWRlbzonPHJlY3QgeD0iMyIgeT0iNiIgd2lkdGg9IjEzIiBoZWlnaHQ9IjEyIiByeD0iMiIvPjxwYXRoIGQ9Im0xNiAxMCA1LTN2MTBsLTUtM3oiLz4nLGF1ZGlvOic8cGF0aCBkPSJNOSAxOFY1bDEwLTJ2MTNNOSAxOGMwIDMtNSAzLTUgMHM1LTMgNSAwWm0xMC0yYzAgMy01IDMtNSAwczUtMyA1IDBaIi8+J307CiAgY29uc3QgYWRkQ2hhdD1jPT57aWYodG9vbHMuaGFzKGMpKXJldHVybjtjLnF1ZXJ5U2VsZWN0b3JBbGwoJzpzY29wZSA+IC5uZW8tY2hhdC1kb2NrW2RhdGEtbmVvZG9jLXRlbXBvcmFsXSwgOnNjb3BlID4gLm5lby1jaGF0LXRvb2xiYXJbZGF0YS1uZW9kb2MtdGVtcG9yYWxdJykuZm9yRWFjaChuPT5uLnJlbW92ZSgpKTtsZXQgZG9jaz1kb2N1bWVudC5jcmVhdGVFbGVtZW50KCdkaXYnKTtkb2NrLmNsYXNzTmFtZT0nbmVvLWNoYXQtZG9jayc7ZG9jay5kYXRhc2V0Lm5lb2RvY1RlbXBvcmFsPScnO2xldCBiYXI9ZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgnZGl2Jyk7YmFyLmNsYXNzTmFtZT0nbmVvLWNoYXQtdG9vbGJhcic7YmFyLmRhdGFzZXQubmVvZG9jVGVtcG9yYWw9Jyc7Zm9yKGNvbnN0IHR5cGUgb2YgWyd0ZXh0bycsJ2F1ZGlvJywnaW1hZ2VuJywndmlkZW8nXSl7Y29uc3QgYj1kb2N1bWVudC5jcmVhdGVFbGVtZW50KCdidXR0b24nKTtiLnR5cGU9J2J1dHRvbic7Yi50aXRsZT0nQcOxYWRpciAnK3R5cGU7Yi5zZXRBdHRyaWJ1dGUoJ2FyaWEtbGFiZWwnLGIudGl0bGUpO2lmKHR5cGU9PT0nYXVkaW8nKXtiLmlubmVySFRNTD1gPHN2ZyB2aWV3Qm94PSIwIDAgMjQgMjQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2Utd2lkdGg9IjEuOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj4ke2ljb24uYXVkaW99PC9zdmc+YDt9ZWxzZXtjb25zdCBpPWRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2knKTtjb25zdCBvcmlnaW5hbD1kb2N1bWVudC5xdWVyeVNlbGVjdG9yKCcjbWVudVRhcCAuaW5mbyBpLicrKHt0ZXh0bzondGV4dG8nLHZpZGVvOidtdWx0aW1lZGlhJyxpbWFnZW46J2ltYWdlbid9W3R5cGVdKSk7aWYob3JpZ2luYWwpaS5zdHlsZS5iYWNrZ3JvdW5kSW1hZ2U9Z2V0Q29tcHV0ZWRTdHlsZShvcmlnaW5hbCkuYmFja2dyb3VuZEltYWdlO2IuYXBwZW5kKGkpO31iLmFkZEV2ZW50TGlzdGVuZXIoJ2NsaWNrJywoKT0+b3BlbihjLHR5cGUpKTtiYXIuYXBwZW5kKGIpO31kb2NrLmFwcGVuZChiYXIpO2MuYXBwZW5kKGRvY2spO3Rvb2xzLnNldChjLGJhcik7aWYoYy5xdWVyeVNlbGVjdG9yKCcuSGVhZCAuY2hhdC1hdmF0YXInKSl7Y29uc3QgcGI9ZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgnYnV0dG9uJyk7cGIudHlwZT0nYnV0dG9uJztwYi5jbGFzc05hbWU9J25lby1jaGF0LXByb2ZpbGUtdHJpZ2dlcic7cGIuaGlkZGVuPXRydWU7cGIuc2V0QXR0cmlidXRlKCdhcmlhLWxhYmVsJywnQ2FtYmlhciBmb3RvIGRlIHBlcmZpbCcpO3BiLmFkZEV2ZW50TGlzdGVuZXIoJ2NsaWNrJywoKT0+e2lmKCFpc0VkaXQoKSlyZXR1cm47Y2hhdD1jO2lmKGxlY3RvckFyY2hpdm8pe2xlY3RvckFyY2hpdm8uYWJvcnQoKTtsZWN0b3JBcmNoaXZvPW51bGw7fXByb2ZpbGVGb3JtLmVsZW1lbnRzLnByb2ZpbGVGaWxlLnZhbHVlPScnO3BlcmZpbEFjdGl2bz10cnVlO3VpLmFwcGVuZChtb2RhbCk7Zm9ybS5oaWRkZW49dHJ1ZTtwcm9maWxlRm9ybS5oaWRkZW49ZmFsc2U7cHJvZmlsZUZvcm0uZWxlbWVudHMucHJvZmlsZVNvdXJjZS52YWx1ZT1jLnF1ZXJ5U2VsZWN0b3IoJy5IZWFkIC5jaGF0LWF2YXRhciBpbWcnKT8uZ2V0QXR0cmlidXRlKCdzcmMnKXx8Jyc7cHJvZmlsZUZvcm0ucXVlcnlTZWxlY3RvcignLm5lby1jaGF0LWVycm9yJykudGV4dENvbnRlbnQ9Jyc7bWVudS5oaWRkZW49dHJ1ZTt0cmlnZ2VyLmhpZGRlbj10cnVlO21vZGFsLmhpZGRlbj1mYWxzZTtsYXlvdXQoKTtwcm9maWxlRm9ybS5lbGVtZW50cy5wcm9maWxlU291cmNlLmZvY3VzKCk7fSk7dWkuYXBwZW5kKHBiKTtwcm9maWxlQnV0dG9ucy5zZXQoYyxwYik7fWNvbnN0IGE9Yy5xdWVyeVNlbGVjdG9yKCcud2EtYXVkaW8sIC5pZy1hdWRpbycpO2lmKGEpe2NvbnN0IHBsYW50aWxsYT1kb2N1bWVudC5jcmVhdGVFbGVtZW50KCd0ZW1wbGF0ZScpO3BsYW50aWxsYS5pbm5lckhUTUw9YS5vdXRlckhUTUw7Y29uc3QgY29waWE9cGxhbnRpbGxhLmNvbnRlbnQuZmlyc3RFbGVtZW50Q2hpbGQ7Y29uc3QgYXVkaW89Y29waWE/LnF1ZXJ5U2VsZWN0b3IoJ2F1ZGlvJyk7aWYoYXVkaW8pe2F1ZGlvLnJlbW92ZUF0dHJpYnV0ZSgnc3JjJyk7YXVkaW8ucXVlcnlTZWxlY3RvckFsbCgnc291cmNlJykuZm9yRWFjaChmdWVudGU9PmZ1ZW50ZS5yZW1vdmUoKSk7fWlmKGNvcGlhKXRlbXBsYXRlcy5zZXQoYy5jbGFzc0xpc3QuY29udGFpbnMoJ0NoYXRXYXNzYXAnKT8nd2EnOidpZycsY29waWEpO319OwogIGNvbnN0IHNjYW49KCk9Pntkb2N1bWVudC5xdWVyeVNlbGVjdG9yQWxsKHNlbGVjdG9yKS5mb3JFYWNoKGFkZENoYXQpO2xheW91dCgpO307CiAgbGV0IHNjaGVkdWxlZD1mYWxzZTtjb25zdCBzY2hlZHVsZT0oKT0+e2lmKHNjaGVkdWxlZClyZXR1cm47c2NoZWR1bGVkPXRydWU7cmVxdWVzdEFuaW1hdGlvbkZyYW1lKCgpPT57c2NoZWR1bGVkPWZhbHNlO3NjYW4oKTt9KTt9OwogIG5ldyBNdXRhdGlvbk9ic2VydmVyKHNjaGVkdWxlKS5vYnNlcnZlKGRvY3VtZW50LmdldEVsZW1lbnRCeUlkKCdjb250ZW4nKSx7Y2hpbGRMaXN0OnRydWUsc3VidHJlZTp0cnVlfSk7bmV3IE11dGF0aW9uT2JzZXJ2ZXIoc2NoZWR1bGUpLm9ic2VydmUoZG9jdW1lbnQuYm9keSx7YXR0cmlidXRlczp0cnVlLGF0dHJpYnV0ZUZpbHRlcjpbJ2NsYXNzJ119KTsKICBsZXQgZnJhbWVMYXlvdXQ9MCwgcG9zaWNpb25QdW50ZXJvPW51bGwsIHJlcG9zaWNpb25hcj1mYWxzZTsKICBjb25zdCBzaW5jcm9uaXphck1lbnNhamVCYWpvUHVudGVybz0oKT0+ewogICAgaWYoIWlzRWRpdCgpIHx8ICFtZW51LmhpZGRlbiB8fCAhcG9zaWNpb25QdW50ZXJvKXJldHVybiBmYWxzZTsKICAgIGNvbnN0IGVsZW1lbnRvcz1kb2N1bWVudC5lbGVtZW50c0Zyb21Qb2ludChwb3NpY2lvblB1bnRlcm8ueCxwb3NpY2lvblB1bnRlcm8ueSk7CiAgICBjb25zdCBwcmltZXJvPWVsZW1lbnRvcy5maW5kKGVsPT5lbCE9PXRyaWdnZXIgJiYgIXRyaWdnZXIuY29udGFpbnMoZWwpKTsKICAgIGNvbnN0IHNvYnJlQ29udHJvbD1wcmltZXJvPy5jbG9zZXN0Py4oJy5uZW8tY2hhdC1kb2NrLCAubmVvLWNoYXQtZGlhbG9nLCAubmVvLWNoYXQtbWVudSwgLm5lby1jaGF0LXByb2ZpbGUtdHJpZ2dlcicpOwogICAgY29uc3QgbWVuc2FqZT1zb2JyZUNvbnRyb2w/bnVsbDpwcmltZXJvPy5jbG9zZXN0Py4oYCR7c2VsZWN0b3J9IC5Db250ZW50ID4gLlVzZXIxLCAke3NlbGVjdG9yfSAuQ29udGVudCA+IC5Vc2VyMmApOwogICAgY29uc3QgY2FtYmlvPW1lbnNhamUhPT1hY3RpdmVNZXNzYWdlIHx8IHRyaWdnZXIuaGlkZGVuPT09Qm9vbGVhbihtZW5zYWplKTsKICAgIGFjdGl2ZU1lc3NhZ2U9bWVuc2FqZXx8bnVsbDtjb25zdCBkZXN0aW5vPW1lbnNhamU/LmNsb3Nlc3QoJy5Db250ZW50Jyl8fHVpO2lmKHRyaWdnZXIucGFyZW50RWxlbWVudCE9PWRlc3Rpbm8pZGVzdGluby5hcHBlbmQodHJpZ2dlcik7dHJpZ2dlci5oaWRkZW49IW1lbnNhamU7cmV0dXJuIGNhbWJpbzsKICB9OwogIGNvbnN0IHBlZGlyTGF5b3V0PShmb3J6YXI9dHJ1ZSk9PntyZXBvc2ljaW9uYXIgfHw9IGZvcnphcjtpZighZnJhbWVMYXlvdXQpZnJhbWVMYXlvdXQ9cmVxdWVzdEFuaW1hdGlvbkZyYW1lKCgpPT57ZnJhbWVMYXlvdXQ9MDtjb25zdCBjYW1iaW89c2luY3Jvbml6YXJNZW5zYWplQmFqb1B1bnRlcm8oKTtpZihyZXBvc2ljaW9uYXIgfHwgY2FtYmlvKWxheW91dCgpO3JlcG9zaWNpb25hcj1mYWxzZTt9KTt9OwogIGRvY3VtZW50LmFkZEV2ZW50TGlzdGVuZXIoJ3Njcm9sbCcsKCk9PnBlZGlyTGF5b3V0KCksdHJ1ZSk7d2luZG93LmFkZEV2ZW50TGlzdGVuZXIoJ3Jlc2l6ZScsKCk9PnBlZGlyTGF5b3V0KCkpOwogIGNvbnN0IHJlZ2lzdHJhclB1bnRlcm89ZT0+e3Bvc2ljaW9uUHVudGVybz17eDplLmNsaWVudFgseTplLmNsaWVudFl9O3BlZGlyTGF5b3V0KGZhbHNlKTt9OwogIGRvY3VtZW50LmFkZEV2ZW50TGlzdGVuZXIoJ3BvaW50ZXJtb3ZlJyxyZWdpc3RyYXJQdW50ZXJvLHtwYXNzaXZlOnRydWV9KTtkb2N1bWVudC5hZGRFdmVudExpc3RlbmVyKCdwb2ludGVyb3ZlcicscmVnaXN0cmFyUHVudGVybyx7cGFzc2l2ZTp0cnVlfSk7CiAgdHJpZ2dlci5hZGRFdmVudExpc3RlbmVyKCdjbGljaycsKCk9PnttZW51LmhpZGRlbj0hbWVudS5oaWRkZW47bGF5b3V0KCk7fSk7CiAgY29uc3QgZ2V0VGV4dD1tPT57Y29uc3QgcHM9Wy4uLm0ucXVlcnlTZWxlY3RvckFsbCgnOnNjb3BlID4gcCcpXTtyZXR1cm4gcHMubWFwKHA9PntsZXQgeD1wLmNsb25lTm9kZSh0cnVlKTt4LnF1ZXJ5U2VsZWN0b3JBbGwoJy5jaGF0LWhvcmEnKS5mb3JFYWNoKG49Pm4ucmVtb3ZlKCkpO3JldHVybiB4LnRleHRDb250ZW50LnRyaW0oKTt9KS5qb2luKCdcbicpO307CiAgZnVuY3Rpb24gZmVjaGFTZXBhcmFkb3IodGV4dG8pIHsKICAgIGNvbnN0IHQ9dGV4dG8udHJpbSgpOyBsZXQgbT10Lm1hdGNoKC9eKFxkezEsMn0pXC8oXGR7MSwyfSlcLyhcZHs0fSkoPzpcc3wkKS8pOwogICAgaWYobSlyZXR1cm4gYCR7bVszXX0tJHttWzJdLnBhZFN0YXJ0KDIsJzAnKX0tJHttWzFdLnBhZFN0YXJ0KDIsJzAnKX1gOwogICAgbT10LnRvTG93ZXJDYXNlKCkubWF0Y2goL14oXGR7MSwyfSkgZGUgKGVuZXJvfGZlYnJlcm98bWFyem98YWJyaWx8bWF5b3xqdW5pb3xqdWxpb3xhZ29zdG98c2VwdGllbWJyZXxvY3R1YnJlfG5vdmllbWJyZXxkaWNpZW1icmUpIGRlIChcZHs0fSkoPzpcc3wkKS8pOwogICAgaWYobSl7Y29uc3QgbWVzZXM9WydlbmVybycsJ2ZlYnJlcm8nLCdtYXJ6bycsJ2FicmlsJywnbWF5bycsJ2p1bmlvJywnanVsaW8nLCdhZ29zdG8nLCdzZXB0aWVtYnJlJywnb2N0dWJyZScsJ25vdmllbWJyZScsJ2RpY2llbWJyZSddO3JldHVybiBgJHttWzNdfS0ke1N0cmluZyhtZXNlcy5pbmRleE9mKG1bMl0pKzEpLnBhZFN0YXJ0KDIsJzAnKX0tJHttWzFdLnBhZFN0YXJ0KDIsJzAnKX1gO30KICAgIHJldHVybiAnJzsKICB9CiAgZnVuY3Rpb24gcHJlcGFyYXJGZWNoYXMoYykgewogICAgY29uc3QgYXJlYT1jLnF1ZXJ5U2VsZWN0b3IoJy5Db250ZW50Jyk7aWYoIWFyZWEpcmV0dXJuOwogICAgLy8gTG9zIGVqZW1wbG9zIGFudGlndW9zIGd1YXJkYWJhbiBtZW5zYWplcyBjb25zZWN1dGl2b3MgZW4gdW4gc29sbyBibG9xdWUuCiAgICBmb3IoY29uc3QgYmxvcXVlIG9mIFsuLi5hcmVhLmNoaWxkcmVuXSkgewogICAgICBpZighYmxvcXVlLm1hdGNoZXMoJy5Vc2VyMSwuVXNlcjInKSljb250aW51ZTsKICAgICAgY29uc3QgcGFydGVzPVsuLi5ibG9xdWUuY2hpbGRyZW5dOwogICAgICBpZihwYXJ0ZXMubGVuZ3RoPDIgfHwgIXBhcnRlcy5ldmVyeShwYXJ0ZT0+cGFydGUudGFnTmFtZT09PSdQJykgfHwgWy4uLmJsb3F1ZS5jaGlsZE5vZGVzXS5zb21lKG49Pm4ubm9kZVR5cGU9PT1Ob2RlLlRFWFRfTk9ERSAmJiBuLnRleHRDb250ZW50LnRyaW0oKSkpY29udGludWU7CiAgICAgIGNvbnN0IGZyYWdtZW50PWRvY3VtZW50LmNyZWF0ZURvY3VtZW50RnJhZ21lbnQoKTsKICAgICAgcGFydGVzLmZvckVhY2goKHBhcnRlLGluZGljZSk9PnsKICAgICAgICBjb25zdCBtZW5zYWplPWJsb3F1ZS5jbG9uZU5vZGUoZmFsc2UpOwogICAgICAgIGlmKGluZGljZSltZW5zYWplLnJlbW92ZUF0dHJpYnV0ZSgnaWQnKTsKICAgICAgICBjb25zdCBob3JhUGFydGU9cGFydGUucXVlcnlTZWxlY3RvcignLmNoYXQtaG9yYScpPy50ZXh0Q29udGVudC5tYXRjaCgvXGIoXGR7MSwyfTpcZHsyfSlcYi8pPy5bMV07CiAgICAgICAgaWYoaG9yYVBhcnRlKXtjb25zdCBbaCxtaW5dPWhvcmFQYXJ0ZS5zcGxpdCgnOicpO21lbnNhamUuZGF0YXNldC5jaGF0SG9yYT1gJHtoLnBhZFN0YXJ0KDIsJzAnKX06JHttaW59YDt9CiAgICAgICAgbWVuc2FqZS5hcHBlbmQocGFydGUpO2ZyYWdtZW50LmFwcGVuZChtZW5zYWplKTsKICAgICAgfSk7CiAgICAgIGJsb3F1ZS5yZXBsYWNlV2l0aChmcmFnbWVudCk7CiAgICB9CiAgICBsZXQgZmVjaGE9JycsaG9yYT0nJzsKICAgIGZvcihjb25zdCBub2RlIG9mIGFyZWEuY2hpbGRyZW4pewogICAgICBpZihub2RlLmNsYXNzTGlzdC5jb250YWlucygnY2hhdC1mZWNoYScpKXtmZWNoYT1ub2RlLmRhdGFzZXQuY2hhdEZlY2hhfHxmZWNoYVNlcGFyYWRvcihub2RlLnRleHRDb250ZW50KTtob3JhPW5vZGUudGV4dENvbnRlbnQubWF0Y2goL1xiKFxkezEsMn06XGR7Mn0pXGIvKT8uWzFdfHwnJztjb250aW51ZTt9CiAgICAgIGlmKCFub2RlLm1hdGNoZXMoJy5Vc2VyMSwuVXNlcjInKSljb250aW51ZTsKICAgICAgaWYoIW5vZGUuZGF0YXNldC5jaGF0RmVjaGEmJmZlY2hhKW5vZGUuZGF0YXNldC5jaGF0RmVjaGE9ZmVjaGE7CiAgICAgIGNvbnN0IHZhbG9yPW5vZGUucXVlcnlTZWxlY3RvcignLmNoYXQtaG9yYSwud2EtYXVkaW8tbWVzc2FnZS10aW1lLC5uZW8tY2hhdC1tZXRhJyk/LnRleHRDb250ZW50Lm1hdGNoKC9cYihcZHsxLDJ9OlxkezJ9KVxiLyk/LlsxXXx8aG9yYTsKICAgICAgaWYoIW5vZGUuZGF0YXNldC5jaGF0SG9yYSYmdmFsb3Ipe2NvbnN0IFtoLG1pbl09dmFsb3Iuc3BsaXQoJzonKTtub2RlLmRhdGFzZXQuY2hhdEhvcmE9YCR7aC5wYWRTdGFydCgyLCcwJyl9OiR7bWlufWA7fQogICAgfQogIH0KICBmdW5jdGlvbiBvcmRlbmFyTWVuc2FqZXMoYykgewogICAgY29uc3QgYXJlYT1jLnF1ZXJ5U2VsZWN0b3IoJy5Db250ZW50Jyk7aWYoIWFyZWEpcmV0dXJuOwogICAgY29uc3Qgc2luRmVjaGE9W10sb3JkZW5hZG9zPVtdO2xldCBtYXJjYWRvckRlc2Nvbm9jaWRvPW51bGw7CiAgICBmb3IoY29uc3Qgbm9kZSBvZiBbLi4uYXJlYS5jaGlsZHJlbl0pewogICAgICBpZihub2RlLmNsYXNzTGlzdC5jb250YWlucygnY2hhdC1mZWNoYScpKXtpZighbm9kZS5kYXRhc2V0LmNoYXRGZWNoYSYmIWZlY2hhU2VwYXJhZG9yKG5vZGUudGV4dENvbnRlbnQpKW1hcmNhZG9yRGVzY29ub2NpZG89bm9kZTtlbHNlIG1hcmNhZG9yRGVzY29ub2NpZG89bnVsbDtjb250aW51ZTt9CiAgICAgIGlmKG5vZGUubWF0Y2hlcygnLlVzZXIxLC5Vc2VyMicpICYmIC9eXGR7NH0tXGR7Mn0tXGR7Mn0kLy50ZXN0KG5vZGUuZGF0YXNldC5jaGF0RmVjaGF8fCcnKSl7b3JkZW5hZG9zLnB1c2gobm9kZSk7Y29udGludWU7fQogICAgICBpZihtYXJjYWRvckRlc2Nvbm9jaWRvKXtzaW5GZWNoYS5wdXNoKG1hcmNhZG9yRGVzY29ub2NpZG8pO21hcmNhZG9yRGVzY29ub2NpZG89bnVsbDt9c2luRmVjaGEucHVzaChub2RlKTsKICAgIH0KICAgIG9yZGVuYWRvcy5zb3J0KChhLGIpPT4oYS5kYXRhc2V0LmNoYXRGZWNoYSsnVCcrKGEuZGF0YXNldC5jaGF0SG9yYXx8JzAwOjAwJykpLmxvY2FsZUNvbXBhcmUoYi5kYXRhc2V0LmNoYXRGZWNoYSsnVCcrKGIuZGF0YXNldC5jaGF0SG9yYXx8JzAwOjAwJykpKTsKICAgIGNvbnN0IGZyYWdtZW50PWRvY3VtZW50LmNyZWF0ZURvY3VtZW50RnJhZ21lbnQoKTtzaW5GZWNoYS5mb3JFYWNoKG5vZGU9PmZyYWdtZW50LmFwcGVuZChub2RlKSk7bGV0IGRpYT0nJzsKICAgIG9yZGVuYWRvcy5mb3JFYWNoKG5vZGU9PntpZihub2RlLmRhdGFzZXQuY2hhdEZlY2hhIT09ZGlhKXtkaWE9bm9kZS5kYXRhc2V0LmNoYXRGZWNoYTtjb25zdCBzZXA9ZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgncCcpO3NlcC5jbGFzc05hbWU9J2NoYXQtZmVjaGEnO3NlcC5kYXRhc2V0LmNoYXRGZWNoYT1kaWE7c2VwLmRhdGFzZXQuY2hhdE93bmVkPScxJztzZXAudGV4dENvbnRlbnQ9ZGlhLnNwbGl0KCctJykucmV2ZXJzZSgpLmpvaW4oJy8nKTtmcmFnbWVudC5hcHBlbmQoc2VwKTt9ZnJhZ21lbnQuYXBwZW5kKG5vZGUpO30pOwogICAgYXJlYS5yZXBsYWNlQ2hpbGRyZW4oZnJhZ21lbnQpOwogIH0KICBmdW5jdGlvbiBvcGVuKGMsdHlwZSxtPW51bGwpeyBpZighaXNFZGl0KCkpcmV0dXJuO2NoYXQ9YzttZXNzYWdlPW07a2luZD10eXBlO2lmKGxlY3RvckFyY2hpdm8pe2xlY3RvckFyY2hpdm8uYWJvcnQoKTtsZWN0b3JBcmNoaXZvPW51bGw7fWZpZWxkKCd0ZXh0JykuY2xvc2VzdCgnbGFiZWwnKS5oaWRkZW49dHlwZT09PSdhdWRpbyc7cGVyZmlsQWN0aXZvPWZhbHNlO2NvbnN0IGRvY2s9dG9vbHMuZ2V0KGMpPy5wYXJlbnRFbGVtZW50O2lmKCFkb2NrKXJldHVybjtkb2NrLmFwcGVuZChtb2RhbCk7Zm9yKGNvbnN0IHByb3BpZWRhZCBvZiBbJ3dpZHRoJywnbWF4LWhlaWdodCcsJ2xlZnQnLCd0b3AnLCd2aXNpYmlsaXR5J10pbW9kYWwuc3R5bGUucmVtb3ZlUHJvcGVydHkocHJvcGllZGFkKTtwcm9maWxlRm9ybS5oaWRkZW49dHJ1ZTtmb3JtLmhpZGRlbj1mYWxzZTtmb3JtLnJlc2V0KCk7Zm9ybS5xdWVyeVNlbGVjdG9yKCcubmVvLWNoYXQtZXJyb3InKS50ZXh0Q29udGVudD0nJztmaWVsZCgnc2VuZGVyJykudmFsdWU9bT8uY2xhc3NMaXN0LmNvbnRhaW5zKCdVc2VyMicpPydVc2VyMic6J1VzZXIxJztmaWVsZCgndGV4dCcpLnZhbHVlPW0/Z2V0VGV4dChtKTonJztjb25zdCBkYXRlPW5ldyBEYXRlKCk7bGV0IHByZXZpb3VzPW0/LnByZXZpb3VzRWxlbWVudFNpYmxpbmc7d2hpbGUocHJldmlvdXMmJiFwcmV2aW91cy5jbGFzc0xpc3QuY29udGFpbnMoJ2NoYXQtZmVjaGEnKSlwcmV2aW91cz1wcmV2aW91cy5wcmV2aW91c0VsZW1lbnRTaWJsaW5nO2NvbnN0IHBhcnRzPXByZXZpb3VzPy50ZXh0Q29udGVudC50cmltKCkubWF0Y2goL14oXGR7MSwyfSlcLyhcZHsxLDJ9KVwvKFxkezR9KSQvKTtjb25zdCBwcmlvcj1wYXJ0cz9gJHtwYXJ0c1szXX0tJHtwYXJ0c1syXS5wYWRTdGFydCgyLCcwJyl9LSR7cGFydHNbMV0ucGFkU3RhcnQoMiwnMCcpfWA6Jyc7ZmllbGQoJ2RhdGUnKS52YWx1ZT1tPy5kYXRhc2V0LmNoYXRGZWNoYXx8cHJpb3J8fGAke2RhdGUuZ2V0RnVsbFllYXIoKX0tJHtTdHJpbmcoZGF0ZS5nZXRNb250aCgpKzEpLnBhZFN0YXJ0KDIsJzAnKX0tJHtTdHJpbmcoZGF0ZS5nZXREYXRlKCkpLnBhZFN0YXJ0KDIsJzAnKX1gO2ZpZWxkKCd0aW1lJykudmFsdWU9bT8uZGF0YXNldC5jaGF0SG9yYXx8bT8ucXVlcnlTZWxlY3RvcignLmNoYXQtaG9yYSwud2EtYXVkaW8tbWVzc2FnZS10aW1lJyk/LnRleHRDb250ZW50LnRyaW0oKS5tYXRjaCgvXGR7MSwyfTpcZHsyfS8pPy5bMF18fGAke1N0cmluZyhkYXRlLmdldEhvdXJzKCkpLnBhZFN0YXJ0KDIsJzAnKX06JHtTdHJpbmcoZGF0ZS5nZXRNaW51dGVzKCkpLnBhZFN0YXJ0KDIsJzAnKX1gO2NvbnN0IHNvdXJjZT1tPy5xdWVyeVNlbGVjdG9yKCdpbWcsdmlkZW8sYXVkaW8nKTtmaWVsZCgnc291cmNlJykudmFsdWU9c291cmNlPy5nZXRBdHRyaWJ1dGUoJ3NyYycpfHxzb3VyY2U/LnF1ZXJ5U2VsZWN0b3IoJ3NvdXJjZVtzcmNdJyk/LmdldEF0dHJpYnV0ZSgnc3JjJyl8fCcnO2NvbnN0IG1lZGlhPWZvcm0ucXVlcnlTZWxlY3RvcignW2RhdGEtbWVkaWFdJyk7bWVkaWEuaGlkZGVuPXR5cGU9PT0ndGV4dG8nO2ZpZWxkKCdmaWxlJykuYWNjZXB0PSh7aW1hZ2VuOidpbWFnZS8qJyx2aWRlbzondmlkZW8vKicsYXVkaW86J2F1ZGlvLyonfSlbdHlwZV18fCcnO21vZGFsLnF1ZXJ5U2VsZWN0b3IoJ2hlYWRlciBzdHJvbmcnKS50ZXh0Q29udGVudD0obT8nRWRpdGFyICc6J0HDsWFkaXIgJykrdHlwZTttZW51LmhpZGRlbj10cnVlO21vZGFsLmhpZGRlbj1mYWxzZTtsYXlvdXQoKTtmaWVsZCgndGV4dCcpLmZvY3VzKCk7IH0KICBtZW51LmFkZEV2ZW50TGlzdGVuZXIoJ2NsaWNrJyxlPT57Y29uc3QgYT1lLnRhcmdldC5jbG9zZXN0KCdbZGF0YS1hY3Rpb25dJyk/LmRhdGFzZXQuYWN0aW9uO2lmKCFhfHwhYWN0aXZlTWVzc2FnZSlyZXR1cm47bGV0IG09YWN0aXZlTWVzc2FnZSxjPW0uY2xvc2VzdChzZWxlY3Rvcik7bWVudS5oaWRkZW49dHJ1ZTtpZihhPT09J2RlbGV0ZScpe3ByZXBhcmFyRmVjaGFzKGMpO20ucmVtb3ZlKCk7b3JkZW5hck1lbnNhamVzKGMpO3RyaWdnZXIuaGlkZGVuPXRydWU7YWN0aXZlTWVzc2FnZT1udWxsO3JldHVybjt9bGV0IHR5cGU9bS5xdWVyeVNlbGVjdG9yKCdhdWRpbycpPydhdWRpbyc6bS5xdWVyeVNlbGVjdG9yKCd2aWRlbycpPyd2aWRlbyc6bS5xdWVyeVNlbGVjdG9yKCdpbWcnKT8naW1hZ2VuJzondGV4dG8nO29wZW4oYyx0eXBlLG0pO30pOwogIG1vZGFsLnF1ZXJ5U2VsZWN0b3JBbGwoJ1tkYXRhLWNhbmNlbF0nKS5mb3JFYWNoKGI9PmIuYWRkRXZlbnRMaXN0ZW5lcignY2xpY2snLCgpPT57bW9kYWwuaGlkZGVuPXRydWU7bGF5b3V0KCk7fSkpOwogIGNvbnN0IGNvbnZlcnRpckFyY2hpdm89KGlucHV0LGRlc3Rpbm8sdGlwbyxlcnJvcik9PnsKICAgIGNvbnN0IGFyY2hpdm89aW5wdXQuZmlsZXNbMF07aWYoIWFyY2hpdm8pcmV0dXJuOwogICAgaWYobGVjdG9yQXJjaGl2byl7bGVjdG9yQXJjaGl2by5hYm9ydCgpO2xlY3RvckFyY2hpdm89bnVsbDt9CiAgICBpZighYXJjaGl2by50eXBlLnN0YXJ0c1dpdGgodGlwbz09PSdpbWFnZW4nPydpbWFnZS8nOnRpcG8rJy8nKSl7ZXJyb3IudGV4dENvbnRlbnQ9J0VsIGFyY2hpdm8gbm8gY29ycmVzcG9uZGUgYWwgdGlwbyBlbGVnaWRvLic7aW5wdXQudmFsdWU9Jyc7cmV0dXJuO30KICAgIGlmKGFyY2hpdm8uc2l6ZT5saW1pdGVCYXNlNjQpe2Vycm9yLnRleHRDb250ZW50PSdFbCBhcmNoaXZvIHN1cGVyYSBlbCBsw61taXRlIGRlIDIgTUIgcGFyYSBiYXNlNjQuIFVzYSB1bmEgVVJMIG8gcnV0YS4nO2lucHV0LnZhbHVlPScnO3JldHVybjt9CiAgICBjb25zdCBsZWN0b3I9bmV3IEZpbGVSZWFkZXIoKTtsZWN0b3JBcmNoaXZvPWxlY3RvcjtlcnJvci50ZXh0Q29udGVudD0nQ29udmlydGllbmRvIGFyY2hpdm/igKYnOwogICAgbGVjdG9yLm9ubG9hZD0oKT0+e2lmKGxlY3RvckFyY2hpdm8hPT1sZWN0b3IpcmV0dXJuO2Rlc3Rpbm8udmFsdWU9bGVjdG9yLnJlc3VsdDtsZWN0b3JBcmNoaXZvPW51bGw7aW5wdXQudmFsdWU9Jyc7ZXJyb3IudGV4dENvbnRlbnQ9Jyc7fTsKICAgIGxlY3Rvci5vbmVycm9yPSgpPT57aWYobGVjdG9yQXJjaGl2byE9PWxlY3RvcilyZXR1cm47bGVjdG9yQXJjaGl2bz1udWxsO2lucHV0LnZhbHVlPScnO2Vycm9yLnRleHRDb250ZW50PSdObyBzZSBwdWRvIGxlZXIgZWwgYXJjaGl2by4nO307CiAgICBsZWN0b3IucmVhZEFzRGF0YVVSTChhcmNoaXZvKTsKICB9OwogIGZvcm0ucXVlcnlTZWxlY3RvcignW2RhdGEtZmlsZV0nKS5hZGRFdmVudExpc3RlbmVyKCdjbGljaycsKCk9PmZpZWxkKCdmaWxlJykuY2xpY2soKSk7CiAgZmllbGQoJ2ZpbGUnKS5hZGRFdmVudExpc3RlbmVyKCdjaGFuZ2UnLCgpPT5jb252ZXJ0aXJBcmNoaXZvKGZpZWxkKCdmaWxlJyksZmllbGQoJ3NvdXJjZScpLGtpbmQsZm9ybS5xdWVyeVNlbGVjdG9yKCcubmVvLWNoYXQtZXJyb3InKSkpOwogIHByb2ZpbGVGb3JtLnF1ZXJ5U2VsZWN0b3IoJ1tkYXRhLXByb2ZpbGUtZmlsZV0nKS5hZGRFdmVudExpc3RlbmVyKCdjbGljaycsKCk9PnByb2ZpbGVGb3JtLmVsZW1lbnRzLnByb2ZpbGVGaWxlLmNsaWNrKCkpOwogIHByb2ZpbGVGb3JtLmVsZW1lbnRzLnByb2ZpbGVGaWxlLmFkZEV2ZW50TGlzdGVuZXIoJ2NoYW5nZScsKCk9PmNvbnZlcnRpckFyY2hpdm8ocHJvZmlsZUZvcm0uZWxlbWVudHMucHJvZmlsZUZpbGUscHJvZmlsZUZvcm0uZWxlbWVudHMucHJvZmlsZVNvdXJjZSwnaW1hZ2VuJyxwcm9maWxlRm9ybS5xdWVyeVNlbGVjdG9yKCcubmVvLWNoYXQtZXJyb3InKSkpOwogIGNvbnN0IGxpbmtUZXh0PShwLHZhbHVlKT0+e2NvbnN0IHJlPS9odHRwcz86XC9cL1teXHM8Pl0rL2dpO2xldCBwb3M9MDtmb3IoY29uc3QgbWF0Y2ggb2YgdmFsdWUubWF0Y2hBbGwocmUpKXtwLmFwcGVuZChkb2N1bWVudC5jcmVhdGVUZXh0Tm9kZSh2YWx1ZS5zbGljZShwb3MsbWF0Y2guaW5kZXgpKSk7bGV0IGE9ZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgnYScpO2EuaHJlZj1tYXRjaFswXTthLnRleHRDb250ZW50PW1hdGNoWzBdO2EudGFyZ2V0PSdfYmxhbmsnO2EucmVsPSdub29wZW5lciBub3JlZmVycmVyJztwLmFwcGVuZChhKTtwb3M9bWF0Y2guaW5kZXgrbWF0Y2hbMF0ubGVuZ3RoO31wLmFwcGVuZChkb2N1bWVudC5jcmVhdGVUZXh0Tm9kZSh2YWx1ZS5zbGljZShwb3MpKSk7fTsKICBjb25zdCBzYWZlU291cmNlPShzb3VyY2UsdHlwZSk9PntpZighc291cmNlKXJldHVybiBmYWxzZTtpZigvXmRhdGE6L2kudGVzdChzb3VyY2UpKXtjb25zdCBtPXNvdXJjZS5tYXRjaChuZXcgUmVnRXhwKCdeZGF0YTonKyh0eXBlPT09J2ltYWdlbic/J2ltYWdlJzp0eXBlKSsnL1thLXowLTkuKy1dKztiYXNlNjQsKFthLXowLTkrL10qPXswLDJ9KSQnLCdpJykpO2lmKCFtIHx8ICFtWzFdLmxlbmd0aCB8fCBtWzFdLmxlbmd0aCU0IT09MClyZXR1cm4gZmFsc2U7Y29uc3QgcGFkZGluZz0obVsxXS5tYXRjaCgvPSskLyl8fFsnJ10pWzBdLmxlbmd0aDtyZXR1cm4gbVsxXS5sZW5ndGgvNCozLXBhZGRpbmc8PWxpbWl0ZUJhc2U2NDt9aWYoL15bYS16XVthLXpcZCsuLV0qOi9pLnRlc3Qoc291cmNlKSlyZXR1cm4gL15odHRwcz86L2kudGVzdChzb3VyY2UpO3JldHVybiAhc291cmNlLnN0YXJ0c1dpdGgoJy8vJykgJiYgIS9bXHgwMC1ceDFmXS8udGVzdChzb3VyY2UpO307CiAgcHJvZmlsZUZvcm0uYWRkRXZlbnRMaXN0ZW5lcignc3VibWl0JyxlPT57ZS5wcmV2ZW50RGVmYXVsdCgpO2lmKGxlY3RvckFyY2hpdm8pe3Byb2ZpbGVGb3JtLnF1ZXJ5U2VsZWN0b3IoJy5uZW8tY2hhdC1lcnJvcicpLnRleHRDb250ZW50PSdFc3BlcmEgYSBxdWUgdGVybWluZSBkZSBjb252ZXJ0aXIgZWwgYXJjaGl2by4nO3JldHVybjt9Y29uc3Qgc291cmNlPXByb2ZpbGVGb3JtLmVsZW1lbnRzLnByb2ZpbGVTb3VyY2UudmFsdWUudHJpbSgpLGF2YXRhcj1jaGF0Py5xdWVyeVNlbGVjdG9yKCcuSGVhZCAuY2hhdC1hdmF0YXInKTtpZighYXZhdGFyKXJldHVybjtpZihzb3VyY2UmJiFzYWZlU291cmNlKHNvdXJjZSwnaW1hZ2VuJykpe3Byb2ZpbGVGb3JtLnF1ZXJ5U2VsZWN0b3IoJy5uZW8tY2hhdC1lcnJvcicpLnRleHRDb250ZW50PSdJbnRyb2R1Y2UgdW5hIHJ1dGEsIFVSTCBvIGltYWdlbiBiYXNlNjQgdsOhbGlkYSBkZSBoYXN0YSAyIE1CLic7cmV0dXJuO31sZXQgaW1hZ2U9YXZhdGFyLnF1ZXJ5U2VsZWN0b3IoJ2ltZycpO2lmKCFzb3VyY2Upe2ltYWdlPy5yZW1vdmUoKTt9ZWxzZXtpZighaW1hZ2Upe2ltYWdlPWRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2ltZycpO2ltYWdlLmFsdD0nRm90byBkZSBwZXJmaWwnO2F2YXRhci5hcHBlbmQoaW1hZ2UpO31pbWFnZS5zZXRBdHRyaWJ1dGUoJ3NyYycsc291cmNlKTt9bW9kYWwuaGlkZGVuPXRydWU7bGF5b3V0KCk7fSk7CiAgZG9jdW1lbnQuYWRkRXZlbnRMaXN0ZW5lcignY2xpY2snLGU9PntpZighaXNFZGl0KCkpcmV0dXJuO2NvbnN0IG5hbWU9ZS50YXJnZXQuY2xvc2VzdD8uKGAke3NlbGVjdG9yfSAuSGVhZCAuY2hhdC1oZWFkLW5hbWUgc3Ryb25nLCAke3NlbGVjdG9yfSAuSGVhZCA+IHBgKTtpZighbmFtZXx8bmFtZS5pc0NvbnRlbnRFZGl0YWJsZSlyZXR1cm47ZS5zdG9wUHJvcGFnYXRpb24oKTtjb25zdCBwcmV2aW91cz1uYW1lLnRleHRDb250ZW50LG9yaWdpbmFsPW5hbWUuZ2V0QXR0cmlidXRlKCdjb250ZW50ZWRpdGFibGUnKTtuYW1lLnNldEF0dHJpYnV0ZSgnY29udGVudGVkaXRhYmxlJywndHJ1ZScpO25hbWUuZm9jdXMoKTtjb25zdCBmaW5pc2g9KCk9PntuYW1lLnRleHRDb250ZW50PW5hbWUudGV4dENvbnRlbnQudHJpbSgpfHxwcmV2aW91cztpZihvcmlnaW5hbD09PW51bGwpbmFtZS5yZW1vdmVBdHRyaWJ1dGUoJ2NvbnRlbnRlZGl0YWJsZScpO2Vsc2UgbmFtZS5zZXRBdHRyaWJ1dGUoJ2NvbnRlbnRlZGl0YWJsZScsb3JpZ2luYWwpO307bmFtZS5hZGRFdmVudExpc3RlbmVyKCdibHVyJyxmaW5pc2gse29uY2U6dHJ1ZX0pO30sdHJ1ZSk7CiAgZG9jdW1lbnQuYWRkRXZlbnRMaXN0ZW5lcigna2V5ZG93bicsZT0+e2NvbnN0IG5hbWU9ZS50YXJnZXQuY2xvc2VzdD8uKGAke3NlbGVjdG9yfSAuSGVhZCAuY2hhdC1oZWFkLW5hbWUgc3Ryb25nLCAke3NlbGVjdG9yfSAuSGVhZCA+IHBgKTtpZihuYW1lPy5pc0NvbnRlbnRFZGl0YWJsZSAmJiBlLmtleT09PSdFbnRlcicpe2UucHJldmVudERlZmF1bHQoKTtuYW1lLmJsdXIoKTt9fSk7CiAgZG9jdW1lbnQuYWRkRXZlbnRMaXN0ZW5lcigncGFzdGUnLGU9Pntjb25zdCBuYW1lPWUudGFyZ2V0LmNsb3Nlc3Q/LihgJHtzZWxlY3Rvcn0gLkhlYWQgLmNoYXQtaGVhZC1uYW1lIHN0cm9uZywgJHtzZWxlY3Rvcn0gLkhlYWQgPiBwYCk7aWYoIW5hbWU/LmlzQ29udGVudEVkaXRhYmxlKXJldHVybjtlLnByZXZlbnREZWZhdWx0KCk7ZG9jdW1lbnQuZXhlY0NvbW1hbmQoJ2luc2VydFRleHQnLGZhbHNlLGUuY2xpcGJvYXJkRGF0YT8uZ2V0RGF0YSgndGV4dC9wbGFpbicpfHwnJyk7fSk7CiAgZm9ybS5hZGRFdmVudExpc3RlbmVyKCdzdWJtaXQnLGU9PntlLnByZXZlbnREZWZhdWx0KCk7bGV0IHNvdXJjZT1maWVsZCgnc291cmNlJykudmFsdWUudHJpbSgpLHRleHQ9a2luZD09PSdhdWRpbyc/Jyc6ZmllbGQoJ3RleHQnKS52YWx1ZSx3aG89ZmllbGQoJ3NlbmRlcicpLnZhbHVlLGRhdGU9ZmllbGQoJ2RhdGUnKS52YWx1ZSx0aW1lPWZpZWxkKCd0aW1lJykudmFsdWU7aWYoa2luZCE9PSd0ZXh0bycmJiFzYWZlU291cmNlKHNvdXJjZSxraW5kKSl7Zm9ybS5xdWVyeVNlbGVjdG9yKCcubmVvLWNoYXQtZXJyb3InKS50ZXh0Q29udGVudD0nSW50cm9kdWNlIHVuYSBydXRhLCBVUkwgbyBiYXNlNjQgdsOhbGlkbyBkZSBoYXN0YSAyIE1CLic7cmV0dXJuO31pZihraW5kPT09J3RleHRvJyYmIXRleHQudHJpbSgpKXtmb3JtLnF1ZXJ5U2VsZWN0b3IoJy5uZW8tY2hhdC1lcnJvcicpLnRleHRDb250ZW50PSdFc2NyaWJlIHVuIG1lbnNhamUuJztyZXR1cm47fWlmKGxlY3RvckFyY2hpdm8pe2Zvcm0ucXVlcnlTZWxlY3RvcignLm5lby1jaGF0LWVycm9yJykudGV4dENvbnRlbnQ9J0VzcGVyYSBhIHF1ZSB0ZXJtaW5lIGRlIGNvbnZlcnRpciBlbCBhcmNoaXZvLic7cmV0dXJuO31sZXQgbT1kb2N1bWVudC5jcmVhdGVFbGVtZW50KCdkaXYnKTttLmNsYXNzTmFtZT13aG87bS5kYXRhc2V0LmNoYXRGZWNoYT1kYXRlO20uZGF0YXNldC5jaGF0SG9yYT10aW1lO2NvbnN0IHdhPWNoYXQuY2xhc3NMaXN0LmNvbnRhaW5zKCdDaGF0V2Fzc2FwJyk7aWYoa2luZD09PSdpbWFnZW4nKXtsZXQgaW1nPW1lc3NhZ2U/LnF1ZXJ5U2VsZWN0b3IoJzpzY29wZSA+IGltZycpPy5jbG9uZU5vZGUodHJ1ZSl8fGRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2ltZycpO2ltZy5zcmM9c291cmNlO2lmKCFpbWcuaGFzQXR0cmlidXRlKCdhbHQnKSlpbWcuYWx0PSdJbWFnZW4gZGVsIG1lbnNhamUnO2ltZy5sb2FkaW5nPSdsYXp5JztpbWcuZGF0YXNldC5uZW9kb2NWaXNvcj0nJzttLmFwcGVuZChpbWcpO31lbHNlIGlmKGtpbmQ9PT0ndmlkZW8nKXtsZXQgdj1kb2N1bWVudC5jcmVhdGVFbGVtZW50KCd2aWRlbycpO3Yuc3JjPXNvdXJjZTt2LmNvbnRyb2xzPXRydWU7di5wcmVsb2FkPSdub25lJzttLmFwcGVuZCh2KTt9ZWxzZSBpZihraW5kPT09J2F1ZGlvJyl7bGV0IHQ9dGVtcGxhdGVzLmdldCh3YT8nd2EnOidpZycpO2lmKHQpe2xldCBjbG9uZT10LmNsb25lTm9kZSh0cnVlKSxhPWNsb25lLnF1ZXJ5U2VsZWN0b3IoJ2F1ZGlvJyk7YS5yZW1vdmVBdHRyaWJ1dGUoJ3NyYycpO2EucXVlcnlTZWxlY3RvckFsbCgnc291cmNlJykuZm9yRWFjaCh4PT54LnJlbW92ZSgpKTthLnNyYz1zb3VyY2U7Y2xvbmUuY2xhc3NMaXN0LnJlbW92ZSgnaXMtcGxheWluZycsJ2lzLXJlYWR5Jyk7Y2xvbmUuc3R5bGUucmVtb3ZlUHJvcGVydHkoJy0td2EtcHJvZ3Jlc3MnKTtsZXQgaD1jbG9uZS5xdWVyeVNlbGVjdG9yKCcud2EtYXVkaW8tbWVzc2FnZS10aW1lJyk7aWYoaCl7aC5yZXBsYWNlQ2hpbGRyZW4oZG9jdW1lbnQuY3JlYXRlVGV4dE5vZGUodGltZSkpO2lmKHdobz09PSdVc2VyMScmJndhKXtsZXQgb3JpZ2luYWw9Y2hhdC5xdWVyeVNlbGVjdG9yKCcuVXNlcjEgLmNoYXQtdmlzdG8nKTtpZihvcmlnaW5hbCloLmFwcGVuZCgnICcsb3JpZ2luYWwuY2xvbmVOb2RlKHRydWUpKTt9aC5zZXRBdHRyaWJ1dGUoJ2FyaWEtbGFiZWwnLCdIb3JhOiAnK3RpbWUpO31tLmFwcGVuZChjbG9uZSk7fWVsc2V7bGV0IGE9ZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgnYXVkaW8nKTthLmNvbnRyb2xzPXRydWU7YS5zcmM9c291cmNlO20uYXBwZW5kKGEpO319CiAgaWYoa2luZCE9PSdhdWRpbyd8fHRleHQudHJpbSgpKXtsZXQgcD1kb2N1bWVudC5jcmVhdGVFbGVtZW50KCdwJyk7cC5jbGFzc05hbWU9J25lby1jaGF0LW1lc3NhZ2UtdGV4dCc7bGlua1RleHQocCx0ZXh0KTtpZih3YSl7bGV0IGg9ZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgnc3BhbicpO2guY2xhc3NOYW1lPSdjaGF0LWhvcmEnO2gudGV4dENvbnRlbnQ9dGltZTtpZih3aG89PT0nVXNlcjEnKXtsZXQgb3JpZ2luYWw9Y2hhdC5xdWVyeVNlbGVjdG9yKCcuVXNlcjEgLmNoYXQtdmlzdG8nKTtpZihvcmlnaW5hbCloLmFwcGVuZCgnICcsb3JpZ2luYWwuY2xvbmVOb2RlKHRydWUpKTt9cC5hcHBlbmQoaCk7fW0uYXBwZW5kKHApO31pZighd2Epe2xldCBtZXRhPWRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ3NwYW4nKTttZXRhLmNsYXNzTmFtZT0nbmVvLWNoYXQtbWV0YSc7bWV0YS50ZXh0Q29udGVudD10aW1lO20uYXBwZW5kKG1ldGEpO31wcmVwYXJhckZlY2hhcyhjaGF0KTtjb25zdCBjb250YWluZXI9Y2hhdC5xdWVyeVNlbGVjdG9yKCcuQ29udGVudCcpO2lmKG1lc3NhZ2UpbWVzc2FnZS5yZXBsYWNlV2l0aChtKTtlbHNlIGNvbnRhaW5lci5hcHBlbmQobSk7b3JkZW5hck1lbnNhamVzKGNoYXQpO2lmKCFtZXNzYWdlKWNvbnRhaW5lci5zY3JvbGxUb3A9Y29udGFpbmVyLnNjcm9sbEhlaWdodDttb2RhbC5oaWRkZW49dHJ1ZTtsYXlvdXQoKTt0cmlnZ2VyLmhpZGRlbj10cnVlO2FjdGl2ZU1lc3NhZ2U9bnVsbDt9KTsKICBkb2N1bWVudC5hZGRFdmVudExpc3RlbmVyKCdjbGljaycsZT0+e2lmKCF1aS5jb250YWlucyhlLnRhcmdldCkgJiYgIXRyaWdnZXIuY29udGFpbnMoZS50YXJnZXQpKW1lbnUuaGlkZGVuPXRydWU7fSk7c2NhbigpOwp9KSgpOwo=</script>
+<script id="NeoDocCustomScript" type="application/x-neodoc-script">Ly8gTGVlIGNhZGEgaWNvbm8gdW5hIHNvbGEgdmV6IHBvciBwYXNhZGE6IGNvbnN1bHRhcmxvIHBvciBjaGF0IG9ibGlnYSBhIHJlY2FsY3VsYXIgbG9zIGVzdGlsb3MgZGUgdG9kYSBsYSBww6FnaW5hLgpmdW5jdGlvbiBmb25kb0ljb25vTmVvRG9jKGljb25vKXtjb25zdCBjPWZvbmRvSWNvbm9OZW9Eb2M7aWYoIWMuZm9uZG9zKXtjLmZvbmRvcz1uZXcgTWFwKCk7cXVldWVNaWNyb3Rhc2soKCk9PntjLmZvbmRvcz1udWxsO30pO31pZighYy5mb25kb3MuaGFzKGljb25vKSljLmZvbmRvcy5zZXQoaWNvbm8sZ2V0Q29tcHV0ZWRTdHlsZShpY29ubykuYmFja2dyb3VuZEltYWdlKTtyZXR1cm4gYy5mb25kb3MuZ2V0KGljb25vKTt9CmZ1bmN0aW9uIGxlZXJBdWRpb0xvY2FsTmVvRG9jKHBpc3RhLGZ1ZW50ZSxjb250cm9sLHRlbXBvcml6YWRvcixsaW1pdGUpIHsKICBjbGVhclRpbWVvdXQodGVtcG9yaXphZG9yKTsKICByZXR1cm4gbmV3IFByb21pc2UoKHJlc29sdmUscmVqZWN0KT0+ewogICAgY29uc3Qgbm9tYnJlPWRlY29kZVVSSUNvbXBvbmVudChuZXcgVVJMKGZ1ZW50ZSkucGF0aG5hbWUuc3BsaXQoIi8iKS5wb3AoKSk7CiAgICBjb25zdCBhYnJpcj1kb2N1bWVudC5jcmVhdGVFbGVtZW50KCJidXR0b24iKTsKICAgIGFicmlyLnR5cGU9ImJ1dHRvbiI7CiAgICBhYnJpci5kYXRhc2V0Lm5lb2RvY1RlbXBvcmFsPSIiOwogICAgYWJyaXIuY2xhc3NOYW1lPSJvbmRhLWxvY2FsIjsKICAgIGFicmlyLnRleHRDb250ZW50PSJNb3N0cmFyIG9uZGEiOwogICAgYWJyaXIudGl0bGU9IlNlbGVjY2lvbmEgIitub21icmUrIiBwYXJhIGFuYWxpemFybG8gZW4gZXN0ZSBuYXZlZ2Fkb3IiOwogICAgcGlzdGEudGl0bGU9YWJyaXIudGl0bGU7CiAgICBwaXN0YS5hcHBlbmQoYWJyaXIpOwogICAgY29udHJvbC5zaWduYWwuYWRkRXZlbnRMaXN0ZW5lcigiYWJvcnQiLCgpPT57YWJyaXIucmVtb3ZlKCk7cmVqZWN0KG5ldyBFcnJvcigiQ2FuY2VsYWRvIikpO30se29uY2U6dHJ1ZX0pOwogICAgYWJyaXIuYWRkRXZlbnRMaXN0ZW5lcigiY2xpY2siLGV2ZW50PT57CiAgICAgIGV2ZW50LnByZXZlbnREZWZhdWx0KCk7CiAgICAgIGV2ZW50LnN0b3BQcm9wYWdhdGlvbigpOwogICAgICBjb25zdCBlbnRyYWRhPWRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoImlucHV0Iik7CiAgICAgIGVudHJhZGEudHlwZT0iZmlsZSI7CiAgICAgIGVudHJhZGEuYWNjZXB0PSJhdWRpby8qIjsKICAgICAgZW50cmFkYS5vbmNoYW5nZT0oKT0+ewogICAgICAgIGNvbnN0IGFyY2hpdm89ZW50cmFkYS5maWxlc1swXTsKICAgICAgICBpZiAoIWFyY2hpdm8gfHwgY29udHJvbC5zaWduYWwuYWJvcnRlZCkgcmV0dXJuOwogICAgICAgIGlmIChhcmNoaXZvLm5hbWUhPT1ub21icmUgfHwgYXJjaGl2by5zaXplPmxpbWl0ZSkgewogICAgICAgICAgYWJyaXIudGV4dENvbnRlbnQ9YXJjaGl2by5zaXplPmxpbWl0ZT8iU3VwZXJhIDQ4IE1CIjoiRWxpZ2UgZWwgbWlzbW8gYXJjaGl2byI7CiAgICAgICAgICByZXR1cm47CiAgICAgICAgfQogICAgICAgIGFicmlyLnJlbW92ZSgpOwogICAgICAgIHJlc29sdmUobmV3IFJlc3BvbnNlKGFyY2hpdm8pKTsKICAgICAgfTsKICAgICAgZW50cmFkYS5jbGljaygpOwogICAgfSk7CiAgfSk7Cn0KLy8gUmVwcm9kdWN0b3JlcyBkZSBhdWRpbyBkZSBsb3MgZWplbXBsb3MgcGVyc29uYWxpemFkb3MgZGUgV2hhdHNBcHAgZSBJbnN0YWdyYW0uCigoKSA9PiB7CiAgaWYgKHdpbmRvdy5fX25lb0RvY1doYXRzQXVkaW9JbnN0YWxhZG8pIHJldHVybjsKICB3aW5kb3cuX19uZW9Eb2NXaGF0c0F1ZGlvSW5zdGFsYWRvID0gdHJ1ZTsKLy8gUmV0aXJhIGRlIGxhcyBjb3BpYXMgZWwgZXN0YWRvIHRlbXBvcmFsIGRlIHJlcHJvZHVjY2nDs24gZGUgbG9zIGNoYXRzLgpkb2N1bWVudC5hZGRFdmVudExpc3RlbmVyKCJuZW9kb2M6bm9ybWFsaXphci1jb3BpYSIsIChldmVudG8pID0+IHsKICBjb25zdCByYWl6ID0gZXZlbnRvLmRldGFpbDsKICBpZiAoIXJhaXo/LnF1ZXJ5U2VsZWN0b3JBbGwpIHJldHVybjsKICByYWl6LnF1ZXJ5U2VsZWN0b3JBbGwoJy5uZW8tY2hhdC1kb2NrW2RhdGEtbmVvZG9jLXRlbXBvcmFsXSwgLm5lby1jaGF0LXRvb2xiYXJbZGF0YS1uZW9kb2MtdGVtcG9yYWxdJykuZm9yRWFjaChuID0+IG4ucmVtb3ZlKCkpOwogIHJhaXoucXVlcnlTZWxlY3RvckFsbCgnLkNoYXRXYXNzYXAgLkhlYWQgLmNoYXQtaGVhZC1uYW1lIHN0cm9uZywgOmlzKC5DaGF0SW5zdGEsLkNoYXRUd2l0dGVyKSAuSGVhZCA+IHAnKS5mb3JFYWNoKG4gPT4gbi5yZW1vdmVBdHRyaWJ1dGUoJ2NvbnRlbnRlZGl0YWJsZScpKTsKICByYWl6LnF1ZXJ5U2VsZWN0b3JBbGwoJy5DaGF0V2Fzc2FwIC53YS1hdWRpbywgOmlzKC5DaGF0SW5zdGEsLkNoYXRUd2l0dGVyKSAuaWctYXVkaW8nKS5mb3JFYWNoKHJlcHJvZHVjdG9yID0+IHsKICAgIHJlcHJvZHVjdG9yLmNsYXNzTGlzdC5yZW1vdmUoJ2lzLXJlYWR5JywgJ2lzLXBsYXlpbmcnKTsKICAgIHJlcHJvZHVjdG9yLnJlbW92ZUF0dHJpYnV0ZSgnZGF0YS1uZW9kb2Mtb25kYScpOwogICAgcmVwcm9kdWN0b3Iuc3R5bGUucmVtb3ZlUHJvcGVydHkoJy0td2EtcHJvZ3Jlc3MnKTsKICAgIGlmICghcmVwcm9kdWN0b3IuZ2V0QXR0cmlidXRlKCdzdHlsZScpPy50cmltKCkpIHJlcHJvZHVjdG9yLnJlbW92ZUF0dHJpYnV0ZSgnc3R5bGUnKTsKICAgIHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3JBbGwoJy53YS1hdWRpby13YXZlLCAuaWctYXVkaW8td2F2ZScpLmZvckVhY2gobiA9PiB7IG4ucmVtb3ZlQXR0cmlidXRlKCd3aWR0aCcpOyBuLnJlbW92ZUF0dHJpYnV0ZSgnaGVpZ2h0Jyk7IH0pOwogICAgcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvckFsbCgnLndhLWF1ZGlvLXRyYWNrLCAuaWctYXVkaW8tdHJhY2snKS5mb3JFYWNoKG4gPT4gbi5yZW1vdmVBdHRyaWJ1dGUoJ3RpdGxlJykpOwogICAgcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvckFsbCgnLndhLWF1ZGlvLXNlZWssIC5pZy1hdWRpby1zZWVrJykuZm9yRWFjaChuID0+IHsgbi52YWx1ZT0nMCc7IG4uc2V0QXR0cmlidXRlKCd2YWx1ZScsJzAnKTsgbi5zZXRBdHRyaWJ1dGUoJ2FyaWEtdmFsdWV0ZXh0JywnMDowMCcpOyB9KTsKICAgIHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3JBbGwoJy53YS1hdWRpby1jdXJyZW50LCAuaWctYXVkaW8tZHVyYXRpb24nKS5mb3JFYWNoKG4gPT4gbi50ZXh0Q29udGVudD0nMDowMCcpOwogICAgcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvckFsbCgnLndhLWF1ZGlvLXBsYXksIC5pZy1hdWRpby1wbGF5JykuZm9yRWFjaChuID0+IG4uc2V0QXR0cmlidXRlKCdhcmlhLWxhYmVsJywnUmVwcm9kdWNpciBhdWRpbycpKTsKICAgIHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3JBbGwoJy53YS1hdWRpby1zcGVlZCcpLmZvckVhY2gobiA9PiB7IG4udGV4dENvbnRlbnQ9JzEnOyBuLnNldEF0dHJpYnV0ZSgnYXJpYS1sYWJlbCcsJ1ZlbG9jaWRhZCBkZSByZXByb2R1Y2Npw7NuOiAxw5cnKTsgfSk7CiAgfSk7Cn0pOwogIGNvbnN0IHNlbGVjdG9yID0gIiNjb250ZW4gLkNoYXRXYXNzYXAgLndhLWF1ZGlvIjsKICBjb25zdCBzZWxlY3Rvckluc3RhZ3JhbSA9ICIjY29udGVuIDppcyguQ2hhdEluc3RhLC5DaGF0VHdpdHRlcikgLmlnLWF1ZGlvIjsKICBjb25zdCBmb3JtYXRvID0gKHNlZ3VuZG9zKSA9PiB7CiAgICBpZiAoIU51bWJlci5pc0Zpbml0ZShzZWd1bmRvcykgfHwgc2VndW5kb3MgPCAwKSByZXR1cm4gIjA6MDAiOwogICAgY29uc3QgdG90YWwgPSBNYXRoLmZsb29yKHNlZ3VuZG9zKSwgaG9yYXMgPSBNYXRoLmZsb29yKHRvdGFsIC8gMzYwMCk7CiAgICBjb25zdCBtaW51dG9zID0gTWF0aC5mbG9vcih0b3RhbCAvIDYwKSAlIDYwLCByZXN0byA9IFN0cmluZyh0b3RhbCAlIDYwKS5wYWRTdGFydCgyLCAiMCIpOwogICAgcmV0dXJuIGhvcmFzID8gYCR7aG9yYXN9OiR7U3RyaW5nKG1pbnV0b3MpLnBhZFN0YXJ0KDIsICIwIil9OiR7cmVzdG99YCA6IGAke21pbnV0b3N9OiR7cmVzdG99YDsKICB9OwogIGNvbnN0IGFuYWxpc2lzID0gbmV3IFdlYWtNYXAoKTsKICBjb25zdCBmb3JtYXNEZU9uZGEgPSBuZXcgV2Vha01hcCgpOwogIGNvbnN0IGxpZW56b3NPYnNlcnZhZG9zID0gbmV3IFdlYWtTZXQoKTsKICBjb25zdCBsaW1pdGVBdWRpbyA9IDQ4ICogMTAyNCAqIDEwMjQ7CiAgY29uc3QgbnVtZXJvQmFycmFzID0gNDU7CiAgY29uc3QgcGludGFyRm9ybWEgPSAocmVwcm9kdWN0b3IsIGFsdHVyYXMpID0+IHsKICAgIGNvbnN0IGF1ZGlvID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiYXVkaW8iKTsKICAgIGNvbnN0IGxpZW56byA9IHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoIi53YS1hdWRpby13YXZlLCAuaWctYXVkaW8td2F2ZSIpOwogICAgaWYgKCFhdWRpbyB8fCAhbGllbnpvKSByZXR1cm47CiAgICBpZiAoYWx0dXJhcykgZm9ybWFzRGVPbmRhLnNldChhdWRpbywgYWx0dXJhcyk7CiAgICBpZiAob2JzZXJ2YWRvckF1ZGlvICYmICFhdWRpb3NWaXNpYmxlcy5oYXMocmVwcm9kdWN0b3IpKSByZXR1cm47CiAgICBjb25zdCBhbmNobyA9IGxpZW56by5jbGllbnRXaWR0aCwgYWx0byA9IGxpZW56by5jbGllbnRIZWlnaHQ7CiAgICBpZiAoIWFuY2hvIHx8ICFhbHRvKSByZXR1cm47CiAgICBjb25zdCBkcHIgPSBNYXRoLm1pbih3aW5kb3cuZGV2aWNlUGl4ZWxSYXRpbyB8fCAxLCAyKTsKICAgIGNvbnN0IGFuY2hvUmVhbCA9IE1hdGgucm91bmQoYW5jaG8gKiBkcHIpLCBhbHRvUmVhbCA9IE1hdGgucm91bmQoYWx0byAqIGRwcik7CiAgICBpZiAobGllbnpvLndpZHRoICE9PSBhbmNob1JlYWwgfHwgbGllbnpvLmhlaWdodCAhPT0gYWx0b1JlYWwpIHsgbGllbnpvLndpZHRoID0gYW5jaG9SZWFsOyBsaWVuem8uaGVpZ2h0ID0gYWx0b1JlYWw7IH0KICAgIGNvbnN0IGN0eCA9IGxpZW56by5nZXRDb250ZXh0KCIyZCIpOwogICAgaWYgKCFjdHgpIHJldHVybjsKICAgIGN0eC5zZXRUcmFuc2Zvcm0oZHByLCAwLCAwLCBkcHIsIDAsIDApOwogICAgY3R4LmNsZWFyUmVjdCgwLCAwLCBhbmNobywgYWx0byk7CiAgICBjb25zdCBuaXZlbGVzID0gZm9ybWFzRGVPbmRhLmdldChhdWRpbykgfHwgW107CiAgICBjb25zdCBkdXJhY2lvbiA9IE51bWJlci5pc0Zpbml0ZShhdWRpby5kdXJhdGlvbikgJiYgYXVkaW8uZHVyYXRpb24gPiAwID8gYXVkaW8uZHVyYXRpb24gOiAwOwogICAgY29uc3QgcHJvZ3Jlc28gPSBkdXJhY2lvbiA/IE1hdGgubWF4KDAsIE1hdGgubWluKDEsIGF1ZGlvLmN1cnJlbnRUaW1lIC8gZHVyYWNpb24pKSA6IDA7CiAgICBjb25zdCBwYXNvID0gYW5jaG8gLyBudW1lcm9CYXJyYXMsIGdyb3NvciA9IE1hdGgubWluKDIsIHBhc28gKiAuNik7CiAgICBmb3IgKGxldCBpID0gMDsgaSA8IG51bWVyb0JhcnJhczsgaSsrKSB7CiAgICAgIGNvbnN0IGFsdHVyYSA9IE1hdGgubWF4KDEsIGFsdG8gKiBNYXRoLm1heCgwLCBNYXRoLm1pbigxMDAsIG5pdmVsZXNbaV0gfHwgMCkpIC8gMTAwKTsKICAgICAgY29uc3QgaW5zdGFncmFtID0gcmVwcm9kdWN0b3IuY2xhc3NMaXN0LmNvbnRhaW5zKCJpZy1hdWRpbyIpOwogICAgICBjb25zdCBlbnZpYWRvID0gIWluc3RhZ3JhbSAmJiAhIXJlcHJvZHVjdG9yLmNsb3Nlc3QoIi5Vc2VyMSIpOwogICAgICBjdHguZmlsbFN0eWxlID0gKGkgKyAuNSkgLyBudW1lcm9CYXJyYXMgPD0gcHJvZ3Jlc28gPyAoaW5zdGFncmFtID8gIiNlOWU5ZTkiIDogIiM1M2JkZWIiKSA6IChpbnN0YWdyYW0gPyAiIzg1ODk4YSIgOiBlbnZpYWRvID8gIiM3MGE5OWEiIDogIiNhZWJhYzEiKTsKICAgICAgY3R4LmZpbGxSZWN0KChpICsgLjUpICogcGFzbyAtIGdyb3NvciAvIDIsIChhbHRvIC0gYWx0dXJhKSAvIDIsIGdyb3NvciwgYWx0dXJhKTsKICAgIH0KICB9OwogIGNvbnN0IG9ic2VydmFkb3JPbmRhcyA9IHR5cGVvZiBSZXNpemVPYnNlcnZlciA9PT0gImZ1bmN0aW9uIiA/IG5ldyBSZXNpemVPYnNlcnZlcigoZW50cmFkYXMpID0+IHsKICAgIGVudHJhZGFzLmZvckVhY2goKHsgdGFyZ2V0IH0pID0+IHsKICAgICAgY29uc3QgcmVwcm9kdWN0b3IgPSB0YXJnZXQuY2xvc2VzdCgiLndhLWF1ZGlvLCAuaWctYXVkaW8iKTsKICAgICAgaWYgKHJlcHJvZHVjdG9yKSBwaW50YXJGb3JtYShyZXByb2R1Y3Rvcik7CiAgICB9KTsKICB9KSA6IG51bGw7CiAgY29uc3QgZnVlbnRlRGUgPSAoYXVkaW8pID0+IGF1ZGlvLmhhc0F0dHJpYnV0ZSgic3JjIikgPyBhdWRpby5zcmMgOiAoYXVkaW8uY3VycmVudFNyYyB8fCBhdWRpby5xdWVyeVNlbGVjdG9yKCJzb3VyY2Vbc3JjXSIpPy5zcmMgfHwgIiIpOwogIC8vIE9uZGFzIHlhIGNhbGN1bGFkYXM6IHNlIHJlY3VlcmRhbiBlbiBlc3RlIG5hdmVnYWRvciBwYXJhIG5vIGRlc2NhcmdhciBuaSBhbmFsaXphciBkb3MgdmVjZXMgZWwgbWlzbW8gYXVkaW8uCiAgY29uc3QgY2xhdmVPbmRhcyA9ICJuZW9kb2Mtb25kYXMtYXVkaW8iLCBtYXhpbW9PbmRhcyA9IDQwMDsKICBsZXQgb25kYXMgPSBudWxsOwogIGNvbnN0IGxlZXJPbmRhcyA9ICgpID0+IHsKICAgIGlmIChvbmRhcykgcmV0dXJuIG9uZGFzOwogICAgdHJ5IHsgb25kYXMgPSBuZXcgTWFwKEpTT04ucGFyc2UobG9jYWxTdG9yYWdlLmdldEl0ZW0oY2xhdmVPbmRhcykgfHwgIltdIikpOyB9IGNhdGNoIHsgb25kYXMgPSBuZXcgTWFwKCk7IH0KICAgIHJldHVybiBvbmRhczsKICB9OwogIGNvbnN0IGNsYXZlRnVlbnRlID0gKGZ1ZW50ZSkgPT4gewogICAgaWYgKCFmdWVudGUuc3RhcnRzV2l0aCgiZGF0YToiKSkgcmV0dXJuIGZ1ZW50ZTsKICAgIGxldCBodWVsbGEgPSAyMTY2MTM2MjYxOwogICAgY29uc3Qgc2FsdG8gPSBNYXRoLm1heCgxLCBNYXRoLmZsb29yKGZ1ZW50ZS5sZW5ndGggLyA0MDk2KSk7CiAgICBmb3IgKGxldCBpID0gMDsgaSA8IGZ1ZW50ZS5sZW5ndGg7IGkgKz0gc2FsdG8pIGh1ZWxsYSA9IE1hdGguaW11bChodWVsbGEgXiBmdWVudGUuY2hhckNvZGVBdChpKSwgMTY3Nzc2MTkpOwogICAgcmV0dXJuIGBkYXRhOiR7ZnVlbnRlLmxlbmd0aH06JHtodWVsbGEgPj4+IDB9YDsKICB9OwogIC8vIEFsIGd1YXJkYXIsIGxhIG9uZGEgdmlhamEgZW4gZWwgZG9jdW1lbnRvIChkYXRhLW5lb2RvYy1vbmRhKTogcXVpZW4gbG8gYWJyYSBsYSB2ZXLDoSBzaW4gZGVzY2FyZ2FyIGVsIGF1ZGlvLgogIGNvbnN0IGNpZnJhcyA9ICIwMTIzNDU2Nzg5QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ei1fIjsKICBjb25zdCBvbmRhc0RvY3VtZW50byA9IG5ldyBNYXAoKTsKICBjb25zdCBydXRhRGUgPSAoYXVkaW8pID0+IGF1ZGlvLmdldEF0dHJpYnV0ZSgic3JjIikgfHwgYXVkaW8ucXVlcnlTZWxlY3Rvcigic291cmNlW3NyY10iKT8uZ2V0QXR0cmlidXRlKCJzcmMiKSB8fCAiIjsKICBjb25zdCBhYnNvbHV0YSA9IChydXRhKSA9PiB7IHRyeSB7IHJldHVybiBuZXcgVVJMKHJ1dGEsIGRvY3VtZW50LmJhc2VVUkkpLmhyZWY7IH0gY2F0Y2ggeyByZXR1cm4gcnV0YTsgfSB9OwogIGNvbnN0IGh1ZWxsYVJ1dGEgPSAocnV0YSkgPT4gewogICAgbGV0IGh1ZWxsYSA9IDUzODE7CiAgICBjb25zdCBzYWx0byA9IE1hdGgubWF4KDEsIE1hdGguZmxvb3IocnV0YS5sZW5ndGggLyA0MDk2KSk7CiAgICBmb3IgKGxldCBpID0gMDsgaSA8IHJ1dGEubGVuZ3RoOyBpICs9IHNhbHRvKSBodWVsbGEgPSBNYXRoLmltdWwoaHVlbGxhLCAzMykgXiBydXRhLmNoYXJDb2RlQXQoaSk7CiAgICByZXR1cm4gKGh1ZWxsYSA+Pj4gMCkudG9TdHJpbmcoMzYpICsgcnV0YS5sZW5ndGgudG9TdHJpbmcoMzYpOwogIH07CiAgY29uc3QgbGVlck9uZGFEb2N1bWVudG8gPSAocmVwcm9kdWN0b3IpID0+IHsKICAgIGNvbnN0IFtodWVsbGEsIGR1cmFjaW9uLCBiYXJyYXNdID0gKHJlcHJvZHVjdG9yLmRhdGFzZXQubmVvZG9jT25kYSB8fCAiIikuc3BsaXQoIi4iKTsKICAgIGNvbnN0IGF1ZGlvID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiYXVkaW8iKSwgcnV0YSA9IGF1ZGlvID8gcnV0YURlKGF1ZGlvKSA6ICIiOwogICAgaWYgKCFydXRhIHx8IGJhcnJhcz8ubGVuZ3RoICE9PSBudW1lcm9CYXJyYXMgfHwgaHVlbGxhICE9PSBodWVsbGFSdXRhKHJ1dGEpKSByZXR1cm47CiAgICBvbmRhc0RvY3VtZW50by5zZXQoY2xhdmVGdWVudGUoYWJzb2x1dGEocnV0YSkpLCBbTnVtYmVyKGR1cmFjaW9uKSAvIDEwLCAuLi5bLi4uYmFycmFzXS5tYXAoKGMpID0+IE1hdGgucm91bmQoTWF0aC5tYXgoMCwgY2lmcmFzLmluZGV4T2YoYykpICogMTAwIC8gNjMpKV0pOwogIH07CiAgZG9jdW1lbnQuYWRkRXZlbnRMaXN0ZW5lcigibmVvZG9jOmNvbXBsZXRhci1ndWFyZGFkbyIsICh7IGRldGFpbDogcmFpeiB9KSA9PiB7CiAgICByYWl6Py5xdWVyeVNlbGVjdG9yQWxsPy4oIi53YS1hdWRpbywgLmlnLWF1ZGlvIikuZm9yRWFjaCgocmVwcm9kdWN0b3IpID0+IHsKICAgICAgY29uc3QgYXVkaW8gPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCJhdWRpbyIpLCBydXRhID0gYXVkaW8gPyBydXRhRGUoYXVkaW8pIDogIiI7CiAgICAgIGlmICghcnV0YSB8fCBydXRhLnN0YXJ0c1dpdGgoImJsb2I6IikpIHJldHVybjsKICAgICAgY29uc3QgY2xhdmUgPSBjbGF2ZUZ1ZW50ZShhYnNvbHV0YShydXRhKSksIG9uZGEgPSBsZWVyT25kYXMoKS5nZXQoY2xhdmUpIHx8IG9uZGFzRG9jdW1lbnRvLmdldChjbGF2ZSk7CiAgICAgIGlmIChvbmRhPy5sZW5ndGggPT09IG51bWVyb0JhcnJhcyArIDEpIHJlcHJvZHVjdG9yLmRhdGFzZXQubmVvZG9jT25kYSA9IFtodWVsbGFSdXRhKHJ1dGEpLCBNYXRoLnJvdW5kKG9uZGFbMF0gKiAxMCksIG9uZGEuc2xpY2UoMSkubWFwKChuKSA9PiBjaWZyYXNbTWF0aC5yb3VuZChNYXRoLm1heCgwLCBNYXRoLm1pbigxMDAsIG4pKSAqIC42MyldKS5qb2luKCIiKV0uam9pbigiLiIpOwogICAgfSk7CiAgfSk7CiAgY29uc3Qgb25kYUd1YXJkYWRhID0gKGZ1ZW50ZSwgZHVyYWNpb24pID0+IHsKICAgIGNvbnN0IGNsYXZlID0gZnVlbnRlICYmIGNsYXZlRnVlbnRlKGZ1ZW50ZSksIG9uZGEgPSBjbGF2ZSAmJiAobGVlck9uZGFzKCkuZ2V0KGNsYXZlKSB8fCBvbmRhc0RvY3VtZW50by5nZXQoY2xhdmUpKTsKICAgIGlmICghQXJyYXkuaXNBcnJheShvbmRhKSB8fCBvbmRhLmxlbmd0aCAhPT0gbnVtZXJvQmFycmFzICsgMSkgcmV0dXJuIG51bGw7CiAgICBpZiAoTnVtYmVyLmlzRmluaXRlKGR1cmFjaW9uKSAmJiBkdXJhY2lvbiA+IDAgJiYgTWF0aC5hYnMoZHVyYWNpb24gLSBvbmRhWzBdKSA+IE1hdGgubWF4KDEsIGR1cmFjaW9uICogLjAyKSkgcmV0dXJuIG51bGw7CiAgICByZXR1cm4gb25kYS5zbGljZSgxKTsKICB9OwogIGNvbnN0IGd1YXJkYXJPbmRhID0gKGZ1ZW50ZSwgZHVyYWNpb24sIGFsdHVyYXMpID0+IHsKICAgIGlmIChmdWVudGUuc3RhcnRzV2l0aCgiYmxvYjoiKSkgcmV0dXJuOwogICAgb25kYXMgPSBudWxsOwogICAgY29uc3QgbWFwYSA9IGxlZXJPbmRhcygpLCBjbGF2ZSA9IGNsYXZlRnVlbnRlKGZ1ZW50ZSk7CiAgICBtYXBhLmRlbGV0ZShjbGF2ZSk7IG1hcGEuc2V0KGNsYXZlLCBbTWF0aC5yb3VuZChkdXJhY2lvbiAqIDEwKSAvIDEwLCAuLi5hbHR1cmFzXSk7CiAgICB3aGlsZSAobWFwYS5zaXplID4gbWF4aW1vT25kYXMpIG1hcGEuZGVsZXRlKG1hcGEua2V5cygpLm5leHQoKS52YWx1ZSk7CiAgICB0cnkgeyBsb2NhbFN0b3JhZ2Uuc2V0SXRlbShjbGF2ZU9uZGFzLCBKU09OLnN0cmluZ2lmeShbLi4ubWFwYV0pKTsgfSBjYXRjaCB7fQogIH07CiAgLy8gTGEgcmVwcm9kdWNjacOzbiB5IGxhIHByZWNhcmdhIHZhbiBwcmltZXJvLiBFbCBhbsOhbGlzaXMgZXNwZXJhIGEgcXVlIGVsIGF1ZGlvIGVzdMOpIGRlc2NhcmdhZG8geSByZXV0aWxpemEgZXNhCiAgLy8gZGVzY2FyZ2E7IHNpIGVsIGFyY2hpdm8gZXMgbGFyZ28sIGEgbG9zIDIwIHMgZW1waWV6YSBpZ3VhbG1lbnRlIG1pZW50cmFzIGhheWEgbWFyZ2VuIHBhcmEgbm8gY29ydGFyIGVsIHNvbmlkby4KICBjb25zdCBlbk1hcmNoYSA9IG5ldyBNYXAoKTsKICBjb25zdCBjb21wbGV0byA9IChhdWRpbykgPT4gewogICAgY29uc3QgdHJhbW9zID0gYXVkaW8uYnVmZmVyZWQ7CiAgICByZXR1cm4gYXVkaW8ucmVhZHlTdGF0ZSA+PSAxICYmIHRyYW1vcy5sZW5ndGggPiAwICYmIHRyYW1vcy5zdGFydCgwKSA8IC41ICYmIHRyYW1vcy5lbmQodHJhbW9zLmxlbmd0aCAtIDEpID49IGF1ZGlvLmR1cmF0aW9uIC0gLjU7CiAgfTsKICBjb25zdCByZXByb2R1Y2Npb25KdXN0YSA9ICgpID0+IHsKICAgIGZvciAoY29uc3QgW2F1ZGlvLCB7IGluaWNpbywgcHJlY2FyZ2EgfV0gb2YgZW5NYXJjaGEpIHsKICAgICAgY29uc3QgdGllbXBvID0gcGVyZm9ybWFuY2Uubm93KCkgLSBpbmljaW87CiAgICAgIGlmIChhdWRpby5lbmRlZCB8fCBhdWRpby5lcnJvciB8fCAhYXVkaW8uaXNDb25uZWN0ZWQgfHwgYXVkaW8ubmV0d29ya1N0YXRlID09PSAzIHx8IGNvbXBsZXRvKGF1ZGlvKSB8fCAoYXVkaW8ucGF1c2VkICYmICghcHJlY2FyZ2EgfHwgdGllbXBvID4gMjAwMDApKSkgeyBlbk1hcmNoYS5kZWxldGUoYXVkaW8pOyBjb250aW51ZTsgfQogICAgICBpZiAoYXVkaW8ucGF1c2VkIHx8IGF1ZGlvLnJlYWR5U3RhdGUgPCA0IHx8IHRpZW1wbyA8IDIwMDAwKSByZXR1cm4gdHJ1ZTsKICAgICAgY29uc3QgdHJhbW9zID0gYXVkaW8uYnVmZmVyZWQsIG1hcmdlbiA9IHRyYW1vcy5sZW5ndGggPyB0cmFtb3MuZW5kKHRyYW1vcy5sZW5ndGggLSAxKSAtIGF1ZGlvLmN1cnJlbnRUaW1lIDogMDsKICAgICAgaWYgKG1hcmdlbiA8IDgpIHJldHVybiB0cnVlOwogICAgfQogICAgcmV0dXJuIGZhbHNlOwogIH07CiAgY29uc3QgZXNwZXJhckh1ZWNvID0gYXN5bmMgKHNlbmFsKSA9PiB7CiAgICB3aGlsZSAocmVwcm9kdWNjaW9uSnVzdGEoKSkgewogICAgICBhd2FpdCBuZXcgUHJvbWlzZSgocmVzb2x2ZXIpID0+IHNldFRpbWVvdXQocmVzb2x2ZXIsIDIwMCkpOwogICAgICBpZiAoc2VuYWwuYWJvcnRlZCkgdGhyb3cgbmV3IEVycm9yKCJDYW5jZWxhZG8iKTsKICAgIH0KICB9OwogIC8vIFVuIGFuw6FsaXNpcyBjYWRhIHZlejogdmFyaW9zIGEgbGEgdmV6IHNhdHVyYW4gbGEgcmVkIHkgbGEgbWVtb3JpYS4KICBsZXQgdHVybm8gPSBQcm9taXNlLnJlc29sdmUoKTsKICBjb25zdCBlblR1cm5vID0gKHRhcmVhKSA9PiB7IGNvbnN0IHJlc3VsdGFkbyA9IHR1cm5vLnRoZW4odGFyZWEpOyB0dXJubyA9IHJlc3VsdGFkby5jYXRjaCgoKSA9PiB7fSk7IHJldHVybiByZXN1bHRhZG87IH07CiAgY29uc3QgY2FsY3VsYXJBbHR1cmFzID0gYXN5bmMgKGRhdG9zKSA9PiB7CiAgICAvLyBTaW4gY29uZXhpw7NuIGNvbiBsb3MgYWx0YXZvY2VzOiB1biBBdWRpb0NvbnRleHQgbm9ybWFsIGFicmlyw61hIGVsIGRpc3Bvc2l0aXZvIGRlIHNvbmlkbyB5IHJldHJhc2Fyw61hIGVsIGF1ZGlvLgogICAgY29uc3QgQ29udGV4dG8gPSB3aW5kb3cuT2ZmbGluZUF1ZGlvQ29udGV4dCB8fCB3aW5kb3cud2Via2l0T2ZmbGluZUF1ZGlvQ29udGV4dDsKICAgIGlmICghQ29udGV4dG8pIHRocm93IG5ldyBFcnJvcigiQW5hbGlzaXMgbm8gZGlzcG9uaWJsZSIpOwogICAgbGV0IGNvbnRleHRvOwogICAgdHJ5IHsgY29udGV4dG8gPSBuZXcgQ29udGV4dG8oMSwgMSwgODAwMCk7IH0gY2F0Y2ggeyBjb250ZXh0byA9IG5ldyBDb250ZXh0bygxLCAxLCA0NDEwMCk7IH0KICAgIGNvbnN0IHNvbmlkbyA9IGF3YWl0IGNvbnRleHRvLmRlY29kZUF1ZGlvRGF0YShkYXRvcy5idWZmZXIpOwogICAgY29uc3QgdmFsb3JlcyA9IFtdOwogICAgZm9yIChsZXQgaW5kaWNlID0gMDsgaW5kaWNlIDwgbnVtZXJvQmFycmFzOyBpbmRpY2UrKykgewogICAgICBjb25zdCBpbmljaW8gPSBNYXRoLmZsb29yKGluZGljZSAqIHNvbmlkby5sZW5ndGggLyBudW1lcm9CYXJyYXMpOwogICAgICBjb25zdCBmaW4gPSBNYXRoLmZsb29yKChpbmRpY2UgKyAxKSAqIHNvbmlkby5sZW5ndGggLyBudW1lcm9CYXJyYXMpOwogICAgICBjb25zdCBwYXNvID0gTWF0aC5tYXgoMSwgTWF0aC5mbG9vcigoZmluIC0gaW5pY2lvKSAvIDUxMikpOwogICAgICBsZXQgc3VtYSA9IDAsIG11ZXN0cmFzID0gMDsKICAgICAgZm9yIChsZXQgY2FuYWwgPSAwOyBjYW5hbCA8IHNvbmlkby5udW1iZXJPZkNoYW5uZWxzOyBjYW5hbCsrKSB7CiAgICAgICAgY29uc3QgY2FuYWxEYXRvcyA9IHNvbmlkby5nZXRDaGFubmVsRGF0YShjYW5hbCk7CiAgICAgICAgZm9yIChsZXQgaSA9IGluaWNpbzsgaSA8IGZpbjsgaSArPSBwYXNvKSB7IHN1bWEgKz0gY2FuYWxEYXRvc1tpXSAqIGNhbmFsRGF0b3NbaV07IG11ZXN0cmFzKys7IH0KICAgICAgfQogICAgICB2YWxvcmVzLnB1c2gobXVlc3RyYXMgPyBNYXRoLnNxcnQoc3VtYSAvIG11ZXN0cmFzKSA6IDApOwogICAgfQogICAgY29uc3QgbWF4aW1vID0gTWF0aC5tYXgoLi4udmFsb3Jlcyk7CiAgICByZXR1cm4geyBkdXJhY2lvbjogc29uaWRvLmR1cmF0aW9uLCBhbHR1cmFzOiB2YWxvcmVzLm1hcCgodmFsb3IpID0+IG1heGltbyA/IE1hdGgucm91bmQoMTAwICogdmFsb3IgLyBtYXhpbW8pIDogMCkgfTsKICB9OwogIGNvbnN0IGFuYWxpemFyQXVkaW8gPSBhc3luYyAocmVwcm9kdWN0b3IpID0+IHsKICAgIGNvbnN0IGF1ZGlvID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiYXVkaW8iKTsKICAgIGNvbnN0IHBpc3RhID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiLndhLWF1ZGlvLXRyYWNrLCAuaWctYXVkaW8tdHJhY2siKTsKICAgIGlmICghYXVkaW8gfHwgIXBpc3RhKSByZXR1cm47CiAgICBjb25zdCBmdWVudGUgPSBmdWVudGVEZShhdWRpbyk7CiAgICBpZiAoIWZ1ZW50ZSkgcmV0dXJuOwogICAgY29uc3QgYW50ZXJpb3IgPSBhbmFsaXNpcy5nZXQoYXVkaW8pOwogICAgaWYgKGFudGVyaW9yPy5mdWVudGUgPT09IGZ1ZW50ZSkgcmV0dXJuOwogICAgYW50ZXJpb3I/LmNvbnRyb2wuYWJvcnQoKTsKICAgIGNvbnN0IGNvbnRyb2wgPSBuZXcgQWJvcnRDb250cm9sbGVyKCk7CiAgICBjb25zdCBlc3RhZG8gPSB7IGZ1ZW50ZSwgY29udHJvbCB9OwogICAgYW5hbGlzaXMuc2V0KGF1ZGlvLCBlc3RhZG8pOwogICAgY29uc3QgY29ub2NpZGEgPSBvbmRhR3VhcmRhZGEoZnVlbnRlLCBhdWRpby5kdXJhdGlvbik7CiAgICBpZiAoY29ub2NpZGEpIHsgcGludGFyRm9ybWEocmVwcm9kdWN0b3IsIGNvbm9jaWRhKTsgcGlzdGEudGl0bGUgPSAiRm9ybWEgZGUgb25kYSBkZWwgYXVkaW8iOyByZXR1cm47IH0KICAgIHBpbnRhckZvcm1hKHJlcHJvZHVjdG9yLCBBcnJheShudW1lcm9CYXJyYXMpLmZpbGwoMCkpOwogICAgcGlzdGEudGl0bGUgPSAiQW5hbGl6YW5kbyBsYSBmb3JtYSBkZSBvbmRhIjsKICAgIGxldCB0ZW1wb3JpemFkb3IgPSAwOwogICAgY29uc3QgdmlnaWxhciA9ICgpID0+IHsgY2xlYXJUaW1lb3V0KHRlbXBvcml6YWRvcik7IHRlbXBvcml6YWRvciA9IHNldFRpbWVvdXQoKCkgPT4gY29udHJvbC5hYm9ydCgpLCAzMDAwMCk7IH07CiAgICBjb25zdCBjb21wcm9iYXIgPSAoKSA9PiB7IGlmIChjb250cm9sLnNpZ25hbC5hYm9ydGVkIHx8ICFyZXByb2R1Y3Rvci5pc0Nvbm5lY3RlZCkgdGhyb3cgbmV3IEVycm9yKCJDYW5jZWxhZG8iKTsgfTsKICAgIHRyeSB7CiAgICAgIGNvbnN0IGxvY2FsID0gZnVlbnRlLnN0YXJ0c1dpdGgoImZpbGU6IikgPyBhd2FpdCBsZWVyQXVkaW9Mb2NhbE5lb0RvYyhwaXN0YSwgZnVlbnRlLCBjb250cm9sLCB0ZW1wb3JpemFkb3IsIGxpbWl0ZUF1ZGlvKSA6IG51bGw7CiAgICAgIGNvbnN0IHsgZHVyYWNpb24sIGFsdHVyYXMgfSA9IGF3YWl0IGVuVHVybm8oYXN5bmMgKCkgPT4gewogICAgICAgIGNvbXByb2JhcigpOwogICAgICAgIGF3YWl0IGVzcGVyYXJIdWVjbyhjb250cm9sLnNpZ25hbCk7CiAgICAgICAgaWYgKE51bWJlci5pc0Zpbml0ZShhdWRpby5kdXJhdGlvbikgJiYgYXVkaW8uZHVyYXRpb24gPiAzNjAwKSB0aHJvdyBuZXcgRXJyb3IoIkF1ZGlvIGRlbWFzaWFkbyBsYXJnbyIpOwogICAgICAgIHZpZ2lsYXIoKTsKICAgICAgICBjb25zdCByZXNwdWVzdGEgPSBsb2NhbCB8fCBhd2FpdCBmZXRjaChmdWVudGUsIHsgc2lnbmFsOiBjb250cm9sLnNpZ25hbCwgY3JlZGVudGlhbHM6ICJzYW1lLW9yaWdpbiIsIGNhY2hlOiAiZm9yY2UtY2FjaGUiLCBwcmlvcml0eTogImxvdyIgfSk7CiAgICAgICAgaWYgKCFyZXNwdWVzdGEub2sgfHwgTnVtYmVyKHJlc3B1ZXN0YS5oZWFkZXJzLmdldCgiY29udGVudC1sZW5ndGgiKSkgPiBsaW1pdGVBdWRpbykgdGhyb3cgbmV3IEVycm9yKCJBdWRpbyBubyBkaXNwb25pYmxlIG8gZGVtYXNpYWRvIGdyYW5kZSIpOwogICAgICAgIGxldCBkYXRvczsKICAgICAgICBpZiAocmVzcHVlc3RhLmJvZHk/LmdldFJlYWRlcikgewogICAgICAgICAgY29uc3QgbGVjdG9yID0gcmVzcHVlc3RhLmJvZHkuZ2V0UmVhZGVyKCksIHBhcnRlcyA9IFtdOwogICAgICAgICAgbGV0IHRvdGFsID0gMDsKICAgICAgICAgIHdoaWxlICh0cnVlKSB7CiAgICAgICAgICAgIGlmIChyZXByb2R1Y2Npb25KdXN0YSgpKSB7IGNsZWFyVGltZW91dCh0ZW1wb3JpemFkb3IpOyBhd2FpdCBlc3BlcmFySHVlY28oY29udHJvbC5zaWduYWwpOyB9CiAgICAgICAgICAgIHZpZ2lsYXIoKTsKICAgICAgICAgICAgY29uc3QgeyB2YWx1ZSwgZG9uZSB9ID0gYXdhaXQgbGVjdG9yLnJlYWQoKTsKICAgICAgICAgICAgaWYgKGRvbmUpIGJyZWFrOwogICAgICAgICAgICB0b3RhbCArPSB2YWx1ZS5ieXRlTGVuZ3RoOwogICAgICAgICAgICBpZiAodG90YWwgPiBsaW1pdGVBdWRpbykgeyBhd2FpdCBsZWN0b3IuY2FuY2VsKCk7IHRocm93IG5ldyBFcnJvcigiQXVkaW8gZGVtYXNpYWRvIGdyYW5kZSIpOyB9CiAgICAgICAgICAgIHBhcnRlcy5wdXNoKHZhbHVlKTsKICAgICAgICAgIH0KICAgICAgICAgIGRhdG9zID0gbmV3IFVpbnQ4QXJyYXkodG90YWwpOwogICAgICAgICAgbGV0IHBvc2ljaW9uID0gMDsKICAgICAgICAgIHBhcnRlcy5mb3JFYWNoKChwYXJ0ZSkgPT4geyBkYXRvcy5zZXQocGFydGUsIHBvc2ljaW9uKTsgcG9zaWNpb24gKz0gcGFydGUuYnl0ZUxlbmd0aDsgfSk7CiAgICAgICAgfSBlbHNlIHsKICAgICAgICAgIGRhdG9zID0gbmV3IFVpbnQ4QXJyYXkoYXdhaXQgcmVzcHVlc3RhLmFycmF5QnVmZmVyKCkpOwogICAgICAgICAgaWYgKGRhdG9zLmJ5dGVMZW5ndGggPiBsaW1pdGVBdWRpbykgdGhyb3cgbmV3IEVycm9yKCJBdWRpbyBkZW1hc2lhZG8gZ3JhbmRlIik7CiAgICAgICAgfQogICAgICAgIGNsZWFyVGltZW91dCh0ZW1wb3JpemFkb3IpOwogICAgICAgIGNvbXByb2JhcigpOwogICAgICAgIHJldHVybiBjYWxjdWxhckFsdHVyYXMoZGF0b3MpOwogICAgICB9KTsKICAgICAgZ3VhcmRhck9uZGEoZnVlbnRlLCBkdXJhY2lvbiwgYWx0dXJhcyk7CiAgICAgIGlmIChjb250cm9sLnNpZ25hbC5hYm9ydGVkIHx8IGFuYWxpc2lzLmdldChhdWRpbykgIT09IGVzdGFkbyB8fCAhcmVwcm9kdWN0b3IuaXNDb25uZWN0ZWQpIHJldHVybjsKICAgICAgcGludGFyRm9ybWEocmVwcm9kdWN0b3IsIGFsdHVyYXMpOwogICAgICBwaXN0YS50aXRsZSA9ICJGb3JtYSBkZSBvbmRhIGRlbCBhdWRpbyI7CiAgICB9IGNhdGNoIChlcnJvcikgewogICAgICBpZiAoYW5hbGlzaXMuZ2V0KGF1ZGlvKSA9PT0gZXN0YWRvICYmIHJlcHJvZHVjdG9yLmlzQ29ubmVjdGVkKSBwaXN0YS50aXRsZSA9ICJObyBzZSBwdWRvIGFuYWxpemFyIGxhIGZvcm1hIGRlIG9uZGEgZGUgZXN0ZSBhdWRpbyI7CiAgICB9IGZpbmFsbHkgewogICAgICBjbGVhclRpbWVvdXQodGVtcG9yaXphZG9yKTsKICAgIH0KICB9OwogIC8vIEVsIGFuw6FsaXNpcyBkZXNjYXJnYSB5IGRlY29kaWZpY2EgZWwgYXVkaW8gZW50ZXJvOiBzb2xvIHNlIGluaWNpYSBjZXJjYSBkZWwgbWVuc2FqZS4KICBjb25zdCBhdWRpb3NWaXNpYmxlcyA9IG5ldyBXZWFrU2V0KCk7CiAgY29uc3Qgb2JzZXJ2YWRvckF1ZGlvID0gdHlwZW9mIEludGVyc2VjdGlvbk9ic2VydmVyID09PSAiZnVuY3Rpb24iID8gbmV3IEludGVyc2VjdGlvbk9ic2VydmVyKChlbnRyYWRhcykgPT4gewogICAgZW50cmFkYXMuZm9yRWFjaCgoeyB0YXJnZXQsIGlzSW50ZXJzZWN0aW5nIH0pID0+IHsKICAgICAgaWYgKCFpc0ludGVyc2VjdGluZykgeyBhdWRpb3NWaXNpYmxlcy5kZWxldGUodGFyZ2V0KTsgcmV0dXJuOyB9CiAgICAgIGF1ZGlvc1Zpc2libGVzLmFkZCh0YXJnZXQpOwogICAgICBjb25zdCBhdWRpbyA9IHRhcmdldC5xdWVyeVNlbGVjdG9yKCJhdWRpbyIpOwogICAgICBwaW50YXJGb3JtYSh0YXJnZXQsIGF1ZGlvICYmICFmb3JtYXNEZU9uZGEuaGFzKGF1ZGlvKSAmJiBvbmRhR3VhcmRhZGEoZnVlbnRlRGUoYXVkaW8pKSB8fCB1bmRlZmluZWQpOwogICAgICBpZiAoYXVkaW8/LnJlYWR5U3RhdGUgPj0gMSkgcHJlcGFyYXJBbmFsaXNpc0F1ZGlvKHRhcmdldCk7CiAgICB9KTsKICB9LCB7IHJvb3RNYXJnaW46ICIzMDBweCIgfSkgOiBudWxsOwogIC8vIEFsIGFwYXJlY2VyIGVuIHBhbnRhbGxhIHNlIGNhcmdhIGVsIGF1ZGlvLCBkZSB1bm8gZW4gdW5vLCBwYXJhIHF1ZSBlbXBpZWNlIGEgc29uYXIgYWwgaW5zdGFudGUuCiAgY29uc3QgcG9yQ2FyZ2FyID0gbmV3IFNldCgpOwogIGxldCBjYXJnYW5kbyA9IGZhbHNlOwogIGNvbnN0IHByZWNhcmdhciA9IChhdWRpbykgPT4gewogICAgaWYgKCFhdWRpby5pc0Nvbm5lY3RlZCB8fCBhdWRpby5yZWFkeVN0YXRlID49IDQgfHwgYXVkaW8ucHJlbG9hZCA9PT0gImF1dG8iIHx8ICFmdWVudGVEZShhdWRpbykgfHwgIWF1ZGlvLnBhdXNlZCkgcmV0dXJuIGZhbHNlOwogICAgYXVkaW8uc2V0QXR0cmlidXRlKCJkYXRhLW5lb2RvYy1wcmVjYXJnYS10ZW1wb3JhbCIsICIiKTsgLy8gRWwgbW90b3IgbG8gcmV0aXJhIGRlIGxhcyBjb3BpYXMgeSBkZWphIHByZWxvYWQ9Im5vbmUiLgogICAgY29uc3QgY29uZXhpb24gPSBuYXZpZ2F0b3IuY29ubmVjdGlvbjsKICAgIGlmIChjb25leGlvbj8uc2F2ZURhdGEgfHwgLzJnLy50ZXN0KGNvbmV4aW9uPy5lZmZlY3RpdmVUeXBlIHx8ICIiKSkgeyBhdWRpby5wcmVsb2FkID0gIm1ldGFkYXRhIjsgcmV0dXJuIGZhbHNlOyB9CiAgICBlbk1hcmNoYS5zZXQoYXVkaW8sIHsgaW5pY2lvOiBwZXJmb3JtYW5jZS5ub3coKSwgcHJlY2FyZ2E6IHRydWUgfSk7CiAgICBhdWRpby5wcmVsb2FkID0gImF1dG8iOwogICAgcmV0dXJuIHRydWU7CiAgfTsKICBjb25zdCBjYXJnYXJTaWd1aWVudGUgPSBhc3luYyAoKSA9PiB7CiAgICBpZiAoY2FyZ2FuZG8pIHJldHVybjsKICAgIGNhcmdhbmRvID0gdHJ1ZTsKICAgIHRyeSB7CiAgICAgIHdoaWxlIChwb3JDYXJnYXIuc2l6ZSkgewogICAgICAgIGNvbnN0IGF1ZGlvID0gcG9yQ2FyZ2FyLnZhbHVlcygpLm5leHQoKS52YWx1ZTsKICAgICAgICBwb3JDYXJnYXIuZGVsZXRlKGF1ZGlvKTsKICAgICAgICB3aGlsZSAoWy4uLmVuTWFyY2hhLmtleXMoKV0uc29tZSgob3RybykgPT4gIW90cm8ucGF1c2VkICYmICFvdHJvLmVuZGVkICYmICFvdHJvLmVycm9yICYmIG90cm8uaXNDb25uZWN0ZWQgJiYgIWNvbXBsZXRvKG90cm8pKSkgYXdhaXQgbmV3IFByb21pc2UoKHJlc29sdmVyKSA9PiBzZXRUaW1lb3V0KHJlc29sdmVyLCAzMDApKTsKICAgICAgICBpZiAoIWF1ZGlvLmlzQ29ubmVjdGVkIHx8ICFwcmVjYXJnYXIoYXVkaW8pKSBjb250aW51ZTsKICAgICAgICBjb25zdCBpbmljaW8gPSBwZXJmb3JtYW5jZS5ub3coKTsKICAgICAgICB3aGlsZSAoYXVkaW8uaXNDb25uZWN0ZWQgJiYgIWF1ZGlvLmVycm9yICYmICFjb21wbGV0byhhdWRpbykgJiYgcGVyZm9ybWFuY2Uubm93KCkgLSBpbmljaW8gPCAyMDAwMCkgYXdhaXQgbmV3IFByb21pc2UoKHJlc29sdmVyKSA9PiBzZXRUaW1lb3V0KHJlc29sdmVyLCAxNTApKTsKICAgICAgfQogICAgfSBmaW5hbGx5IHsgY2FyZ2FuZG8gPSBmYWxzZTsgfQogIH07CiAgY29uc3QgZXNwZXJhc1BhbnRhbGxhID0gbmV3IFdlYWtNYXAoKTsKICBjb25zdCBvYnNlcnZhZG9yUGFudGFsbGEgPSB0eXBlb2YgSW50ZXJzZWN0aW9uT2JzZXJ2ZXIgPT09ICJmdW5jdGlvbiIgPyBuZXcgSW50ZXJzZWN0aW9uT2JzZXJ2ZXIoKGVudHJhZGFzKSA9PiB7CiAgICBlbnRyYWRhcy5mb3JFYWNoKCh7IHRhcmdldCwgaXNJbnRlcnNlY3RpbmcgfSkgPT4gewogICAgICBjb25zdCBhdWRpbyA9IHRhcmdldC5xdWVyeVNlbGVjdG9yKCJhdWRpbyIpOwogICAgICBjbGVhclRpbWVvdXQoZXNwZXJhc1BhbnRhbGxhLmdldCh0YXJnZXQpKTsKICAgICAgaWYgKCFhdWRpbykgcmV0dXJuOwogICAgICBpZiAoIWlzSW50ZXJzZWN0aW5nKSB7IHBvckNhcmdhci5kZWxldGUoYXVkaW8pOyByZXR1cm47IH0KICAgICAgLy8gVW5hIHBhdXNhIGJyZXZlIGV2aXRhIGNhcmdhciBsb3MgYXVkaW9zIHF1ZSBzb2xvIHBhc2FuIGRlIGxhcmdvIGFsIGRlc3BsYXphcnNlLgogICAgICBlc3BlcmFzUGFudGFsbGEuc2V0KHRhcmdldCwgc2V0VGltZW91dCgoKSA9PiB7IG9ic2VydmFkb3JQYW50YWxsYS51bm9ic2VydmUodGFyZ2V0KTsgcG9yQ2FyZ2FyLmFkZChhdWRpbyk7IGNhcmdhclNpZ3VpZW50ZSgpOyB9LCAyNTApKTsKICAgIH0pOwogIH0sIHsgdGhyZXNob2xkOiAuNSB9KSA6IG51bGw7CiAgLy8gUXVpZW4gYXB1bnRhIGFsIGJvdMOzbiB0aWVuZSBwcmVmZXJlbmNpYSBzb2JyZSBsYSBjb2xhLgogIFsicG9pbnRlcm92ZXIiLCAicG9pbnRlcmRvd24iLCAiZm9jdXNpbiJdLmZvckVhY2goKHRpcG8pID0+IGRvY3VtZW50LmFkZEV2ZW50TGlzdGVuZXIodGlwbywgKGV2ZW50bykgPT4gewogICAgY29uc3QgcmVwcm9kdWN0b3IgPSBldmVudG8udGFyZ2V0LmNsb3Nlc3Q/LigiLndhLWF1ZGlvLXBsYXksIC5pZy1hdWRpby1wbGF5Iik/LmNsb3Nlc3QoYCR7c2VsZWN0b3J9LCAke3NlbGVjdG9ySW5zdGFncmFtfWApOwogICAgY29uc3QgYXVkaW8gPSByZXByb2R1Y3Rvcj8ucXVlcnlTZWxlY3RvcigiYXVkaW8iKTsKICAgIGlmIChhdWRpbykgeyBwb3JDYXJnYXIuZGVsZXRlKGF1ZGlvKTsgcHJlY2FyZ2FyKGF1ZGlvKTsgfQogIH0sIHsgY2FwdHVyZTogdHJ1ZSwgcGFzc2l2ZTogdHJ1ZSB9KSk7CiAgY29uc3QgcHJlcGFyYXJBbmFsaXNpc0F1ZGlvID0gKHJlcHJvZHVjdG9yKSA9PiB7CiAgICAvLyBVbiBhcmNoaXZvIGxvY2FsIHBpZGUgZWxlZ2lybG8gYSBtYW5vOiBzb2xvIHNlIG9mcmVjZSBhbCByZXByb2R1Y2lybG8uCiAgICBjb25zdCBhdWRpbyA9IHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoImF1ZGlvIik7CiAgICBpZiAoYXVkaW8/LnBhdXNlZCAmJiBmdWVudGVEZShhdWRpbykuc3RhcnRzV2l0aCgiZmlsZToiKSAmJiAhb25kYUd1YXJkYWRhKGZ1ZW50ZURlKGF1ZGlvKSkpIHJldHVybjsKICAgIGlmICghb2JzZXJ2YWRvckF1ZGlvIHx8IGF1ZGlvc1Zpc2libGVzLmhhcyhyZXByb2R1Y3RvcikpIGFuYWxpemFyQXVkaW8ocmVwcm9kdWN0b3IpOwogICAgZWxzZSBvYnNlcnZhZG9yQXVkaW8ub2JzZXJ2ZShyZXByb2R1Y3Rvcik7CiAgfTsKICBjb25zdCBhY3R1YWxpemFyID0gKHJlcHJvZHVjdG9yKSA9PiB7CiAgICBjb25zdCBhdWRpbyA9IHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoImF1ZGlvIiksIGJhcnJhID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiLndhLWF1ZGlvLXNlZWsiKTsKICAgIGlmICghYXVkaW8gfHwgIWJhcnJhKSByZXR1cm47CiAgICBjb25zdCBkdXJhY2lvbiA9IE51bWJlci5pc0Zpbml0ZShhdWRpby5kdXJhdGlvbikgJiYgYXVkaW8uZHVyYXRpb24gPiAwID8gYXVkaW8uZHVyYXRpb24gOiAwOwogICAgY29uc3QgYWN0dWFsID0gTnVtYmVyLmlzRmluaXRlKGF1ZGlvLmN1cnJlbnRUaW1lKSA/IGF1ZGlvLmN1cnJlbnRUaW1lIDogMDsKICAgIGNvbnN0IHByb2dyZXNvID0gZHVyYWNpb24gPyBNYXRoLm1heCgwLCBNYXRoLm1pbigxLCBhY3R1YWwgLyBkdXJhY2lvbikpIDogMDsKICAgIGJhcnJhLnZhbHVlID0gU3RyaW5nKE1hdGgucm91bmQocHJvZ3Jlc28gKiAxMDAwKSk7CiAgICBiYXJyYS5zZXRBdHRyaWJ1dGUoImFyaWEtdmFsdWV0ZXh0IiwgYCR7Zm9ybWF0byhhY3R1YWwpfSBkZSAke2Zvcm1hdG8oZHVyYWNpb24pfWApOwogICAgcmVwcm9kdWN0b3Iuc3R5bGUuc2V0UHJvcGVydHkoIi0td2EtcHJvZ3Jlc3MiLCBgJHtwcm9ncmVzbyAqIDEwMH0lYCk7CiAgICBwaW50YXJGb3JtYShyZXByb2R1Y3Rvcik7CiAgICBjb25zdCBhY3Rpdm8gPSAhYXVkaW8ucGF1c2VkICYmICFhdWRpby5lbmRlZDsKICAgIHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoIi53YS1hdWRpby1jdXJyZW50IikudGV4dENvbnRlbnQgPSBmb3JtYXRvKGFjdGl2byA/IGFjdHVhbCA6IGR1cmFjaW9uKTsKICAgIGNvbnN0IHZlbG9jaWRhZCA9IHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoIi53YS1hdWRpby1zcGVlZCIpOwogICAgaWYgKHZlbG9jaWRhZCkgewogICAgICB2ZWxvY2lkYWQudGV4dENvbnRlbnQgPSBTdHJpbmcoYXVkaW8ucGxheWJhY2tSYXRlKTsKICAgICAgdmVsb2NpZGFkLnNldEF0dHJpYnV0ZSgiYXJpYS1sYWJlbCIsIGBWZWxvY2lkYWQgZGUgcmVwcm9kdWNjacOzbjogJHthdWRpby5wbGF5YmFja1JhdGV9w5dgKTsKICAgIH0KICAgIHJlcHJvZHVjdG9yLmNsYXNzTGlzdC50b2dnbGUoImlzLXBsYXlpbmciLCBhY3Rpdm8pOwogICAgcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiLndhLWF1ZGlvLXBsYXkiKS5zZXRBdHRyaWJ1dGUoImFyaWEtbGFiZWwiLCBhY3Rpdm8gPyAiUGF1c2FyIGF1ZGlvIiA6ICJSZXByb2R1Y2lyIGF1ZGlvIik7CiAgfTsKICBjb25zdCBhY3R1YWxpemFySW5zdGFncmFtID0gKHJlcHJvZHVjdG9yKSA9PiB7CiAgICBjb25zdCBhdWRpbyA9IHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoImF1ZGlvIiksIGJhcnJhID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiLmlnLWF1ZGlvLXNlZWsiKTsKICAgIGNvbnN0IGR1cmFjaW9uVmlzdWFsID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiLmlnLWF1ZGlvLWR1cmF0aW9uIiksIGJvdG9uID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiLmlnLWF1ZGlvLXBsYXkiKTsKICAgIGlmICghYXVkaW8gfHwgIWJhcnJhIHx8ICFkdXJhY2lvblZpc3VhbCB8fCAhYm90b24pIHJldHVybjsKICAgIGNvbnN0IGR1cmFjaW9uID0gTnVtYmVyLmlzRmluaXRlKGF1ZGlvLmR1cmF0aW9uKSAmJiBhdWRpby5kdXJhdGlvbiA+IDAgPyBhdWRpby5kdXJhdGlvbiA6IDA7CiAgICBjb25zdCBhY3R1YWwgPSBOdW1iZXIuaXNGaW5pdGUoYXVkaW8uY3VycmVudFRpbWUpID8gYXVkaW8uY3VycmVudFRpbWUgOiAwOwogICAgY29uc3QgcHJvZ3Jlc28gPSBkdXJhY2lvbiA/IE1hdGgubWF4KDAsIE1hdGgubWluKDEsIGFjdHVhbCAvIGR1cmFjaW9uKSkgOiAwOwogICAgYmFycmEudmFsdWUgPSBTdHJpbmcoTWF0aC5yb3VuZChwcm9ncmVzbyAqIDEwMDApKTsKICAgIGJhcnJhLnNldEF0dHJpYnV0ZSgiYXJpYS12YWx1ZXRleHQiLCBgJHtmb3JtYXRvKGFjdHVhbCl9IGRlICR7Zm9ybWF0byhkdXJhY2lvbil9YCk7CiAgICBwaW50YXJGb3JtYShyZXByb2R1Y3Rvcik7CiAgICBkdXJhY2lvblZpc3VhbC50ZXh0Q29udGVudCA9IGZvcm1hdG8oZHVyYWNpb24pOwogICAgY29uc3QgYWN0aXZvID0gIWF1ZGlvLnBhdXNlZCAmJiAhYXVkaW8uZW5kZWQ7CiAgICByZXByb2R1Y3Rvci5jbGFzc0xpc3QudG9nZ2xlKCJpcy1wbGF5aW5nIiwgYWN0aXZvKTsKICAgIGJvdG9uLnNldEF0dHJpYnV0ZSgiYXJpYS1sYWJlbCIsIGFjdGl2byA/ICJQYXVzYXIgYXVkaW8iIDogIlJlcHJvZHVjaXIgYXVkaW8iKTsKICB9OwogIGNvbnN0IGluaWNpYXIgPSAocmFpeikgPT4gewogICAgaWYgKCEocmFpeiBpbnN0YW5jZW9mIEVsZW1lbnQpKSByZXR1cm47CiAgICBjb25zdCByZXByb2R1Y3RvcmVzID0gWy4uLihyYWl6Lm1hdGNoZXMoc2VsZWN0b3IpID8gW3JhaXpdIDogW10pLCAuLi5yYWl6LnF1ZXJ5U2VsZWN0b3JBbGwoc2VsZWN0b3IpXTsKICAgIHJlcHJvZHVjdG9yZXMuZm9yRWFjaCgocmVwcm9kdWN0b3IpID0+IHsKICAgICAgaWYgKCFyZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCJhdWRpbyIpIHx8ICFyZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCIud2EtYXVkaW8tc2VlayIpIHx8ICFyZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCIud2EtYXVkaW8tcGxheSIpKSByZXR1cm47CiAgICAgIGxlZXJPbmRhRG9jdW1lbnRvKHJlcHJvZHVjdG9yKTsgcmVwcm9kdWN0b3IuY2xhc3NMaXN0LmFkZCgiaXMtcmVhZHkiKTsgYWN0dWFsaXphcihyZXByb2R1Y3Rvcik7CiAgICAgIGNvbnN0IGxpZW56byA9IHJlcHJvZHVjdG9yLnF1ZXJ5U2VsZWN0b3IoIi53YS1hdWRpby13YXZlLCAuaWctYXVkaW8td2F2ZSIpOwogICAgICBpZiAobGllbnpvICYmICFsaWVuem9zT2JzZXJ2YWRvcy5oYXMobGllbnpvKSkgeyBsaWVuem9zT2JzZXJ2YWRvcy5hZGQobGllbnpvKTsgb2JzZXJ2YWRvck9uZGFzPy5vYnNlcnZlKGxpZW56byk7IH0KICAgICAgY29uc3QgYXVkaW8gPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCJhdWRpbyIpOwogICAgICBvYnNlcnZhZG9yUGFudGFsbGE/Lm9ic2VydmUocmVwcm9kdWN0b3IpOwogICAgICBpZiAob2JzZXJ2YWRvckF1ZGlvKSBvYnNlcnZhZG9yQXVkaW8ub2JzZXJ2ZShyZXByb2R1Y3Rvcik7CiAgICAgIGVsc2UgaWYgKGF1ZGlvLnJlYWR5U3RhdGUgPj0gMSkgcHJlcGFyYXJBbmFsaXNpc0F1ZGlvKHJlcHJvZHVjdG9yKTsKICAgIH0pOwogICAgY29uc3QgcmVwcm9kdWN0b3Jlc0luc3RhZ3JhbSA9IFsuLi4ocmFpei5tYXRjaGVzKHNlbGVjdG9ySW5zdGFncmFtKSA/IFtyYWl6XSA6IFtdKSwgLi4ucmFpei5xdWVyeVNlbGVjdG9yQWxsKHNlbGVjdG9ySW5zdGFncmFtKV07CiAgICByZXByb2R1Y3RvcmVzSW5zdGFncmFtLmZvckVhY2goKHJlcHJvZHVjdG9yKSA9PiB7CiAgICAgIGlmICghcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiYXVkaW8iKSB8fCAhcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiLmlnLWF1ZGlvLXNlZWsiKSB8fCAhcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiLmlnLWF1ZGlvLXBsYXkiKSB8fCAhcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiLmlnLWF1ZGlvLWR1cmF0aW9uIikpIHJldHVybjsKICAgICAgbGVlck9uZGFEb2N1bWVudG8ocmVwcm9kdWN0b3IpOyByZXByb2R1Y3Rvci5jbGFzc0xpc3QuYWRkKCJpcy1yZWFkeSIpOyBhY3R1YWxpemFySW5zdGFncmFtKHJlcHJvZHVjdG9yKTsKICAgICAgY29uc3QgbGllbnpvID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiLmlnLWF1ZGlvLXdhdmUiKTsKICAgICAgaWYgKGxpZW56byAmJiAhbGllbnpvc09ic2VydmFkb3MuaGFzKGxpZW56bykpIHsgbGllbnpvc09ic2VydmFkb3MuYWRkKGxpZW56byk7IG9ic2VydmFkb3JPbmRhcz8ub2JzZXJ2ZShsaWVuem8pOyB9CiAgICAgIGNvbnN0IGF1ZGlvID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiYXVkaW8iKTsKICAgICAgb2JzZXJ2YWRvclBhbnRhbGxhPy5vYnNlcnZlKHJlcHJvZHVjdG9yKTsKICAgICAgaWYgKG9ic2VydmFkb3JBdWRpbykgb2JzZXJ2YWRvckF1ZGlvLm9ic2VydmUocmVwcm9kdWN0b3IpOwogICAgICBlbHNlIGlmIChhdWRpby5yZWFkeVN0YXRlID49IDEpIHByZXBhcmFyQW5hbGlzaXNBdWRpbyhyZXByb2R1Y3Rvcik7CiAgICB9KTsKICB9OwogIGNvbnN0IGFycmFuY2FyID0gKCkgPT4gewogICAgY29uc3QgY29udGVuaWRvID0gZG9jdW1lbnQuZ2V0RWxlbWVudEJ5SWQoImNvbnRlbiIpOwogICAgaWYgKCFjb250ZW5pZG8pIHJldHVybjsKICAgIGluaWNpYXIoY29udGVuaWRvKTsKICAgIG5ldyBNdXRhdGlvbk9ic2VydmVyKChtdXRhY2lvbmVzKSA9PiBtdXRhY2lvbmVzLmZvckVhY2goKG11dGFjaW9uKSA9PiB7CiAgICAgIG11dGFjaW9uLmFkZGVkTm9kZXMuZm9yRWFjaChpbmljaWFyKTsKICAgICAgaWYgKCFvYnNlcnZhZG9yQXVkaW8pIHJldHVybjsKICAgICAgbXV0YWNpb24ucmVtb3ZlZE5vZGVzLmZvckVhY2goKG5vZG8pID0+IHsKICAgICAgICBpZiAoIShub2RvIGluc3RhbmNlb2YgRWxlbWVudCkgfHwgbm9kby5pc0Nvbm5lY3RlZCkgcmV0dXJuOwogICAgICAgIGlmIChub2RvLm1hdGNoZXMoIi53YS1hdWRpbywgLmlnLWF1ZGlvIikpIHsgb2JzZXJ2YWRvckF1ZGlvLnVub2JzZXJ2ZShub2RvKTsgb2JzZXJ2YWRvclBhbnRhbGxhLnVub2JzZXJ2ZShub2RvKTsgfQogICAgICAgIG5vZG8ucXVlcnlTZWxlY3RvckFsbCgiLndhLWF1ZGlvLCAuaWctYXVkaW8iKS5mb3JFYWNoKChyZXByb2R1Y3RvcikgPT4geyBvYnNlcnZhZG9yQXVkaW8udW5vYnNlcnZlKHJlcHJvZHVjdG9yKTsgb2JzZXJ2YWRvclBhbnRhbGxhLnVub2JzZXJ2ZShyZXByb2R1Y3Rvcik7IH0pOwogICAgICB9KTsKICAgIH0pKS5vYnNlcnZlKGNvbnRlbmlkbywgeyBjaGlsZExpc3Q6IHRydWUsIHN1YnRyZWU6IHRydWUgfSk7CiAgfTsKICBkb2N1bWVudC5hZGRFdmVudExpc3RlbmVyKCJjbGljayIsIChldmVudG8pID0+IHsKICAgIGNvbnN0IGJvdG9uSW5zdGFncmFtID0gZXZlbnRvLnRhcmdldC5jbG9zZXN0Py4oYCR7c2VsZWN0b3JJbnN0YWdyYW19IC5pZy1hdWRpby1wbGF5YCk7CiAgICBpZiAoYm90b25JbnN0YWdyYW0pIHsKICAgICAgY29uc3QgcmVwcm9kdWN0b3IgPSBib3Rvbkluc3RhZ3JhbS5jbG9zZXN0KCIuaWctYXVkaW8iKSwgYXVkaW8gPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCJhdWRpbyIpOwogICAgICBpZiAoIWF1ZGlvKSByZXR1cm47CiAgICAgIGlmIChhdWRpby5wYXVzZWQpIGF1ZGlvLnBsYXkoKS5jYXRjaCgoKSA9PiB7IGlmICh0eXBlb2Ygbm90aWZpY2FyTmVvRG9jID09PSAiZnVuY3Rpb24iKSBub3RpZmljYXJOZW9Eb2MoIk5vIHNlIHB1ZG8gcmVwcm9kdWNpciBlc3RlIGF1ZGlvLiIpOyB9KTsKICAgICAgZWxzZSB7IGF1ZGlvLnBhdXNlKCk7IGFjdHVhbGl6YXJJbnN0YWdyYW0ocmVwcm9kdWN0b3IpOyB9CiAgICAgIHJldHVybjsKICAgIH0KICAgIGNvbnN0IGJvdG9uVmVsb2NpZGFkID0gZXZlbnRvLnRhcmdldC5jbG9zZXN0Py4oYCR7c2VsZWN0b3J9IC53YS1hdWRpby1zcGVlZGApOwogICAgaWYgKGJvdG9uVmVsb2NpZGFkKSB7CiAgICAgIGNvbnN0IHJlcHJvZHVjdG9yID0gYm90b25WZWxvY2lkYWQuY2xvc2VzdCgiLndhLWF1ZGlvIiksIGF1ZGlvID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiYXVkaW8iKTsKICAgICAgaWYgKCFhdWRpbykgcmV0dXJuOwogICAgICBjb25zdCB2ZWxvY2lkYWRlcyA9IFsxLCAxLjUsIDJdOwogICAgICBjb25zdCBpbmRpY2UgPSB2ZWxvY2lkYWRlcy5pbmRleE9mKGF1ZGlvLnBsYXliYWNrUmF0ZSk7CiAgICAgIGF1ZGlvLnBsYXliYWNrUmF0ZSA9IHZlbG9jaWRhZGVzWyhpbmRpY2UgKyAxKSAlIHZlbG9jaWRhZGVzLmxlbmd0aF07CiAgICAgIGFjdHVhbGl6YXIocmVwcm9kdWN0b3IpOwogICAgICByZXR1cm47CiAgICB9CiAgICBjb25zdCBib3RvbiA9IGV2ZW50by50YXJnZXQuY2xvc2VzdD8uKGAke3NlbGVjdG9yfSAud2EtYXVkaW8tcGxheWApOwogICAgaWYgKCFib3RvbikgcmV0dXJuOwogICAgY29uc3QgYXVkaW8gPSBib3Rvbi5jbG9zZXN0KCIud2EtYXVkaW8iKS5xdWVyeVNlbGVjdG9yKCJhdWRpbyIpOwogICAgaWYgKCFhdWRpbykgcmV0dXJuOwogICAgaWYgKGF1ZGlvLnBhdXNlZCkgYXVkaW8ucGxheSgpLmNhdGNoKCgpID0+IHsgaWYgKHR5cGVvZiBub3RpZmljYXJOZW9Eb2MgPT09ICJmdW5jdGlvbiIpIG5vdGlmaWNhck5lb0RvYygiTm8gc2UgcHVkbyByZXByb2R1Y2lyIGVzdGUgYXVkaW8uIik7IH0pOwogICAgZWxzZSB7IGF1ZGlvLnBhdXNlKCk7IGFjdHVhbGl6YXIoYm90b24uY2xvc2VzdCgiLndhLWF1ZGlvIikpOyB9CiAgfSk7CiAgZG9jdW1lbnQuYWRkRXZlbnRMaXN0ZW5lcigiaW5wdXQiLCAoZXZlbnRvKSA9PiB7CiAgICBjb25zdCBiYXJyYUluc3RhZ3JhbSA9IGV2ZW50by50YXJnZXQuY2xvc2VzdD8uKGAke3NlbGVjdG9ySW5zdGFncmFtfSAuaWctYXVkaW8tc2Vla2ApOwogICAgaWYgKGJhcnJhSW5zdGFncmFtKSB7CiAgICAgIGNvbnN0IHJlcHJvZHVjdG9yID0gYmFycmFJbnN0YWdyYW0uY2xvc2VzdCgiLmlnLWF1ZGlvIiksIGF1ZGlvID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiYXVkaW8iKTsKICAgICAgaWYgKE51bWJlci5pc0Zpbml0ZShhdWRpbz8uZHVyYXRpb24pICYmIGF1ZGlvLmR1cmF0aW9uID4gMCkgYXVkaW8uY3VycmVudFRpbWUgPSBhdWRpby5kdXJhdGlvbiAqIE51bWJlcihiYXJyYUluc3RhZ3JhbS52YWx1ZSkgLyAxMDAwOwogICAgICBhY3R1YWxpemFySW5zdGFncmFtKHJlcHJvZHVjdG9yKTsKICAgICAgcmV0dXJuOwogICAgfQogICAgY29uc3QgYmFycmEgPSBldmVudG8udGFyZ2V0LmNsb3Nlc3Q/LihgJHtzZWxlY3Rvcn0gLndhLWF1ZGlvLXNlZWtgKTsKICAgIGlmICghYmFycmEpIHJldHVybjsKICAgIGNvbnN0IHJlcHJvZHVjdG9yID0gYmFycmEuY2xvc2VzdCgiLndhLWF1ZGlvIiksIGF1ZGlvID0gcmVwcm9kdWN0b3IucXVlcnlTZWxlY3RvcigiYXVkaW8iKTsKICAgIGlmIChOdW1iZXIuaXNGaW5pdGUoYXVkaW8/LmR1cmF0aW9uKSAmJiBhdWRpby5kdXJhdGlvbiA+IDApIGF1ZGlvLmN1cnJlbnRUaW1lID0gYXVkaW8uZHVyYXRpb24gKiBOdW1iZXIoYmFycmEudmFsdWUpIC8gMTAwMDsKICAgIGFjdHVhbGl6YXIocmVwcm9kdWN0b3IpOwogIH0pOwogIFsibG9hZHN0YXJ0IiwgImVycm9yIiwgInRpbWV1cGRhdGUiLCAibG9hZGVkbWV0YWRhdGEiLCAiZHVyYXRpb25jaGFuZ2UiLCAicGxheSIsICJwYXVzZSIsICJlbmRlZCIsICJlbXB0aWVkIiwgInJhdGVjaGFuZ2UiXS5mb3JFYWNoKCh0aXBvKSA9PiB7CiAgICBkb2N1bWVudC5hZGRFdmVudExpc3RlbmVyKHRpcG8sIChldmVudG8pID0+IHsKICAgICAgY29uc3QgYXVkaW8gPSBldmVudG8udGFyZ2V0OwogICAgICBjb25zdCByZXByb2R1Y3RvciA9IGF1ZGlvLmNsb3Nlc3Q/LihgJHtzZWxlY3Rvcn0sICR7c2VsZWN0b3JJbnN0YWdyYW19YCk7CiAgICAgIGlmIChhdWRpby5tYXRjaGVzPy4oImF1ZGlvIikgJiYgcmVwcm9kdWN0b3IpIHsKICAgICAgICBpZiAodGlwbyA9PT0gInBsYXkiKSBlbk1hcmNoYS5zZXQoYXVkaW8sIHsgaW5pY2lvOiBwZXJmb3JtYW5jZS5ub3coKSB9KTsKICAgICAgICBpZiAodGlwbyA9PT0gImxvYWRzdGFydCIgfHwgdGlwbyA9PT0gImVycm9yIikgewogICAgICAgICAgYW5hbGlzaXMuZ2V0KGF1ZGlvKT8uY29udHJvbC5hYm9ydCgpOwogICAgICAgICAgYW5hbGlzaXMuZGVsZXRlKGF1ZGlvKTsKICAgICAgICAgIHBpbnRhckZvcm1hKHJlcHJvZHVjdG9yLCBvbmRhR3VhcmRhZGEoZnVlbnRlRGUoYXVkaW8pKSB8fCBBcnJheShudW1lcm9CYXJyYXMpLmZpbGwoMCkpOwogICAgICAgICAgY29uc3QgcGlzdGEgPSByZXByb2R1Y3Rvci5xdWVyeVNlbGVjdG9yKCIud2EtYXVkaW8tdHJhY2ssIC5pZy1hdWRpby10cmFjayIpOwogICAgICAgICAgaWYgKHBpc3RhKSBwaXN0YS50aXRsZSA9IHRpcG8gPT09ICJlcnJvciIgPyAiTm8gc2UgcHVkbyBjYXJnYXIgZWwgYXVkaW8iIDogIkNhcmdhbmRvIGF1ZGlvIjsKICAgICAgICB9CiAgICAgICAgaWYgKHJlcHJvZHVjdG9yLm1hdGNoZXMoc2VsZWN0b3JJbnN0YWdyYW0pKSBhY3R1YWxpemFySW5zdGFncmFtKHJlcHJvZHVjdG9yKTsKICAgICAgICBlbHNlIGFjdHVhbGl6YXIocmVwcm9kdWN0b3IpOwogICAgICAgIGlmICh0aXBvID09PSAibG9hZGVkbWV0YWRhdGEiKSBwcmVwYXJhckFuYWxpc2lzQXVkaW8ocmVwcm9kdWN0b3IpOwogICAgICAgIGlmICh0aXBvID09PSAicGxheSIpIGFuYWxpemFyQXVkaW8ocmVwcm9kdWN0b3IpOwogICAgICB9CiAgICB9LCB0cnVlKTsKICB9KTsKICBpZiAoZG9jdW1lbnQucmVhZHlTdGF0ZSA9PT0gImxvYWRpbmciKSBkb2N1bWVudC5hZGRFdmVudExpc3RlbmVyKCJET01Db250ZW50TG9hZGVkIiwgYXJyYW5jYXIsIHsgb25jZTogdHJ1ZSB9KTsKICBlbHNlIGFycmFuY2FyKCk7Cn0pKCk7CigoKSA9PiB7CiAgaWYgKHdpbmRvdy5fX25lb0NoYXRFZGl0b3IpIHJldHVybjsKICB3aW5kb3cuX19uZW9DaGF0RWRpdG9yID0gdHJ1ZTsKICBjb25zdCBzZWxlY3RvciA9ICcjY29udGVuIDppcyguQ2hhdFdhc3NhcCwuQ2hhdEluc3RhLC5DaGF0VHdpdHRlciknOwogIGNvbnN0IHRvb2xzID0gbmV3IE1hcCgpLCB0ZW1wbGF0ZXMgPSBuZXcgTWFwKCk7CiAgY29uc3QgdWkgPSBkb2N1bWVudC5jcmVhdGVFbGVtZW50KCdkaXYnKTsgdWkuY2xhc3NOYW1lID0gJ25lby1jaGF0LWVkaXRvci11aSc7IHVpLmRhdGFzZXQubmVvZG9jVGVtcG9yYWwgPSAnJzsgZG9jdW1lbnQuYm9keS5hcHBlbmQodWkpOwogIGNvbnN0IG1lbnUgPSBkb2N1bWVudC5jcmVhdGVFbGVtZW50KCdkaXYnKTsgbWVudS5jbGFzc05hbWUgPSAnbmVvLWNoYXQtbWVudSc7IG1lbnUuaGlkZGVuID0gdHJ1ZTsKICBtZW51LmlubmVySFRNTCA9ICc8YnV0dG9uIHR5cGU9ImJ1dHRvbiIgZGF0YS1hY3Rpb249ImVkaXQiPjxpIGNsYXNzPSJlZGl0IiBhcmlhLWhpZGRlbj0idHJ1ZSI+PC9pPkVkaXRhcjwvYnV0dG9uPjxidXR0b24gdHlwZT0iYnV0dG9uIiBkYXRhLWFjdGlvbj0iZGVsZXRlIj48aSBjbGFzcz0ibmVvLWNoYXQtZGVsZXRlIiBhcmlhLWhpZGRlbj0idHJ1ZSI+PC9pPkVsaW1pbmFyPC9idXR0b24+JzsKICBjb25zdCB0cmlnZ2VyID0gZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgnYnV0dG9uJyk7IHRyaWdnZXIudHlwZT0nYnV0dG9uJzsgdHJpZ2dlci5jbGFzc05hbWU9J25lby1jaGF0LXRyaWdnZXInOyB0cmlnZ2VyLmlubmVySFRNTD0nPHNwYW4gY2xhc3M9Im5kLWljb24gbmQtaWNvbi1jaGV2cm9uIGFiYWpvIiBhcmlhLWhpZGRlbj0idHJ1ZSI+PC9zcGFuPic7IHRyaWdnZXIuc2V0QXR0cmlidXRlKCdhcmlhLWxhYmVsJywnT3BjaW9uZXMgZGVsIG1lbnNhamUnKTsgdHJpZ2dlci5kYXRhc2V0Lm5lb2RvY1RlbXBvcmFsPScnOyB0cmlnZ2VyLmhpZGRlbj10cnVlOwogIHVpLmFwcGVuZCh0cmlnZ2VyLG1lbnUpOwogIGNvbnN0IG1vZGFsID0gZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgnZGl2Jyk7IG1vZGFsLmNsYXNzTmFtZT0nbmVvLWNoYXQtZGlhbG9nJzsgbW9kYWwuaGlkZGVuPXRydWU7IG1vZGFsLnNldEF0dHJpYnV0ZSgncm9sZScsJ3JlZ2lvbicpOyBtb2RhbC5zZXRBdHRyaWJ1dGUoJ2FyaWEtbGFiZWwnLCdFZGl0b3IgZGUgbWVuc2FqZScpOwogIG1vZGFsLmlubmVySFRNTCA9IGA8Zm9ybT48aGVhZGVyPjxzdHJvbmc+TWVuc2FqZTwvc3Ryb25nPjxidXR0b24gdHlwZT0iYnV0dG9uIiBkYXRhLWNhbmNlbCBhcmlhLWxhYmVsPSJDZXJyYXIiPsOXPC9idXR0b24+PC9oZWFkZXI+PGxhYmVsPlF1acOpbiBsbyBlbnbDrWE8c2VsZWN0IG5hbWU9InNlbmRlciI+PG9wdGlvbiB2YWx1ZT0iVXNlcjEiPllvPC9vcHRpb24+PG9wdGlvbiB2YWx1ZT0iVXNlcjIiPlVzdWFyaW88L29wdGlvbj48L3NlbGVjdD48L2xhYmVsPjxkaXYgY2xhc3M9Im5lby1jaGF0LWRhdGVzIj48bGFiZWw+RmVjaGE8aW5wdXQgdHlwZT0iZGF0ZSIgbmFtZT0iZGF0ZSIgcmVxdWlyZWQ+PC9sYWJlbD48bGFiZWw+SG9yYTxpbnB1dCB0eXBlPSJ0aW1lIiBuYW1lPSJ0aW1lIiByZXF1aXJlZD48L2xhYmVsPjwvZGl2PjxsYWJlbD5UZXh0bzx0ZXh0YXJlYSBuYW1lPSJ0ZXh0IiByb3dzPSIzIj48L3RleHRhcmVhPjwvbGFiZWw+PGRpdiBkYXRhLW1lZGlhIGhpZGRlbj48ZGl2IGNsYXNzPSJuZW8tY2hhdC1zb3VyY2UtaGVhZGluZyI+PGxhYmVsIGZvcj0ibmVvLWNoYXQtc291cmNlIj5VUkwsIHJ1dGEgbyBiYXNlNjQ8L2xhYmVsPjxidXR0b24gdHlwZT0iYnV0dG9uIiBkYXRhLWZpbGU+QmFzZTY0PC9idXR0b24+PC9kaXY+PGlucHV0IGlkPSJuZW8tY2hhdC1zb3VyY2UiIG5hbWU9InNvdXJjZSIgdHlwZT0idGV4dCIgcGxhY2Vob2xkZXI9IlJ1dGEsIFVSTCBvIGJhc2U2NCBkZWwgYXJjaGl2byI+PGlucHV0IG5hbWU9ImZpbGUiIHR5cGU9ImZpbGUiIGhpZGRlbj48L2Rpdj48cCBjbGFzcz0ibmVvLWNoYXQtZXJyb3IiIHJvbGU9ImFsZXJ0Ij48L3A+PGZvb3Rlcj48YnV0dG9uIHR5cGU9ImJ1dHRvbiIgZGF0YS1jYW5jZWw+Q2FuY2VsYXI8L2J1dHRvbj48YnV0dG9uIHR5cGU9InN1Ym1pdCI+R3VhcmRhcjwvYnV0dG9uPjwvZm9vdGVyPjwvZm9ybT5gOwogIHVpLmFwcGVuZChtb2RhbCk7CiAgY29uc3QgZm9ybT1tb2RhbC5xdWVyeVNlbGVjdG9yKCdmb3JtJyksIGZpZWxkPW5hbWU9PmZvcm0uZWxlbWVudHMubmFtZWRJdGVtKG5hbWUpOwogIGNvbnN0IHByb2ZpbGVGb3JtPWRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2Zvcm0nKTsgcHJvZmlsZUZvcm0uaGlkZGVuPXRydWU7CiAgcHJvZmlsZUZvcm0uaW5uZXJIVE1MPSc8aGVhZGVyPjxzdHJvbmc+Rm90byBkZSBwZXJmaWw8L3N0cm9uZz48YnV0dG9uIHR5cGU9ImJ1dHRvbiIgZGF0YS1jYW5jZWwtcHJvZmlsZSBhcmlhLWxhYmVsPSJDZXJyYXIiPsOXPC9idXR0b24+PC9oZWFkZXI+PGRpdiBjbGFzcz0ibmVvLWNoYXQtc291cmNlLWhlYWRpbmciPjxsYWJlbCBmb3I9Im5lby1jaGF0LXByb2ZpbGUtc291cmNlIj5VUkwsIHJ1dGEgbyBiYXNlNjQ8L2xhYmVsPjxidXR0b24gdHlwZT0iYnV0dG9uIiBkYXRhLXByb2ZpbGUtZmlsZT5CYXNlNjQ8L2J1dHRvbj48L2Rpdj48aW5wdXQgaWQ9Im5lby1jaGF0LXByb2ZpbGUtc291cmNlIiBuYW1lPSJwcm9maWxlU291cmNlIiB0eXBlPSJ0ZXh0IiBwbGFjZWhvbGRlcj0iUnV0YSwgVVJMIG8gYmFzZTY0IGRlIGxhIGltYWdlbiI+PGlucHV0IG5hbWU9InByb2ZpbGVGaWxlIiB0eXBlPSJmaWxlIiBhY2NlcHQ9ImltYWdlLyoiIGhpZGRlbj48cCBjbGFzcz0ibmVvLWNoYXQtZXJyb3IiIHJvbGU9ImFsZXJ0Ij48L3A+PGZvb3Rlcj48YnV0dG9uIHR5cGU9ImJ1dHRvbiIgZGF0YS1jYW5jZWwtcHJvZmlsZT5DYW5jZWxhcjwvYnV0dG9uPjxidXR0b24gdHlwZT0ic3VibWl0Ij5HdWFyZGFyPC9idXR0b24+PC9mb290ZXI+JzsKICBtb2RhbC5hcHBlbmQocHJvZmlsZUZvcm0pOwogIGxldCBwZXJmaWxBY3Rpdm89ZmFsc2U7IGNvbnN0IHByb2ZpbGVCdXR0b25zPW5ldyBNYXAoKTsKICBwcm9maWxlRm9ybS5xdWVyeVNlbGVjdG9yQWxsKCdbZGF0YS1jYW5jZWwtcHJvZmlsZV0nKS5mb3JFYWNoKGI9PmIuYWRkRXZlbnRMaXN0ZW5lcignY2xpY2snLCgpPT57bW9kYWwuaGlkZGVuPXRydWU7bGF5b3V0KCk7fSkpOwogIGxldCBjaGF0PW51bGwsIG1lc3NhZ2U9bnVsbCwgYWN0aXZlTWVzc2FnZT1udWxsLCBraW5kPSd0ZXh0bycsIGxlY3RvckFyY2hpdm89bnVsbDsKICBjb25zdCBsaW1pdGVCYXNlNjQ9MioxMDI0KjEwMjQ7CiAgY29uc3QgaXNFZGl0PSgpPT5kb2N1bWVudC5ib2R5LmNsYXNzTGlzdC5jb250YWlucygnRWRpdCcpOwogIGNvbnN0IGxheW91dD0oKT0+ewogICAgaWYgKCFpc0VkaXQoKSkgeyBtb2RhbC5oaWRkZW49dHJ1ZTsgdHJpZ2dlci5oaWRkZW49dHJ1ZTsgbWVudS5oaWRkZW49dHJ1ZTsgcmV0dXJuOyB9CiAgICBmb3IgKGNvbnN0IFtjLGJhcl0gb2YgdG9vbHMpIHsKICAgICAgaWYoIWMuaXNDb25uZWN0ZWQpe2Jhci5yZW1vdmUoKTtwcm9maWxlQnV0dG9ucy5nZXQoYyk/LnJlbW92ZSgpO3Byb2ZpbGVCdXR0b25zLmRlbGV0ZShjKTt0b29scy5kZWxldGUoYyk7aWYoY2hhdD09PWMpbW9kYWwuaGlkZGVuPXRydWU7Y29udGludWU7fQogICAgICBjb25zdCByPWMuZ2V0Qm91bmRpbmdDbGllbnRSZWN0KCksIGNsaXA9Yy5jbG9zZXN0KCcuY3VlcnBvJyk/LmdldEJvdW5kaW5nQ2xpZW50UmVjdCgpLCBjbGlwVG9wPU1hdGgubWF4KDAsY2xpcD8udG9wID8/IDApLCBjbGlwQm90dG9tPU1hdGgubWluKGlubmVySGVpZ2h0LGNsaXA/LmJvdHRvbSA/PyBpbm5lckhlaWdodCksIHZpc2libGU9aXNFZGl0KCkgJiYgci5ib3R0b20+Y2xpcFRvcCAmJiByLnRvcDxjbGlwQm90dG9tOwogICAgICBjb25zdCBhdmF0YXI9Yy5xdWVyeVNlbGVjdG9yKCcuSGVhZCAuY2hhdC1hdmF0YXInKSxwYj1wcm9maWxlQnV0dG9ucy5nZXQoYyk7aWYocGIpe2NvbnN0IGFyPXZpc2libGU/YXZhdGFyPy5nZXRCb3VuZGluZ0NsaWVudFJlY3QoKTpudWxsO3BiLmhpZGRlbj0hdmlzaWJsZXx8IWFyfHxhci5ib3R0b208MHx8YXIudG9wPmlubmVySGVpZ2h0O2lmKCFwYi5oaWRkZW4pe3BiLnN0eWxlLmxlZnQ9YXIubGVmdCsncHgnO3BiLnN0eWxlLnRvcD1hci50b3ArJ3B4JztwYi5zdHlsZS53aWR0aD1hci53aWR0aCsncHgnO3BiLnN0eWxlLmhlaWdodD1hci5oZWlnaHQrJ3B4Jzt9fQogICAgICBpZighdmlzaWJsZSl7aWYoY2hhdD09PWMgJiYgIXBlcmZpbEFjdGl2byltb2RhbC5zdHlsZS52aXNpYmlsaXR5PSdoaWRkZW4nO2NvbnRpbnVlO30KICAgICAgY29uc3QgZWRpdGluZz1jaGF0PT09YyAmJiAhbW9kYWwuaGlkZGVuICYmICFwZXJmaWxBY3Rpdm87CiAgICAgIGlmKGVkaXRpbmcpbW9kYWwuc3R5bGUudmlzaWJpbGl0eT0ndmlzaWJsZSc7CiAgICB9CiAgICBpZihwZXJmaWxBY3Rpdm8gJiYgIW1vZGFsLmhpZGRlbiAmJiBjaGF0Py5pc0Nvbm5lY3RlZCl7Y29uc3QgYT1jaGF0LnF1ZXJ5U2VsZWN0b3IoJy5IZWFkIC5jaGF0LWF2YXRhcicpPy5nZXRCb3VuZGluZ0NsaWVudFJlY3QoKTtpZihhKXttb2RhbC5zdHlsZS52aXNpYmlsaXR5PShpc0VkaXQoKSYmYS5ib3R0b20+MCYmYS50b3A8aW5uZXJIZWlnaHQpPyd2aXNpYmxlJzonaGlkZGVuJzttb2RhbC5zdHlsZS53aWR0aD1NYXRoLm1heCgxNjAsTWF0aC5taW4oMzkwLGNoYXQuZ2V0Qm91bmRpbmdDbGllbnRSZWN0KCkud2lkdGgtMTIsaW5uZXJXaWR0aC0xNikpKydweCc7bW9kYWwuc3R5bGUubWF4SGVpZ2h0PU1hdGgubWF4KDEwMCxpbm5lckhlaWdodC1hLmJvdHRvbS0xMikrJ3B4Jzttb2RhbC5zdHlsZS5sZWZ0PU1hdGgubWF4KDQsTWF0aC5taW4oaW5uZXJXaWR0aC1tb2RhbC5vZmZzZXRXaWR0aC00LGEubGVmdCkpKydweCc7bW9kYWwuc3R5bGUudG9wPU1hdGgubWluKGlubmVySGVpZ2h0LTQwLGEuYm90dG9tKzYpKydweCc7fX0KICAgIGlmKGFjdGl2ZU1lc3NhZ2UgJiYgIXRyaWdnZXIuaGlkZGVuKXsKICAgICAgaWYoIWFjdGl2ZU1lc3NhZ2UuaXNDb25uZWN0ZWQgfHwgIWlzRWRpdCgpKXt0cmlnZ2VyLmhpZGRlbj10cnVlO21lbnUuaGlkZGVuPXRydWU7fQogICAgICBlbHNlIHtsZXQgcj1hY3RpdmVNZXNzYWdlLmdldEJvdW5kaW5nQ2xpZW50UmVjdCgpO2NvbnN0IGFyZWE9YWN0aXZlTWVzc2FnZS5jbG9zZXN0KCcuQ29udGVudCcpPy5nZXRCb3VuZGluZ0NsaWVudFJlY3QoKSxjbGlwPWFjdGl2ZU1lc3NhZ2UuY2xvc2VzdCgnLmN1ZXJwbycpPy5nZXRCb3VuZGluZ0NsaWVudFJlY3QoKTtjb25zdCBhcnJpYmE9TWF0aC5tYXgoMCxhcmVhPy50b3AgPz8gMCxjbGlwPy50b3AgPz8gMCksYWJham89TWF0aC5taW4oaW5uZXJIZWlnaHQsYXJlYT8uYm90dG9tID8/IGlubmVySGVpZ2h0LGNsaXA/LmJvdHRvbSA/PyBpbm5lckhlaWdodCk7aWYoIWFyZWEgfHwgci50b3ArMTxhcnJpYmEgfHwgci50b3ArMzM+YWJham8pe3RyaWdnZXIuaGlkZGVuPXRydWU7bWVudS5oaWRkZW49dHJ1ZTthY3RpdmVNZXNzYWdlPW51bGw7cmV0dXJuO31jb25zdCBlc3RpbG9NZW5zYWplPWdldENvbXB1dGVkU3R5bGUoYWN0aXZlTWVzc2FnZSk7Y29uc3QgaW5zZXRUb3A9TWF0aC5tYXgoMCxwYXJzZUZsb2F0KGVzdGlsb01lbnNhamUuYm9yZGVyVG9wV2lkdGgpfHwwKSxpbnNldFJpZ2h0PU1hdGgubWF4KDAscGFyc2VGbG9hdChlc3RpbG9NZW5zYWplLmJvcmRlclJpZ2h0V2lkdGgpfHwwKSxpbnNldEJvdHRvbT1NYXRoLm1heCgwLHBhcnNlRmxvYXQoZXN0aWxvTWVuc2FqZS5ib3JkZXJCb3R0b21XaWR0aCl8fDApO2NvbnN0IGdyYWRBbHRvPU1hdGgubWF4KDAsTWF0aC5taW4oci5oZWlnaHQtaW5zZXRUb3AtaW5zZXRCb3R0b20sYWJham8tci50b3AtaW5zZXRUb3ApKTt0cmlnZ2VyLnN0eWxlLnNldFByb3BlcnR5KCctLW5lby1jaGF0LWdyYWQtYWx0bycsZ3JhZEFsdG8rJ3B4Jyk7dHJpZ2dlci5zdHlsZS5zZXRQcm9wZXJ0eSgnLS1uZW8tY2hhdC1ncmFkLWFuY2hvJyxNYXRoLm1heCgwLHIud2lkdGgtaW5zZXRSaWdodC0xKSsncHgnKTtjb25zdCB0YW1hbm9HcmFkPTMuMioocGFyc2VGbG9hdChnZXRDb21wdXRlZFN0eWxlKHRyaWdnZXIpLmZvbnRTaXplKXx8MjApO3RyaWdnZXIuc3R5bGUuc2V0UHJvcGVydHkoJy0tbmVvLWNoYXQtZ3JhZC1yYWRpby1pbmZlcmlvcicsZ3JhZEFsdG88dGFtYW5vR3JhZD9NYXRoLm1heCgwLChwYXJzZUZsb2F0KGVzdGlsb01lbnNhamUuYm9yZGVyQm90dG9tUmlnaHRSYWRpdXMpfHwwKS1NYXRoLm1heChpbnNldEJvdHRvbSxpbnNldFJpZ2h0KSkrJ3B4JzonMHB4Jyk7dHJpZ2dlci5zdHlsZS5ib3JkZXJUb3BSaWdodFJhZGl1cz1lc3RpbG9NZW5zYWplLmJvcmRlclRvcFJpZ2h0UmFkaXVzO3RyaWdnZXIuc3R5bGUuc2V0UHJvcGVydHkoJy0tbmVvLWNoYXQtZ3JhZC1yYWRpby1zdXBlcmlvcicsTWF0aC5tYXgoMCwocGFyc2VGbG9hdChlc3RpbG9NZW5zYWplLmJvcmRlclRvcFJpZ2h0UmFkaXVzKXx8MCktTWF0aC5tYXgoaW5zZXRUb3AsaW5zZXRSaWdodCkpKydweCcpO3RyaWdnZXIuc3R5bGUucGFkZGluZ1JpZ2h0PU1hdGgubWluKDEyLE1hdGgubWF4KDYsKHBhcnNlRmxvYXQoZXN0aWxvTWVuc2FqZS5ib3JkZXJUb3BSaWdodFJhZGl1cyl8fDApKi42KSkrJ3B4JztsZXQgZm9uZG89ZXN0aWxvTWVuc2FqZS5iYWNrZ3JvdW5kQ29sb3I7aWYoZm9uZG89PT0ncmdiYSgwLCAwLCAwLCAwKSd8fGZvbmRvPT09J3RyYW5zcGFyZW50Jylmb25kbz1nZXRDb21wdXRlZFN0eWxlKGFjdGl2ZU1lc3NhZ2UuY2xvc2VzdCgnLkNoYXRXYXNzYXAsLkNoYXRJbnN0YSwuQ2hhdFR3aXR0ZXInKSkuYmFja2dyb3VuZENvbG9yO3RyaWdnZXIuc3R5bGUuc2V0UHJvcGVydHkoJy0tbmVvLWNoYXQtZm9uZG8tbWVuc2FqZScsZm9uZG8pO2NvbnN0IGVzSW5zdGFncmFtPSEhYWN0aXZlTWVzc2FnZS5jbG9zZXN0KCcuQ2hhdEluc3RhLC5DaGF0VHdpdHRlcicpO3RyaWdnZXIuZGF0YXNldC5jaGF0VGlwbz1lc0luc3RhZ3JhbT8naW5zdGFncmFtJzond2hhdHNhcHAnO3RyaWdnZXIuZGF0YXNldC5jaGF0RW1pc29yPWFjdGl2ZU1lc3NhZ2UuY2xhc3NMaXN0LmNvbnRhaW5zKCdVc2VyMScpPyd5byc6J290cm8nO3RyaWdnZXIuc3R5bGUubGVmdD0oci5yaWdodC1pbnNldFJpZ2h0LShlc0luc3RhZ3JhbT81Mjo0NCkpKydweCc7dHJpZ2dlci5zdHlsZS50b3A9KHIudG9wK2luc2V0VG9wKSsncHgnO2lmKCFtZW51LmhpZGRlbil7bWVudS5zdHlsZS5sZWZ0PU1hdGgubWF4KDQsTWF0aC5taW4oaW5uZXJXaWR0aC0xNTAsci5yaWdodC0xNDUpKSsncHgnO21lbnUuc3R5bGUudG9wPShyLnRvcCsyNCkrJ3B4Jzt9fQogICAgfQogIH07CiAgY29uc3QgaWNvbj17dGV4dG86JzxwYXRoIGQ9Ik00IDVoMTZNMTIgNXYxNE04IDE5aDgiLz4nLGltYWdlbjonPHJlY3QgeD0iMyIgeT0iNCIgd2lkdGg9IjE4IiBoZWlnaHQ9IjE2IiByeD0iMiIvPjxjaXJjbGUgY3g9IjgiIGN5PSI5IiByPSIxLjUiLz48cGF0aCBkPSJtNCAxOCA1LTUgMyAzIDMtNCA1IDYiLz4nLHZpZGVvOic8cmVjdCB4PSIzIiB5PSI2IiB3aWR0aD0iMTMiIGhlaWdodD0iMTIiIHJ4PSIyIi8+PHBhdGggZD0ibTE2IDEwIDUtM3YxMGwtNS0zeiIvPicsYXVkaW86JzxwYXRoIGQ9Ik05IDE4VjVsMTAtMnYxM005IDE4YzAgMy01IDMtNSAwczUtMyA1IDBabTEwLTJjMCAzLTUgMy01IDBzNS0zIDUgMFoiLz4nfTsKICBjb25zdCBhZGRDaGF0PWM9PntpZih0b29scy5oYXMoYykpcmV0dXJuO2MucXVlcnlTZWxlY3RvckFsbCgnOnNjb3BlID4gLm5lby1jaGF0LWRvY2tbZGF0YS1uZW9kb2MtdGVtcG9yYWxdLCA6c2NvcGUgPiAubmVvLWNoYXQtdG9vbGJhcltkYXRhLW5lb2RvYy10ZW1wb3JhbF0nKS5mb3JFYWNoKG49Pm4ucmVtb3ZlKCkpO2xldCBkb2NrPWRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2RpdicpO2RvY2suY2xhc3NOYW1lPSduZW8tY2hhdC1kb2NrJztkb2NrLmRhdGFzZXQubmVvZG9jVGVtcG9yYWw9Jyc7bGV0IGJhcj1kb2N1bWVudC5jcmVhdGVFbGVtZW50KCdkaXYnKTtiYXIuY2xhc3NOYW1lPSduZW8tY2hhdC10b29sYmFyJztiYXIuZGF0YXNldC5uZW9kb2NUZW1wb3JhbD0nJztmb3IoY29uc3QgdHlwZSBvZiBbJ3RleHRvJywnYXVkaW8nLCdpbWFnZW4nLCd2aWRlbyddKXtjb25zdCBiPWRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2J1dHRvbicpO2IudHlwZT0nYnV0dG9uJztiLnRpdGxlPSdBw7FhZGlyICcrdHlwZTtiLnNldEF0dHJpYnV0ZSgnYXJpYS1sYWJlbCcsYi50aXRsZSk7aWYodHlwZT09PSdhdWRpbycpe2IuaW5uZXJIVE1MPWA8c3ZnIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJjdXJyZW50Q29sb3IiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPiR7aWNvbi5hdWRpb308L3N2Zz5gO31lbHNle2NvbnN0IGk9ZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgnaScpO2NvbnN0IG9yaWdpbmFsPWRvY3VtZW50LnF1ZXJ5U2VsZWN0b3IoJyNtZW51VGFwIC5pbmZvIGkuJysoe3RleHRvOid0ZXh0bycsdmlkZW86J211bHRpbWVkaWEnLGltYWdlbjonaW1hZ2VuJ31bdHlwZV0pKTtpZihvcmlnaW5hbClpLnN0eWxlLmJhY2tncm91bmRJbWFnZT1mb25kb0ljb25vTmVvRG9jKG9yaWdpbmFsKTtiLmFwcGVuZChpKTt9Yi5hZGRFdmVudExpc3RlbmVyKCdjbGljaycsKCk9Pm9wZW4oYyx0eXBlKSk7YmFyLmFwcGVuZChiKTt9ZG9jay5hcHBlbmQoYmFyKTtjLmFwcGVuZChkb2NrKTt0b29scy5zZXQoYyxiYXIpO2lmKGMucXVlcnlTZWxlY3RvcignLkhlYWQgLmNoYXQtYXZhdGFyJykpe2NvbnN0IHBiPWRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2J1dHRvbicpO3BiLnR5cGU9J2J1dHRvbic7cGIuY2xhc3NOYW1lPSduZW8tY2hhdC1wcm9maWxlLXRyaWdnZXInO3BiLmhpZGRlbj10cnVlO3BiLnNldEF0dHJpYnV0ZSgnYXJpYS1sYWJlbCcsJ0NhbWJpYXIgZm90byBkZSBwZXJmaWwnKTtwYi5hZGRFdmVudExpc3RlbmVyKCdjbGljaycsKCk9PntpZighaXNFZGl0KCkpcmV0dXJuO2NoYXQ9YztpZihsZWN0b3JBcmNoaXZvKXtsZWN0b3JBcmNoaXZvLmFib3J0KCk7bGVjdG9yQXJjaGl2bz1udWxsO31wcm9maWxlRm9ybS5lbGVtZW50cy5wcm9maWxlRmlsZS52YWx1ZT0nJztwZXJmaWxBY3Rpdm89dHJ1ZTt1aS5hcHBlbmQobW9kYWwpO2Zvcm0uaGlkZGVuPXRydWU7cHJvZmlsZUZvcm0uaGlkZGVuPWZhbHNlO3Byb2ZpbGVGb3JtLmVsZW1lbnRzLnByb2ZpbGVTb3VyY2UudmFsdWU9Yy5xdWVyeVNlbGVjdG9yKCcuSGVhZCAuY2hhdC1hdmF0YXIgaW1nJyk/LmdldEF0dHJpYnV0ZSgnc3JjJyl8fCcnO3Byb2ZpbGVGb3JtLnF1ZXJ5U2VsZWN0b3IoJy5uZW8tY2hhdC1lcnJvcicpLnRleHRDb250ZW50PScnO21lbnUuaGlkZGVuPXRydWU7dHJpZ2dlci5oaWRkZW49dHJ1ZTttb2RhbC5oaWRkZW49ZmFsc2U7bGF5b3V0KCk7cHJvZmlsZUZvcm0uZWxlbWVudHMucHJvZmlsZVNvdXJjZS5mb2N1cygpO30pO3VpLmFwcGVuZChwYik7cHJvZmlsZUJ1dHRvbnMuc2V0KGMscGIpO31jb25zdCBhPWMucXVlcnlTZWxlY3RvcignLndhLWF1ZGlvLCAuaWctYXVkaW8nKTtpZihhKXtjb25zdCBwbGFudGlsbGE9ZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgndGVtcGxhdGUnKTtwbGFudGlsbGEuaW5uZXJIVE1MPWEub3V0ZXJIVE1MO2NvbnN0IGNvcGlhPXBsYW50aWxsYS5jb250ZW50LmZpcnN0RWxlbWVudENoaWxkO2NvbnN0IGF1ZGlvPWNvcGlhPy5xdWVyeVNlbGVjdG9yKCdhdWRpbycpO2lmKGF1ZGlvKXthdWRpby5yZW1vdmVBdHRyaWJ1dGUoJ3NyYycpO2F1ZGlvLnF1ZXJ5U2VsZWN0b3JBbGwoJ3NvdXJjZScpLmZvckVhY2goZnVlbnRlPT5mdWVudGUucmVtb3ZlKCkpO31pZihjb3BpYSl0ZW1wbGF0ZXMuc2V0KGMuY2xhc3NMaXN0LmNvbnRhaW5zKCdDaGF0V2Fzc2FwJyk/J3dhJzonaWcnLGNvcGlhKTt9fTsKICBjb25zdCBzY2FuPSgpPT57ZG9jdW1lbnQucXVlcnlTZWxlY3RvckFsbChzZWxlY3RvcikuZm9yRWFjaChhZGRDaGF0KTtsYXlvdXQoKTt9OwogIGxldCBzY2hlZHVsZWQ9ZmFsc2U7Y29uc3Qgc2NoZWR1bGU9KCk9PntpZihzY2hlZHVsZWQpcmV0dXJuO3NjaGVkdWxlZD10cnVlO3JlcXVlc3RBbmltYXRpb25GcmFtZSgoKT0+e3NjaGVkdWxlZD1mYWxzZTtzY2FuKCk7fSk7fTsKICBuZXcgTXV0YXRpb25PYnNlcnZlcihzY2hlZHVsZSkub2JzZXJ2ZShkb2N1bWVudC5nZXRFbGVtZW50QnlJZCgnY29udGVuJykse2NoaWxkTGlzdDp0cnVlLHN1YnRyZWU6dHJ1ZX0pO25ldyBNdXRhdGlvbk9ic2VydmVyKHNjaGVkdWxlKS5vYnNlcnZlKGRvY3VtZW50LmJvZHkse2F0dHJpYnV0ZXM6dHJ1ZSxhdHRyaWJ1dGVGaWx0ZXI6WydjbGFzcyddfSk7CiAgbGV0IGZyYW1lTGF5b3V0PTAsIHBvc2ljaW9uUHVudGVybz1udWxsLCByZXBvc2ljaW9uYXI9ZmFsc2U7CiAgY29uc3Qgc2luY3Jvbml6YXJNZW5zYWplQmFqb1B1bnRlcm89KCk9PnsKICAgIGlmKCFpc0VkaXQoKSB8fCAhbWVudS5oaWRkZW4gfHwgIXBvc2ljaW9uUHVudGVybylyZXR1cm4gZmFsc2U7CiAgICBjb25zdCBlbGVtZW50b3M9ZG9jdW1lbnQuZWxlbWVudHNGcm9tUG9pbnQocG9zaWNpb25QdW50ZXJvLngscG9zaWNpb25QdW50ZXJvLnkpOwogICAgY29uc3QgcHJpbWVybz1lbGVtZW50b3MuZmluZChlbD0+ZWwhPT10cmlnZ2VyICYmICF0cmlnZ2VyLmNvbnRhaW5zKGVsKSk7CiAgICBjb25zdCBzb2JyZUNvbnRyb2w9cHJpbWVybz8uY2xvc2VzdD8uKCcubmVvLWNoYXQtZG9jaywgLm5lby1jaGF0LWRpYWxvZywgLm5lby1jaGF0LW1lbnUsIC5uZW8tY2hhdC1wcm9maWxlLXRyaWdnZXInKTsKICAgIGNvbnN0IG1lbnNhamU9c29icmVDb250cm9sP251bGw6cHJpbWVybz8uY2xvc2VzdD8uKGAke3NlbGVjdG9yfSAuQ29udGVudCA+IC5Vc2VyMSwgJHtzZWxlY3Rvcn0gLkNvbnRlbnQgPiAuVXNlcjJgKTsKICAgIGNvbnN0IGNhbWJpbz1tZW5zYWplIT09YWN0aXZlTWVzc2FnZSB8fCB0cmlnZ2VyLmhpZGRlbj09PUJvb2xlYW4obWVuc2FqZSk7CiAgICBhY3RpdmVNZXNzYWdlPW1lbnNhamV8fG51bGw7Y29uc3QgZGVzdGlubz1tZW5zYWplPy5jbG9zZXN0KCcuQ29udGVudCcpfHx1aTtpZih0cmlnZ2VyLnBhcmVudEVsZW1lbnQhPT1kZXN0aW5vKWRlc3Rpbm8uYXBwZW5kKHRyaWdnZXIpO3RyaWdnZXIuaGlkZGVuPSFtZW5zYWplO3JldHVybiBjYW1iaW87CiAgfTsKICBjb25zdCBwZWRpckxheW91dD0oZm9yemFyPXRydWUpPT57cmVwb3NpY2lvbmFyIHx8PSBmb3J6YXI7aWYoIWZyYW1lTGF5b3V0KWZyYW1lTGF5b3V0PXJlcXVlc3RBbmltYXRpb25GcmFtZSgoKT0+e2ZyYW1lTGF5b3V0PTA7Y29uc3QgY2FtYmlvPXNpbmNyb25pemFyTWVuc2FqZUJham9QdW50ZXJvKCk7aWYocmVwb3NpY2lvbmFyIHx8IGNhbWJpbylsYXlvdXQoKTtyZXBvc2ljaW9uYXI9ZmFsc2U7fSk7fTsKICBkb2N1bWVudC5hZGRFdmVudExpc3RlbmVyKCdzY3JvbGwnLCgpPT5wZWRpckxheW91dCgpLHRydWUpO3dpbmRvdy5hZGRFdmVudExpc3RlbmVyKCdyZXNpemUnLCgpPT5wZWRpckxheW91dCgpKTsKICBjb25zdCByZWdpc3RyYXJQdW50ZXJvPWU9Pntwb3NpY2lvblB1bnRlcm89e3g6ZS5jbGllbnRYLHk6ZS5jbGllbnRZfTtwZWRpckxheW91dChmYWxzZSk7fTsKICBkb2N1bWVudC5hZGRFdmVudExpc3RlbmVyKCdwb2ludGVybW92ZScscmVnaXN0cmFyUHVudGVybyx7cGFzc2l2ZTp0cnVlfSk7ZG9jdW1lbnQuYWRkRXZlbnRMaXN0ZW5lcigncG9pbnRlcm92ZXInLHJlZ2lzdHJhclB1bnRlcm8se3Bhc3NpdmU6dHJ1ZX0pOwogIHRyaWdnZXIuYWRkRXZlbnRMaXN0ZW5lcignY2xpY2snLCgpPT57bWVudS5oaWRkZW49IW1lbnUuaGlkZGVuO2xheW91dCgpO30pOwogIGNvbnN0IGdldFRleHQ9bT0+e2NvbnN0IHBzPVsuLi5tLnF1ZXJ5U2VsZWN0b3JBbGwoJzpzY29wZSA+IHAnKV07cmV0dXJuIHBzLm1hcChwPT57bGV0IHg9cC5jbG9uZU5vZGUodHJ1ZSk7eC5xdWVyeVNlbGVjdG9yQWxsKCcuY2hhdC1ob3JhJykuZm9yRWFjaChuPT5uLnJlbW92ZSgpKTtyZXR1cm4geC50ZXh0Q29udGVudC50cmltKCk7fSkuam9pbignXG4nKTt9OwogIGZ1bmN0aW9uIGZlY2hhU2VwYXJhZG9yKHRleHRvKSB7CiAgICBjb25zdCB0PXRleHRvLnRyaW0oKTsgbGV0IG09dC5tYXRjaCgvXihcZHsxLDJ9KVwvKFxkezEsMn0pXC8oXGR7NH0pKD86XHN8JCkvKTsKICAgIGlmKG0pcmV0dXJuIGAke21bM119LSR7bVsyXS5wYWRTdGFydCgyLCcwJyl9LSR7bVsxXS5wYWRTdGFydCgyLCcwJyl9YDsKICAgIG09dC50b0xvd2VyQ2FzZSgpLm1hdGNoKC9eKFxkezEsMn0pIGRlIChlbmVyb3xmZWJyZXJvfG1hcnpvfGFicmlsfG1heW98anVuaW98anVsaW98YWdvc3RvfHNlcHRpZW1icmV8b2N0dWJyZXxub3ZpZW1icmV8ZGljaWVtYnJlKSBkZSAoXGR7NH0pKD86XHN8JCkvKTsKICAgIGlmKG0pe2NvbnN0IG1lc2VzPVsnZW5lcm8nLCdmZWJyZXJvJywnbWFyem8nLCdhYnJpbCcsJ21heW8nLCdqdW5pbycsJ2p1bGlvJywnYWdvc3RvJywnc2VwdGllbWJyZScsJ29jdHVicmUnLCdub3ZpZW1icmUnLCdkaWNpZW1icmUnXTtyZXR1cm4gYCR7bVszXX0tJHtTdHJpbmcobWVzZXMuaW5kZXhPZihtWzJdKSsxKS5wYWRTdGFydCgyLCcwJyl9LSR7bVsxXS5wYWRTdGFydCgyLCcwJyl9YDt9CiAgICByZXR1cm4gJyc7CiAgfQogIGZ1bmN0aW9uIHByZXBhcmFyRmVjaGFzKGMpIHsKICAgIGNvbnN0IGFyZWE9Yy5xdWVyeVNlbGVjdG9yKCcuQ29udGVudCcpO2lmKCFhcmVhKXJldHVybjsKICAgIC8vIExvcyBlamVtcGxvcyBhbnRpZ3VvcyBndWFyZGFiYW4gbWVuc2FqZXMgY29uc2VjdXRpdm9zIGVuIHVuIHNvbG8gYmxvcXVlLgogICAgZm9yKGNvbnN0IGJsb3F1ZSBvZiBbLi4uYXJlYS5jaGlsZHJlbl0pIHsKICAgICAgaWYoIWJsb3F1ZS5tYXRjaGVzKCcuVXNlcjEsLlVzZXIyJykpY29udGludWU7CiAgICAgIGNvbnN0IHBhcnRlcz1bLi4uYmxvcXVlLmNoaWxkcmVuXTsKICAgICAgaWYocGFydGVzLmxlbmd0aDwyIHx8ICFwYXJ0ZXMuZXZlcnkocGFydGU9PnBhcnRlLnRhZ05hbWU9PT0nUCcpIHx8IFsuLi5ibG9xdWUuY2hpbGROb2Rlc10uc29tZShuPT5uLm5vZGVUeXBlPT09Tm9kZS5URVhUX05PREUgJiYgbi50ZXh0Q29udGVudC50cmltKCkpKWNvbnRpbnVlOwogICAgICBjb25zdCBmcmFnbWVudD1kb2N1bWVudC5jcmVhdGVEb2N1bWVudEZyYWdtZW50KCk7CiAgICAgIHBhcnRlcy5mb3JFYWNoKChwYXJ0ZSxpbmRpY2UpPT57CiAgICAgICAgY29uc3QgbWVuc2FqZT1ibG9xdWUuY2xvbmVOb2RlKGZhbHNlKTsKICAgICAgICBpZihpbmRpY2UpbWVuc2FqZS5yZW1vdmVBdHRyaWJ1dGUoJ2lkJyk7CiAgICAgICAgY29uc3QgaG9yYVBhcnRlPXBhcnRlLnF1ZXJ5U2VsZWN0b3IoJy5jaGF0LWhvcmEnKT8udGV4dENvbnRlbnQubWF0Y2goL1xiKFxkezEsMn06XGR7Mn0pXGIvKT8uWzFdOwogICAgICAgIGlmKGhvcmFQYXJ0ZSl7Y29uc3QgW2gsbWluXT1ob3JhUGFydGUuc3BsaXQoJzonKTttZW5zYWplLmRhdGFzZXQuY2hhdEhvcmE9YCR7aC5wYWRTdGFydCgyLCcwJyl9OiR7bWlufWA7fQogICAgICAgIG1lbnNhamUuYXBwZW5kKHBhcnRlKTtmcmFnbWVudC5hcHBlbmQobWVuc2FqZSk7CiAgICAgIH0pOwogICAgICBibG9xdWUucmVwbGFjZVdpdGgoZnJhZ21lbnQpOwogICAgfQogICAgbGV0IGZlY2hhPScnLGhvcmE9Jyc7CiAgICBmb3IoY29uc3Qgbm9kZSBvZiBhcmVhLmNoaWxkcmVuKXsKICAgICAgaWYobm9kZS5jbGFzc0xpc3QuY29udGFpbnMoJ2NoYXQtZmVjaGEnKSl7ZmVjaGE9bm9kZS5kYXRhc2V0LmNoYXRGZWNoYXx8ZmVjaGFTZXBhcmFkb3Iobm9kZS50ZXh0Q29udGVudCk7aG9yYT1ub2RlLnRleHRDb250ZW50Lm1hdGNoKC9cYihcZHsxLDJ9OlxkezJ9KVxiLyk/LlsxXXx8Jyc7Y29udGludWU7fQogICAgICBpZighbm9kZS5tYXRjaGVzKCcuVXNlcjEsLlVzZXIyJykpY29udGludWU7CiAgICAgIGlmKCFub2RlLmRhdGFzZXQuY2hhdEZlY2hhJiZmZWNoYSlub2RlLmRhdGFzZXQuY2hhdEZlY2hhPWZlY2hhOwogICAgICBjb25zdCB2YWxvcj1ub2RlLnF1ZXJ5U2VsZWN0b3IoJy5jaGF0LWhvcmEsLndhLWF1ZGlvLW1lc3NhZ2UtdGltZSwubmVvLWNoYXQtbWV0YScpPy50ZXh0Q29udGVudC5tYXRjaCgvXGIoXGR7MSwyfTpcZHsyfSlcYi8pPy5bMV18fGhvcmE7CiAgICAgIGlmKCFub2RlLmRhdGFzZXQuY2hhdEhvcmEmJnZhbG9yKXtjb25zdCBbaCxtaW5dPXZhbG9yLnNwbGl0KCc6Jyk7bm9kZS5kYXRhc2V0LmNoYXRIb3JhPWAke2gucGFkU3RhcnQoMiwnMCcpfToke21pbn1gO30KICAgIH0KICB9CiAgZnVuY3Rpb24gb3JkZW5hck1lbnNhamVzKGMpIHsKICAgIGNvbnN0IGFyZWE9Yy5xdWVyeVNlbGVjdG9yKCcuQ29udGVudCcpO2lmKCFhcmVhKXJldHVybjsKICAgIGNvbnN0IHNpbkZlY2hhPVtdLG9yZGVuYWRvcz1bXTtsZXQgbWFyY2Fkb3JEZXNjb25vY2lkbz1udWxsOwogICAgZm9yKGNvbnN0IG5vZGUgb2YgWy4uLmFyZWEuY2hpbGRyZW5dKXsKICAgICAgaWYobm9kZS5jbGFzc0xpc3QuY29udGFpbnMoJ2NoYXQtZmVjaGEnKSl7aWYoIW5vZGUuZGF0YXNldC5jaGF0RmVjaGEmJiFmZWNoYVNlcGFyYWRvcihub2RlLnRleHRDb250ZW50KSltYXJjYWRvckRlc2Nvbm9jaWRvPW5vZGU7ZWxzZSBtYXJjYWRvckRlc2Nvbm9jaWRvPW51bGw7Y29udGludWU7fQogICAgICBpZihub2RlLm1hdGNoZXMoJy5Vc2VyMSwuVXNlcjInKSAmJiAvXlxkezR9LVxkezJ9LVxkezJ9JC8udGVzdChub2RlLmRhdGFzZXQuY2hhdEZlY2hhfHwnJykpe29yZGVuYWRvcy5wdXNoKG5vZGUpO2NvbnRpbnVlO30KICAgICAgaWYobWFyY2Fkb3JEZXNjb25vY2lkbyl7c2luRmVjaGEucHVzaChtYXJjYWRvckRlc2Nvbm9jaWRvKTttYXJjYWRvckRlc2Nvbm9jaWRvPW51bGw7fXNpbkZlY2hhLnB1c2gobm9kZSk7CiAgICB9CiAgICBvcmRlbmFkb3Muc29ydCgoYSxiKT0+KGEuZGF0YXNldC5jaGF0RmVjaGErJ1QnKyhhLmRhdGFzZXQuY2hhdEhvcmF8fCcwMDowMCcpKS5sb2NhbGVDb21wYXJlKGIuZGF0YXNldC5jaGF0RmVjaGErJ1QnKyhiLmRhdGFzZXQuY2hhdEhvcmF8fCcwMDowMCcpKSk7CiAgICBjb25zdCBmcmFnbWVudD1kb2N1bWVudC5jcmVhdGVEb2N1bWVudEZyYWdtZW50KCk7c2luRmVjaGEuZm9yRWFjaChub2RlPT5mcmFnbWVudC5hcHBlbmQobm9kZSkpO2xldCBkaWE9Jyc7CiAgICBvcmRlbmFkb3MuZm9yRWFjaChub2RlPT57aWYobm9kZS5kYXRhc2V0LmNoYXRGZWNoYSE9PWRpYSl7ZGlhPW5vZGUuZGF0YXNldC5jaGF0RmVjaGE7Y29uc3Qgc2VwPWRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ3AnKTtzZXAuY2xhc3NOYW1lPSdjaGF0LWZlY2hhJztzZXAuZGF0YXNldC5jaGF0RmVjaGE9ZGlhO3NlcC5kYXRhc2V0LmNoYXRPd25lZD0nMSc7c2VwLnRleHRDb250ZW50PWRpYS5zcGxpdCgnLScpLnJldmVyc2UoKS5qb2luKCcvJyk7ZnJhZ21lbnQuYXBwZW5kKHNlcCk7fWZyYWdtZW50LmFwcGVuZChub2RlKTt9KTsKICAgIGFyZWEucmVwbGFjZUNoaWxkcmVuKGZyYWdtZW50KTsKICB9CiAgZnVuY3Rpb24gb3BlbihjLHR5cGUsbT1udWxsKXsgaWYoIWlzRWRpdCgpKXJldHVybjtjaGF0PWM7bWVzc2FnZT1tO2tpbmQ9dHlwZTtpZihsZWN0b3JBcmNoaXZvKXtsZWN0b3JBcmNoaXZvLmFib3J0KCk7bGVjdG9yQXJjaGl2bz1udWxsO31maWVsZCgndGV4dCcpLmNsb3Nlc3QoJ2xhYmVsJykuaGlkZGVuPXR5cGU9PT0nYXVkaW8nO3BlcmZpbEFjdGl2bz1mYWxzZTtjb25zdCBkb2NrPXRvb2xzLmdldChjKT8ucGFyZW50RWxlbWVudDtpZighZG9jaylyZXR1cm47ZG9jay5hcHBlbmQobW9kYWwpO2Zvcihjb25zdCBwcm9waWVkYWQgb2YgWyd3aWR0aCcsJ21heC1oZWlnaHQnLCdsZWZ0JywndG9wJywndmlzaWJpbGl0eSddKW1vZGFsLnN0eWxlLnJlbW92ZVByb3BlcnR5KHByb3BpZWRhZCk7cHJvZmlsZUZvcm0uaGlkZGVuPXRydWU7Zm9ybS5oaWRkZW49ZmFsc2U7Zm9ybS5yZXNldCgpO2Zvcm0ucXVlcnlTZWxlY3RvcignLm5lby1jaGF0LWVycm9yJykudGV4dENvbnRlbnQ9Jyc7ZmllbGQoJ3NlbmRlcicpLnZhbHVlPW0/LmNsYXNzTGlzdC5jb250YWlucygnVXNlcjInKT8nVXNlcjInOidVc2VyMSc7ZmllbGQoJ3RleHQnKS52YWx1ZT1tP2dldFRleHQobSk6Jyc7Y29uc3QgZGF0ZT1uZXcgRGF0ZSgpO2xldCBwcmV2aW91cz1tPy5wcmV2aW91c0VsZW1lbnRTaWJsaW5nO3doaWxlKHByZXZpb3VzJiYhcHJldmlvdXMuY2xhc3NMaXN0LmNvbnRhaW5zKCdjaGF0LWZlY2hhJykpcHJldmlvdXM9cHJldmlvdXMucHJldmlvdXNFbGVtZW50U2libGluZztjb25zdCBwYXJ0cz1wcmV2aW91cz8udGV4dENvbnRlbnQudHJpbSgpLm1hdGNoKC9eKFxkezEsMn0pXC8oXGR7MSwyfSlcLyhcZHs0fSkkLyk7Y29uc3QgcHJpb3I9cGFydHM/YCR7cGFydHNbM119LSR7cGFydHNbMl0ucGFkU3RhcnQoMiwnMCcpfS0ke3BhcnRzWzFdLnBhZFN0YXJ0KDIsJzAnKX1gOicnO2ZpZWxkKCdkYXRlJykudmFsdWU9bT8uZGF0YXNldC5jaGF0RmVjaGF8fHByaW9yfHxgJHtkYXRlLmdldEZ1bGxZZWFyKCl9LSR7U3RyaW5nKGRhdGUuZ2V0TW9udGgoKSsxKS5wYWRTdGFydCgyLCcwJyl9LSR7U3RyaW5nKGRhdGUuZ2V0RGF0ZSgpKS5wYWRTdGFydCgyLCcwJyl9YDtmaWVsZCgndGltZScpLnZhbHVlPW0/LmRhdGFzZXQuY2hhdEhvcmF8fG0/LnF1ZXJ5U2VsZWN0b3IoJy5jaGF0LWhvcmEsLndhLWF1ZGlvLW1lc3NhZ2UtdGltZScpPy50ZXh0Q29udGVudC50cmltKCkubWF0Y2goL1xkezEsMn06XGR7Mn0vKT8uWzBdfHxgJHtTdHJpbmcoZGF0ZS5nZXRIb3VycygpKS5wYWRTdGFydCgyLCcwJyl9OiR7U3RyaW5nKGRhdGUuZ2V0TWludXRlcygpKS5wYWRTdGFydCgyLCcwJyl9YDtjb25zdCBzb3VyY2U9bT8ucXVlcnlTZWxlY3RvcignaW1nLHZpZGVvLGF1ZGlvJyk7ZmllbGQoJ3NvdXJjZScpLnZhbHVlPXNvdXJjZT8uZ2V0QXR0cmlidXRlKCdzcmMnKXx8c291cmNlPy5xdWVyeVNlbGVjdG9yKCdzb3VyY2Vbc3JjXScpPy5nZXRBdHRyaWJ1dGUoJ3NyYycpfHwnJztjb25zdCBtZWRpYT1mb3JtLnF1ZXJ5U2VsZWN0b3IoJ1tkYXRhLW1lZGlhXScpO21lZGlhLmhpZGRlbj10eXBlPT09J3RleHRvJztmaWVsZCgnZmlsZScpLmFjY2VwdD0oe2ltYWdlbjonaW1hZ2UvKicsdmlkZW86J3ZpZGVvLyonLGF1ZGlvOidhdWRpby8qJ30pW3R5cGVdfHwnJzttb2RhbC5xdWVyeVNlbGVjdG9yKCdoZWFkZXIgc3Ryb25nJykudGV4dENvbnRlbnQ9KG0/J0VkaXRhciAnOidBw7FhZGlyICcpK3R5cGU7bWVudS5oaWRkZW49dHJ1ZTttb2RhbC5oaWRkZW49ZmFsc2U7bGF5b3V0KCk7ZmllbGQoJ3RleHQnKS5mb2N1cygpOyB9CiAgbWVudS5hZGRFdmVudExpc3RlbmVyKCdjbGljaycsZT0+e2NvbnN0IGE9ZS50YXJnZXQuY2xvc2VzdCgnW2RhdGEtYWN0aW9uXScpPy5kYXRhc2V0LmFjdGlvbjtpZighYXx8IWFjdGl2ZU1lc3NhZ2UpcmV0dXJuO2xldCBtPWFjdGl2ZU1lc3NhZ2UsYz1tLmNsb3Nlc3Qoc2VsZWN0b3IpO21lbnUuaGlkZGVuPXRydWU7aWYoYT09PSdkZWxldGUnKXtwcmVwYXJhckZlY2hhcyhjKTttLnJlbW92ZSgpO29yZGVuYXJNZW5zYWplcyhjKTt0cmlnZ2VyLmhpZGRlbj10cnVlO2FjdGl2ZU1lc3NhZ2U9bnVsbDtyZXR1cm47fWxldCB0eXBlPW0ucXVlcnlTZWxlY3RvcignYXVkaW8nKT8nYXVkaW8nOm0ucXVlcnlTZWxlY3RvcigndmlkZW8nKT8ndmlkZW8nOm0ucXVlcnlTZWxlY3RvcignaW1nJyk/J2ltYWdlbic6J3RleHRvJztvcGVuKGMsdHlwZSxtKTt9KTsKICBtb2RhbC5xdWVyeVNlbGVjdG9yQWxsKCdbZGF0YS1jYW5jZWxdJykuZm9yRWFjaChiPT5iLmFkZEV2ZW50TGlzdGVuZXIoJ2NsaWNrJywoKT0+e21vZGFsLmhpZGRlbj10cnVlO2xheW91dCgpO30pKTsKICBjb25zdCBjb252ZXJ0aXJBcmNoaXZvPShpbnB1dCxkZXN0aW5vLHRpcG8sZXJyb3IpPT57CiAgICBjb25zdCBhcmNoaXZvPWlucHV0LmZpbGVzWzBdO2lmKCFhcmNoaXZvKXJldHVybjsKICAgIGlmKGxlY3RvckFyY2hpdm8pe2xlY3RvckFyY2hpdm8uYWJvcnQoKTtsZWN0b3JBcmNoaXZvPW51bGw7fQogICAgaWYoIWFyY2hpdm8udHlwZS5zdGFydHNXaXRoKHRpcG89PT0naW1hZ2VuJz8naW1hZ2UvJzp0aXBvKycvJykpe2Vycm9yLnRleHRDb250ZW50PSdFbCBhcmNoaXZvIG5vIGNvcnJlc3BvbmRlIGFsIHRpcG8gZWxlZ2lkby4nO2lucHV0LnZhbHVlPScnO3JldHVybjt9CiAgICBpZihhcmNoaXZvLnNpemU+bGltaXRlQmFzZTY0KXtlcnJvci50ZXh0Q29udGVudD0nRWwgYXJjaGl2byBzdXBlcmEgZWwgbMOtbWl0ZSBkZSAyIE1CIHBhcmEgYmFzZTY0LiBVc2EgdW5hIFVSTCBvIHJ1dGEuJztpbnB1dC52YWx1ZT0nJztyZXR1cm47fQogICAgY29uc3QgbGVjdG9yPW5ldyBGaWxlUmVhZGVyKCk7bGVjdG9yQXJjaGl2bz1sZWN0b3I7ZXJyb3IudGV4dENvbnRlbnQ9J0NvbnZpcnRpZW5kbyBhcmNoaXZv4oCmJzsKICAgIGxlY3Rvci5vbmxvYWQ9KCk9PntpZihsZWN0b3JBcmNoaXZvIT09bGVjdG9yKXJldHVybjtkZXN0aW5vLnZhbHVlPWxlY3Rvci5yZXN1bHQ7bGVjdG9yQXJjaGl2bz1udWxsO2lucHV0LnZhbHVlPScnO2Vycm9yLnRleHRDb250ZW50PScnO307CiAgICBsZWN0b3Iub25lcnJvcj0oKT0+e2lmKGxlY3RvckFyY2hpdm8hPT1sZWN0b3IpcmV0dXJuO2xlY3RvckFyY2hpdm89bnVsbDtpbnB1dC52YWx1ZT0nJztlcnJvci50ZXh0Q29udGVudD0nTm8gc2UgcHVkbyBsZWVyIGVsIGFyY2hpdm8uJzt9OwogICAgbGVjdG9yLnJlYWRBc0RhdGFVUkwoYXJjaGl2byk7CiAgfTsKICBmb3JtLnF1ZXJ5U2VsZWN0b3IoJ1tkYXRhLWZpbGVdJykuYWRkRXZlbnRMaXN0ZW5lcignY2xpY2snLCgpPT5maWVsZCgnZmlsZScpLmNsaWNrKCkpOwogIGZpZWxkKCdmaWxlJykuYWRkRXZlbnRMaXN0ZW5lcignY2hhbmdlJywoKT0+Y29udmVydGlyQXJjaGl2byhmaWVsZCgnZmlsZScpLGZpZWxkKCdzb3VyY2UnKSxraW5kLGZvcm0ucXVlcnlTZWxlY3RvcignLm5lby1jaGF0LWVycm9yJykpKTsKICBwcm9maWxlRm9ybS5xdWVyeVNlbGVjdG9yKCdbZGF0YS1wcm9maWxlLWZpbGVdJykuYWRkRXZlbnRMaXN0ZW5lcignY2xpY2snLCgpPT5wcm9maWxlRm9ybS5lbGVtZW50cy5wcm9maWxlRmlsZS5jbGljaygpKTsKICBwcm9maWxlRm9ybS5lbGVtZW50cy5wcm9maWxlRmlsZS5hZGRFdmVudExpc3RlbmVyKCdjaGFuZ2UnLCgpPT5jb252ZXJ0aXJBcmNoaXZvKHByb2ZpbGVGb3JtLmVsZW1lbnRzLnByb2ZpbGVGaWxlLHByb2ZpbGVGb3JtLmVsZW1lbnRzLnByb2ZpbGVTb3VyY2UsJ2ltYWdlbicscHJvZmlsZUZvcm0ucXVlcnlTZWxlY3RvcignLm5lby1jaGF0LWVycm9yJykpKTsKICBjb25zdCBsaW5rVGV4dD0ocCx2YWx1ZSk9Pntjb25zdCByZT0vaHR0cHM/OlwvXC9bXlxzPD5dKy9naTtsZXQgcG9zPTA7Zm9yKGNvbnN0IG1hdGNoIG9mIHZhbHVlLm1hdGNoQWxsKHJlKSl7cC5hcHBlbmQoZG9jdW1lbnQuY3JlYXRlVGV4dE5vZGUodmFsdWUuc2xpY2UocG9zLG1hdGNoLmluZGV4KSkpO2xldCBhPWRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2EnKTthLmhyZWY9bWF0Y2hbMF07YS50ZXh0Q29udGVudD1tYXRjaFswXTthLnRhcmdldD0nX2JsYW5rJzthLnJlbD0nbm9vcGVuZXIgbm9yZWZlcnJlcic7cC5hcHBlbmQoYSk7cG9zPW1hdGNoLmluZGV4K21hdGNoWzBdLmxlbmd0aDt9cC5hcHBlbmQoZG9jdW1lbnQuY3JlYXRlVGV4dE5vZGUodmFsdWUuc2xpY2UocG9zKSkpO307CiAgY29uc3Qgc2FmZVNvdXJjZT0oc291cmNlLHR5cGUpPT57aWYoIXNvdXJjZSlyZXR1cm4gZmFsc2U7aWYoL15kYXRhOi9pLnRlc3Qoc291cmNlKSl7Y29uc3QgbT1zb3VyY2UubWF0Y2gobmV3IFJlZ0V4cCgnXmRhdGE6JysodHlwZT09PSdpbWFnZW4nPydpbWFnZSc6dHlwZSkrJy9bYS16MC05ListXSs7YmFzZTY0LChbYS16MC05Ky9dKj17MCwyfSkkJywnaScpKTtpZighbSB8fCAhbVsxXS5sZW5ndGggfHwgbVsxXS5sZW5ndGglNCE9PTApcmV0dXJuIGZhbHNlO2NvbnN0IHBhZGRpbmc9KG1bMV0ubWF0Y2goLz0rJC8pfHxbJyddKVswXS5sZW5ndGg7cmV0dXJuIG1bMV0ubGVuZ3RoLzQqMy1wYWRkaW5nPD1saW1pdGVCYXNlNjQ7fWlmKC9eW2Etel1bYS16XGQrLi1dKjovaS50ZXN0KHNvdXJjZSkpcmV0dXJuIC9eaHR0cHM/Oi9pLnRlc3Qoc291cmNlKTtyZXR1cm4gIXNvdXJjZS5zdGFydHNXaXRoKCcvLycpICYmICEvW1x4MDAtXHgxZl0vLnRlc3Qoc291cmNlKTt9OwogIHByb2ZpbGVGb3JtLmFkZEV2ZW50TGlzdGVuZXIoJ3N1Ym1pdCcsZT0+e2UucHJldmVudERlZmF1bHQoKTtpZihsZWN0b3JBcmNoaXZvKXtwcm9maWxlRm9ybS5xdWVyeVNlbGVjdG9yKCcubmVvLWNoYXQtZXJyb3InKS50ZXh0Q29udGVudD0nRXNwZXJhIGEgcXVlIHRlcm1pbmUgZGUgY29udmVydGlyIGVsIGFyY2hpdm8uJztyZXR1cm47fWNvbnN0IHNvdXJjZT1wcm9maWxlRm9ybS5lbGVtZW50cy5wcm9maWxlU291cmNlLnZhbHVlLnRyaW0oKSxhdmF0YXI9Y2hhdD8ucXVlcnlTZWxlY3RvcignLkhlYWQgLmNoYXQtYXZhdGFyJyk7aWYoIWF2YXRhcilyZXR1cm47aWYoc291cmNlJiYhc2FmZVNvdXJjZShzb3VyY2UsJ2ltYWdlbicpKXtwcm9maWxlRm9ybS5xdWVyeVNlbGVjdG9yKCcubmVvLWNoYXQtZXJyb3InKS50ZXh0Q29udGVudD0nSW50cm9kdWNlIHVuYSBydXRhLCBVUkwgbyBpbWFnZW4gYmFzZTY0IHbDoWxpZGEgZGUgaGFzdGEgMiBNQi4nO3JldHVybjt9bGV0IGltYWdlPWF2YXRhci5xdWVyeVNlbGVjdG9yKCdpbWcnKTtpZighc291cmNlKXtpbWFnZT8ucmVtb3ZlKCk7fWVsc2V7aWYoIWltYWdlKXtpbWFnZT1kb2N1bWVudC5jcmVhdGVFbGVtZW50KCdpbWcnKTtpbWFnZS5hbHQ9J0ZvdG8gZGUgcGVyZmlsJzthdmF0YXIuYXBwZW5kKGltYWdlKTt9aW1hZ2Uuc2V0QXR0cmlidXRlKCdzcmMnLHNvdXJjZSk7fW1vZGFsLmhpZGRlbj10cnVlO2xheW91dCgpO30pOwogIGRvY3VtZW50LmFkZEV2ZW50TGlzdGVuZXIoJ2NsaWNrJyxlPT57aWYoIWlzRWRpdCgpKXJldHVybjtjb25zdCBuYW1lPWUudGFyZ2V0LmNsb3Nlc3Q/LihgJHtzZWxlY3Rvcn0gLkhlYWQgLmNoYXQtaGVhZC1uYW1lIHN0cm9uZywgJHtzZWxlY3Rvcn0gLkhlYWQgPiBwYCk7aWYoIW5hbWV8fG5hbWUuaXNDb250ZW50RWRpdGFibGUpcmV0dXJuO2Uuc3RvcFByb3BhZ2F0aW9uKCk7Y29uc3QgcHJldmlvdXM9bmFtZS50ZXh0Q29udGVudCxvcmlnaW5hbD1uYW1lLmdldEF0dHJpYnV0ZSgnY29udGVudGVkaXRhYmxlJyk7bmFtZS5zZXRBdHRyaWJ1dGUoJ2NvbnRlbnRlZGl0YWJsZScsJ3RydWUnKTtuYW1lLmZvY3VzKCk7Y29uc3QgZmluaXNoPSgpPT57bmFtZS50ZXh0Q29udGVudD1uYW1lLnRleHRDb250ZW50LnRyaW0oKXx8cHJldmlvdXM7aWYob3JpZ2luYWw9PT1udWxsKW5hbWUucmVtb3ZlQXR0cmlidXRlKCdjb250ZW50ZWRpdGFibGUnKTtlbHNlIG5hbWUuc2V0QXR0cmlidXRlKCdjb250ZW50ZWRpdGFibGUnLG9yaWdpbmFsKTt9O25hbWUuYWRkRXZlbnRMaXN0ZW5lcignYmx1cicsZmluaXNoLHtvbmNlOnRydWV9KTt9LHRydWUpOwogIGRvY3VtZW50LmFkZEV2ZW50TGlzdGVuZXIoJ2tleWRvd24nLGU9Pntjb25zdCBuYW1lPWUudGFyZ2V0LmNsb3Nlc3Q/LihgJHtzZWxlY3Rvcn0gLkhlYWQgLmNoYXQtaGVhZC1uYW1lIHN0cm9uZywgJHtzZWxlY3Rvcn0gLkhlYWQgPiBwYCk7aWYobmFtZT8uaXNDb250ZW50RWRpdGFibGUgJiYgZS5rZXk9PT0nRW50ZXInKXtlLnByZXZlbnREZWZhdWx0KCk7bmFtZS5ibHVyKCk7fX0pOwogIGRvY3VtZW50LmFkZEV2ZW50TGlzdGVuZXIoJ3Bhc3RlJyxlPT57Y29uc3QgbmFtZT1lLnRhcmdldC5jbG9zZXN0Py4oYCR7c2VsZWN0b3J9IC5IZWFkIC5jaGF0LWhlYWQtbmFtZSBzdHJvbmcsICR7c2VsZWN0b3J9IC5IZWFkID4gcGApO2lmKCFuYW1lPy5pc0NvbnRlbnRFZGl0YWJsZSlyZXR1cm47ZS5wcmV2ZW50RGVmYXVsdCgpO2RvY3VtZW50LmV4ZWNDb21tYW5kKCdpbnNlcnRUZXh0JyxmYWxzZSxlLmNsaXBib2FyZERhdGE/LmdldERhdGEoJ3RleHQvcGxhaW4nKXx8JycpO30pOwogIGZvcm0uYWRkRXZlbnRMaXN0ZW5lcignc3VibWl0JyxlPT57ZS5wcmV2ZW50RGVmYXVsdCgpO2xldCBzb3VyY2U9ZmllbGQoJ3NvdXJjZScpLnZhbHVlLnRyaW0oKSx0ZXh0PWtpbmQ9PT0nYXVkaW8nPycnOmZpZWxkKCd0ZXh0JykudmFsdWUsd2hvPWZpZWxkKCdzZW5kZXInKS52YWx1ZSxkYXRlPWZpZWxkKCdkYXRlJykudmFsdWUsdGltZT1maWVsZCgndGltZScpLnZhbHVlO2lmKGtpbmQhPT0ndGV4dG8nJiYhc2FmZVNvdXJjZShzb3VyY2Usa2luZCkpe2Zvcm0ucXVlcnlTZWxlY3RvcignLm5lby1jaGF0LWVycm9yJykudGV4dENvbnRlbnQ9J0ludHJvZHVjZSB1bmEgcnV0YSwgVVJMIG8gYmFzZTY0IHbDoWxpZG8gZGUgaGFzdGEgMiBNQi4nO3JldHVybjt9aWYoa2luZD09PSd0ZXh0bycmJiF0ZXh0LnRyaW0oKSl7Zm9ybS5xdWVyeVNlbGVjdG9yKCcubmVvLWNoYXQtZXJyb3InKS50ZXh0Q29udGVudD0nRXNjcmliZSB1biBtZW5zYWplLic7cmV0dXJuO31pZihsZWN0b3JBcmNoaXZvKXtmb3JtLnF1ZXJ5U2VsZWN0b3IoJy5uZW8tY2hhdC1lcnJvcicpLnRleHRDb250ZW50PSdFc3BlcmEgYSBxdWUgdGVybWluZSBkZSBjb252ZXJ0aXIgZWwgYXJjaGl2by4nO3JldHVybjt9bGV0IG09ZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgnZGl2Jyk7bS5jbGFzc05hbWU9d2hvO20uZGF0YXNldC5jaGF0RmVjaGE9ZGF0ZTttLmRhdGFzZXQuY2hhdEhvcmE9dGltZTtjb25zdCB3YT1jaGF0LmNsYXNzTGlzdC5jb250YWlucygnQ2hhdFdhc3NhcCcpO2lmKGtpbmQ9PT0naW1hZ2VuJyl7bGV0IGltZz1tZXNzYWdlPy5xdWVyeVNlbGVjdG9yKCc6c2NvcGUgPiBpbWcnKT8uY2xvbmVOb2RlKHRydWUpfHxkb2N1bWVudC5jcmVhdGVFbGVtZW50KCdpbWcnKTtpbWcubG9hZGluZz0ibGF6eSI7aW1nLmRlY29kaW5nPSJhc3luYyI7aW1nLnNyYz1zb3VyY2U7aWYoIWltZy5oYXNBdHRyaWJ1dGUoJ2FsdCcpKWltZy5hbHQ9J0ltYWdlbiBkZWwgbWVuc2FqZSc7aW1nLmxvYWRpbmc9J2xhenknO2ltZy5kYXRhc2V0Lm5lb2RvY1Zpc29yPScnO20uYXBwZW5kKGltZyk7fWVsc2UgaWYoa2luZD09PSd2aWRlbycpe2xldCB2PWRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ3ZpZGVvJyk7di5zcmM9c291cmNlO3YuY29udHJvbHM9dHJ1ZTt2LnByZWxvYWQ9J25vbmUnO20uYXBwZW5kKHYpO31lbHNlIGlmKGtpbmQ9PT0nYXVkaW8nKXtsZXQgdD10ZW1wbGF0ZXMuZ2V0KHdhPyd3YSc6J2lnJyk7aWYodCl7bGV0IGNsb25lPXQuY2xvbmVOb2RlKHRydWUpLGE9Y2xvbmUucXVlcnlTZWxlY3RvcignYXVkaW8nKTthLnJlbW92ZUF0dHJpYnV0ZSgnc3JjJyk7YS5xdWVyeVNlbGVjdG9yQWxsKCdzb3VyY2UnKS5mb3JFYWNoKHg9PngucmVtb3ZlKCkpO2EucHJlbG9hZD0ibm9uZSI7YS5zcmM9c291cmNlO2Nsb25lLmNsYXNzTGlzdC5yZW1vdmUoJ2lzLXBsYXlpbmcnLCdpcy1yZWFkeScpO2Nsb25lLnN0eWxlLnJlbW92ZVByb3BlcnR5KCctLXdhLXByb2dyZXNzJyk7bGV0IGg9Y2xvbmUucXVlcnlTZWxlY3RvcignLndhLWF1ZGlvLW1lc3NhZ2UtdGltZScpO2lmKGgpe2gucmVwbGFjZUNoaWxkcmVuKGRvY3VtZW50LmNyZWF0ZVRleHROb2RlKHRpbWUpKTtpZih3aG89PT0nVXNlcjEnJiZ3YSl7bGV0IG9yaWdpbmFsPWNoYXQucXVlcnlTZWxlY3RvcignLlVzZXIxIC5jaGF0LXZpc3RvJyk7aWYob3JpZ2luYWwpaC5hcHBlbmQoJyAnLG9yaWdpbmFsLmNsb25lTm9kZSh0cnVlKSk7fWguc2V0QXR0cmlidXRlKCdhcmlhLWxhYmVsJywnSG9yYTogJyt0aW1lKTt9bS5hcHBlbmQoY2xvbmUpO31lbHNle2xldCBhPWRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2F1ZGlvJyk7YS5jb250cm9scz10cnVlO2EucHJlbG9hZD0ibm9uZSI7YS5zcmM9c291cmNlO20uYXBwZW5kKGEpO319CiAgaWYoa2luZCE9PSdhdWRpbyd8fHRleHQudHJpbSgpKXtsZXQgcD1kb2N1bWVudC5jcmVhdGVFbGVtZW50KCdwJyk7cC5jbGFzc05hbWU9J25lby1jaGF0LW1lc3NhZ2UtdGV4dCc7bGlua1RleHQocCx0ZXh0KTtpZih3YSl7bGV0IGg9ZG9jdW1lbnQuY3JlYXRlRWxlbWVudCgnc3BhbicpO2guY2xhc3NOYW1lPSdjaGF0LWhvcmEnO2gudGV4dENvbnRlbnQ9dGltZTtpZih3aG89PT0nVXNlcjEnKXtsZXQgb3JpZ2luYWw9Y2hhdC5xdWVyeVNlbGVjdG9yKCcuVXNlcjEgLmNoYXQtdmlzdG8nKTtpZihvcmlnaW5hbCloLmFwcGVuZCgnICcsb3JpZ2luYWwuY2xvbmVOb2RlKHRydWUpKTt9cC5hcHBlbmQoaCk7fW0uYXBwZW5kKHApO31pZighd2Epe2xldCBtZXRhPWRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ3NwYW4nKTttZXRhLmNsYXNzTmFtZT0nbmVvLWNoYXQtbWV0YSc7bWV0YS50ZXh0Q29udGVudD10aW1lO20uYXBwZW5kKG1ldGEpO31wcmVwYXJhckZlY2hhcyhjaGF0KTtjb25zdCBjb250YWluZXI9Y2hhdC5xdWVyeVNlbGVjdG9yKCcuQ29udGVudCcpO2lmKG1lc3NhZ2UpbWVzc2FnZS5yZXBsYWNlV2l0aChtKTtlbHNlIGNvbnRhaW5lci5hcHBlbmQobSk7b3JkZW5hck1lbnNhamVzKGNoYXQpO2lmKCFtZXNzYWdlKWNvbnRhaW5lci5zY3JvbGxUb3A9Y29udGFpbmVyLnNjcm9sbEhlaWdodDttb2RhbC5oaWRkZW49dHJ1ZTtsYXlvdXQoKTt0cmlnZ2VyLmhpZGRlbj10cnVlO2FjdGl2ZU1lc3NhZ2U9bnVsbDt9KTsKICBkb2N1bWVudC5hZGRFdmVudExpc3RlbmVyKCdjbGljaycsZT0+e2lmKCF1aS5jb250YWlucyhlLnRhcmdldCkgJiYgIXRyaWdnZXIuY29udGFpbnMoZS50YXJnZXQpKW1lbnUuaGlkZGVuPXRydWU7fSk7c2NhbigpOwp9KSgpOwo=</script>
 
 <!-- DOMPurify 3.5.0. Licencia Apache 2.0. Apache License Version 2.0, January 2004 http://www.apache.org/licenses/ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION 1. Definitions. "License" shall mean the terms and conditions for use, reproduction, and distribution as defined by Sections 1 through 9 of this document. "Licensor" shall mean the copyright owner or entity authorized by the copyright owner that is granting the License. "Legal Entity" shall mean the union of the acting entity and all other entities that control, are controlled by, or are under common control with that entity. For the purposes of this definition, "control" means (i) the power, direct or indirect, to cause the direction or management of such entity, whether by contract or otherwise, or (ii) ownership of fifty percent (50%) or more of the outstanding shares, or (iii) beneficial ownership of such entity. "You" (or "Your") shall mean an individual or Legal Entity exercising permissions granted by this License. "Source" form shall mean the preferred form for making modifications, including but not limited to software source code, documentation source, and configuration files. "Object" form shall mean any form resulting from mechanical transformation or translation of a Source form, including but not limited to compiled object code, generated documentation, and conversions to other media types. "Work" shall mean the work of authorship, whether in Source or Object form, made available under the License, as indicated by a copyright notice that is included in or attached to the work (an example is provided in the Appendix below). "Derivative Works" shall mean any work, whether in Source or Object form, that is based on (or derived from) the Work and for which the editorial revisions, annotations, elaborations, or other modifications represent, as a whole, an original work of authorship. For the purposes of this License, Derivative Works shall not include works that remain separable from, or merely link (or bind by name) to the interfaces of, the Work and Derivative Works thereof. "Contribution" shall mean any work of authorship, including the original version of the Work and any modifications or additions to that Work or Derivative Works thereof, that is intentionally submitted to Licensor for inclusion in the Work by the copyright owner or by an individual or Legal Entity authorized to submit on behalf of the copyright owner. For the purposes of this definition, "submitted" means any form of electronic, verbal, or written communication sent to the Licensor or its representatives, including but not limited to communication on electronic mailing lists, source code control systems, and issue tracking systems that are managed by, or on behalf of, the Licensor for the purpose of discussing and improving the Work, but excluding communication that is conspicuously marked or otherwise designated in writing by the copyright owner as "Not a Contribution." "Contributor" shall mean Licensor and any individual or Legal Entity on behalf of whom a Contribution has been received by Licensor and subsequently incorporated within the Work. 2. Grant of Copyright License. Subject to the terms and conditions of this License, each Contributor hereby grants to You a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license to reproduce, prepare Derivative Works of, publicly display, publicly perform, sublicense, and distribute the Work and such Derivative Works in Source or Object form. 3. Grant of Patent License. Subject to the terms and conditions of this License, each Contributor hereby grants to You a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable (except as stated in this section) patent license to make, have made, use, offer to sell, sell, import, and otherwise transfer the Work, where such license applies only to those patent claims licensable by such Contributor that are necessarily infringed by their Contribution(s) alone or by combination of their Contribution(s) with the Work to which such Contribution(s) was submitted. If You institute patent litigation against any entity (including a cross-claim or counterclaim in a lawsuit) alleging that the Work or a Contribution incorporated within the Work constitutes direct or contributory patent infringement, then any patent licenses granted to You under this License for that Work shall terminate as of the date such litigation is filed. 4. Redistribution. You may reproduce and distribute copies of the Work or Derivative Works thereof in any medium, with or without modifications, and in Source or Object form, provided that You meet the following conditions: (a) You must give any other recipients of the Work or Derivative Works a copy of this License; and (b) You must cause any modified files to carry prominent notices stating that You changed the files; and (c) You must retain, in the Source form of any Derivative Works that You distribute, all copyright, patent, trademark, and attribution notices from the Source form of the Work, excluding those notices that do not pertain to any part of the Derivative Works; and (d) If the Work includes a "NOTICE" text file as part of its distribution, then any Derivative Works that You distribute must include a readable copy of the attribution notices contained within such NOTICE file, excluding those notices that do not pertain to any part of the Derivative Works, in at least one of the following places: within a NOTICE text file distributed as part of the Derivative Works; within the Source form or documentation, if provided along with the Derivative Works; or, within a display generated by the Derivative Works, if and wherever such third-party notices normally appear. The contents of the NOTICE file are for informational purposes only and do not modify the License. You may add Your own attribution notices within Derivative Works that You distribute, alongside or as an addendum to the NOTICE text from the Work, provided that such additional attribution notices cannot be construed as modifying the License. You may add Your own copyright statement to Your modifications and may provide additional or different license terms and conditions for use, reproduction, or distribution of Your modifications, or for any such Derivative Works as a whole, provided Your use, reproduction, and distribution of the Work otherwise complies with the conditions stated in this License. 5. Submission of Contributions. Unless You explicitly state otherwise, any Contribution intentionally submitted for inclusion in the Work by You to the Licensor shall be under the terms and conditions of this License, without any additional terms or conditions. Notwithstanding the above, nothing herein shall supersede or modify the terms of any separate license agreement you may have executed with Licensor regarding such Contributions. 6. Trademarks. This License does not grant permission to use the trade names, trademarks, service marks, or product names of the Licensor, except as required for reasonable and customary use in describing the origin of the Work and reproducing the content of the NOTICE file. 7. Disclaimer of Warranty. Unless required by applicable law or agreed to in writing, Licensor provides the Work (and each Contributor provides its Contributions) on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied, including, without limitation, any warranties or conditions of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A PARTICULAR PURPOSE. You are solely responsible for determining the appropriateness of using or redistributing the Work and assume any risks associated with Your exercise of permissions under this License. 8. Limitation of Liability. In no event and under no legal theory, whether in tort (including negligence), contract, or otherwise, unless required by applicable law (such as deliberate and grossly negligent acts) or agreed to in writing, shall any Contributor be liable to You for damages, including any direct, indirect, special, incidental, or consequential damages of any character arising as a result of this License or out of the use or inability to use the Work (including but not limited to damages for loss of goodwill, work stoppage, computer failure or malfunction, or any and all other commercial damages or losses), even if such Contributor has been advised of the possibility of such damages. 9. Accepting Warranty or Additional Liability. While redistributing the Work or Derivative Works thereof, You may choose to offer, and charge a fee for, acceptance of support, warranty, indemnity, or other liability obligations and/or rights consistent with this License. However, in accepting such obligations, You may act only on Your own behalf and on Your sole responsibility, not on behalf of any other Contributor, and only if You agree to indemnify, defend, and hold each Contributor harmless for any liability incurred by, or claims asserted against, such Contributor by reason of your accepting any such warranty or additional liability. END OF TERMS AND CONDITIONS APPENDIX: How to apply the Apache License to your work. To apply the Apache License to your work, attach the following boilerplate notice, with the fields enclosed by brackets "[]" replaced with your own identifying information. (Don't include the brackets!) The text should be enclosed in the appropriate comment syntax for the file format. We also recommend that a file or class name and description of purpose be included on the same "printed page" as the copyright notice for easier identification within third-party archives. Copyright [yyyy] [name of copyright owner] Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0 Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License. -->
 <script>
@@ -6414,7 +7186,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
 function a(e,t){return n(e)||r(e,t)||o(e,t)||i()}function o(e,n){if(e){if(typeof e==`string`)return t(e,n);var r={}.toString.call(e).slice(8,-1);return r===`Object`&&e.constructor&&(r=e.constructor.name),r===`Map`||r===`Set`?Array.from(e):r===`Arguments`||/^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(r)?t(e,n):void 0}}function s(t){var n,r;function i(n,r){try{var o=t[n](r),s=o.value,c=s instanceof e;Promise.resolve(c?s.v:s).then(function(e){if(c){var r=n===`return`&&s.k?n:`next`;if(!s.k||e.done)return i(r,e);e=t[r](e).value}a(!!o.done,e)},function(e){i(`throw`,e)})}catch(e){a(2,e)}}function a(e,t){e===2?n.reject(t):n.resolve({value:t,done:e}),(n=n.next)?i(n.key,n.arg):r=null}this._invoke=function(e,t){return new Promise(function(a,o){var s={key:e,arg:t,resolve:a,reject:o,next:null};r?r=r.next=s:(n=r=s,i(e,t))})},typeof t.return!=`function`&&(this.return=void 0)}s.prototype[typeof Symbol==`function`&&Symbol.asyncIterator||`@@asyncIterator`]=function(){return this},s.prototype.next=function(e){return this._invoke(`next`,e)},s.prototype.throw=function(e){return this._invoke(`throw`,e)},s.prototype.return=function(e){return this._invoke(`return`,e)};let c=Object.entries,l=Object.keys,u=Object.setPrototypeOf,d=Object.isFrozen,f=Object.getPrototypeOf,p=Object.getOwnPropertyDescriptor,m=Object.freeze,h=Object.seal,g=Object.create,ee=typeof Reflect<`u`&&Reflect,te=ee.apply,ne=ee.construct;m||(m=function(e){return e}),h||(h=function(e){return e}),te||(te=function(e,t){var n=[...arguments].slice(2);return e.apply(t,n)}),ne||(ne=function(e){return new e(...[...arguments].slice(1))});let _=E(Array.prototype.forEach),re=E(Array.prototype.lastIndexOf),ie=E(Array.prototype.pop),ae=E(Array.prototype.push),oe=E(Array.prototype.slice),se=E(Array.prototype.splice),ce=Array.isArray,le=Ce(Set),ue=E(Set.prototype.add),de=E(Set.prototype.has),fe=E(Set.prototype.delete),pe=Ce(Map),me=E(Map.prototype.get),he=E(Map.prototype.set),v=E(String.prototype.toLowerCase),ge=E(String.prototype.toString),_e=E(String.prototype.match),ve=E(String.prototype.replace),ye=E(String.prototype.indexOf),be=E(String.prototype.trim),xe=E(Number.prototype.toString),y=E(Boolean.prototype.toString),b=typeof BigInt>`u`?null:E(BigInt.prototype.toString),Se=typeof Symbol>`u`?null:E(Symbol.prototype.toString),x=E(Object.prototype.hasOwnProperty),S=E(Object.prototype.toString),C=RegExp.prototype.test,w=function(e,t){return e instanceof RegExp&&(e.lastIndex=0),te(C,e,[t])},T=Ce(TypeError);function E(e){return function(t){var n=[...arguments].slice(1);return te(e,t,n)}}function Ce(e){return function(){return ne(e,[...arguments])}}function D(e,t){let n=arguments.length>2&&arguments[2]!==void 0?arguments[2]:v;if(u&&u(e,null),!ce(t))return e;let r=t.length;for(;r--;){let i=t[r];if(typeof i==`string`){let e=n(i);e!==i&&(d(t)||(t[r]=e),i=e)}e[i]=!0}return e}function O(e){for(let t=0;t<e.length;t++)x(e,t)||(e[t]=null);return e}function we(e){let t=g(null);for(let r of c(e)){var n=a(r,2);let i=n[0],o=n[1];x(e,i)&&(t[i]=ce(o)?O(o):o&&typeof o==`object`&&o.constructor===Object?we(o):o)}return t}function Te(e){let t=g(null),n=l(e),r=n.length;for(;r--;)t[n[r]]=e[n[r]];return t}function Ee(e){switch(typeof e){case`string`:return e;case`number`:return xe(e);case`boolean`:return y(e);case`bigint`:return b?b(e):`0`;case`symbol`:return Se?Se(e):`Symbol()`;case`undefined`:return S(e);case`function`:case`object`:{if(e===null)return S(e);let t=e,n=k(t,`toString`);if(typeof n==`function`){let e=n(t);return typeof e==`string`?e:S(e)}return S(e)}default:return S(e)}}function k(e,t){for(;e!==null;){let n=p(e,t);if(n){if(n.get)return E(n.get);if(typeof n.value==`function`)return E(n.value)}e=f(e)}function n(){return null}return n}function De(e,t){for(;e!==null;){let n=p(e,t);if(n)return n.get?E(n.get):null;e=f(e)}return null}function Oe(e){if(!e)return!1;try{return w(e,``),!0}catch(e){return!1}}let ke=m(/* @__PURE__ */ `a.abbr.acronym.address.area.article.aside.audio.b.bdi.bdo.big.blink.blockquote.body.br.button.canvas.caption.center.cite.code.col.colgroup.content.data.datalist.dd.decorator.del.details.dfn.dialog.dir.div.dl.dt.element.em.fieldset.figcaption.figure.font.footer.form.h1.h2.h3.h4.h5.h6.head.header.hgroup.hr.html.i.img.input.ins.kbd.label.legend.li.main.map.mark.marquee.menu.menuitem.meter.nav.nobr.ol.optgroup.option.output.p.picture.pre.progress.q.rp.rt.ruby.s.samp.search.section.select.shadow.slot.small.source.spacer.span.strike.strong.style.sub.summary.sup.table.tbody.td.template.textarea.tfoot.th.thead.time.tr.track.tt.u.ul.var.video.wbr`.split(`.`)),Ae=m(/* @__PURE__ */ `svg.a.altglyph.altglyphdef.altglyphitem.animatecolor.animatemotion.animatetransform.circle.clippath.defs.desc.ellipse.filter.font.g.glyph.glyphref.hkern.image.line.lineargradient.marker.mask.metadata.mpath.path.pattern.polygon.polyline.radialgradient.rect.stop.style.switch.symbol.text.textpath.title.tref.tspan.view.vkern`.split(`.`)),je=m([`feBlend`,`feColorMatrix`,`feComponentTransfer`,`feComposite`,`feConvolveMatrix`,`feDiffuseLighting`,`feDisplacementMap`,`feDistantLight`,`feDropShadow`,`feFlood`,`feFuncA`,`feFuncB`,`feFuncG`,`feFuncR`,`feGaussianBlur`,`feImage`,`feMerge`,`feMergeNode`,`feMorphology`,`feOffset`,`fePointLight`,`feSpecularLighting`,`feSpotLight`,`feTile`,`feTurbulence`]),Me=m([`animate`,`color-profile`,`cursor`,`discard`,`font-face`,`font-face-format`,`font-face-name`,`font-face-src`,`font-face-uri`,`foreignobject`,`hatch`,`hatchpath`,`mesh`,`meshgradient`,`meshpatch`,`meshrow`,`missing-glyph`,`script`,`set`,`solidcolor`,`unknown`,`use`]),Ne=m(/* @__PURE__ */ `math.menclose.merror.mfenced.mfrac.mglyph.mi.mlabeledtr.mmultiscripts.mn.mo.mover.mpadded.mphantom.mroot.mrow.ms.mspace.msqrt.mstyle.msub.msup.msubsup.mtable.mtd.mtext.mtr.munder.munderover.mprescripts`.split(`.`)),Pe=m([`maction`,`maligngroup`,`malignmark`,`mlongdiv`,`mscarries`,`mscarry`,`msgroup`,`mstack`,`msline`,`msrow`,`semantics`,`annotation`,`annotation-xml`,`mprescripts`,`none`]),Fe=m([`#text`]),Ie=m(/* @__PURE__ */ `accept.action.align.alt.autocapitalize.autocomplete.autopictureinpicture.autoplay.background.bgcolor.border.capture.cellpadding.cellspacing.checked.cite.class.clear.color.cols.colspan.command.commandfor.controls.controlslist.coords.crossorigin.datetime.decoding.default.dir.disabled.disablepictureinpicture.disableremoteplayback.download.draggable.enctype.enterkeyhint.exportparts.face.for.headers.height.hidden.high.href.hreflang.id.inert.inputmode.integrity.ismap.kind.label.lang.list.loading.loop.low.max.maxlength.media.method.min.minlength.multiple.muted.name.nonce.noshade.novalidate.nowrap.open.optimum.part.pattern.placeholder.playsinline.popover.popovertarget.popovertargetaction.poster.preload.pubdate.radiogroup.readonly.rel.required.rev.reversed.role.rows.rowspan.spellcheck.scope.selected.shape.size.sizes.slot.span.srclang.start.src.srcset.step.style.summary.tabindex.title.translate.type.usemap.valign.value.width.wrap.xmlns`.split(`.`)),Le=m(/* @__PURE__ */ `accent-height.accumulate.additive.alignment-baseline.amplitude.ascent.attributename.attributetype.azimuth.basefrequency.baseline-shift.begin.bias.by.class.clip.clippathunits.clip-path.clip-rule.color.color-interpolation.color-interpolation-filters.color-profile.color-rendering.cx.cy.d.dx.dy.diffuseconstant.direction.display.divisor.dominant-baseline.dur.edgemode.elevation.end.exponent.fill.fill-opacity.fill-rule.filter.filterunits.flood-color.flood-opacity.font-family.font-size.font-size-adjust.font-stretch.font-style.font-variant.font-weight.fx.fy.g1.g2.glyph-name.glyphref.gradientunits.gradienttransform.height.href.id.image-rendering.in.in2.intercept.k.k1.k2.k3.k4.kerning.keypoints.keysplines.keytimes.lang.lengthadjust.letter-spacing.kernelmatrix.kernelunitlength.lighting-color.local.marker-end.marker-mid.marker-start.markerheight.markerunits.markerwidth.maskcontentunits.maskunits.max.mask.mask-type.media.method.mode.min.name.numoctaves.offset.operator.opacity.order.orient.orientation.origin.overflow.paint-order.path.pathlength.patterncontentunits.patterntransform.patternunits.pointer-events.points.preservealpha.preserveaspectratio.primitiveunits.r.rx.ry.radius.refx.refy.repeatcount.repeatdur.restart.result.rotate.scale.seed.shape-rendering.slope.specularconstant.specularexponent.spreadmethod.startoffset.stddeviation.stitchtiles.stop-color.stop-opacity.stroke-dasharray.stroke-dashoffset.stroke-linecap.stroke-linejoin.stroke-miterlimit.stroke-opacity.stroke.stroke-width.style.surfacescale.systemlanguage.tabindex.tablevalues.targetx.targety.transform.transform-origin.text-anchor.text-decoration.text-orientation.text-rendering.textlength.type.u1.u2.unicode.values.vector-effect.viewbox.visibility.version.vert-adv-y.vert-origin-x.vert-origin-y.width.word-spacing.wrap.writing-mode.xchannelselector.ychannelselector.x.x1.x2.xmlns.y.y1.y2.z.zoomandpan`.split(`.`)),Re=m(/* @__PURE__ */ `accent.accentunder.align.bevelled.close.columnalign.columnlines.columnspacing.columnspan.denomalign.depth.dir.display.displaystyle.encoding.fence.frame.height.href.id.largeop.length.linethickness.lquote.lspace.mathbackground.mathcolor.mathsize.mathvariant.maxsize.minsize.movablelimits.notation.numalign.open.rowalign.rowlines.rowspacing.rowspan.rspace.rquote.scriptlevel.scriptminsize.scriptsizemultiplier.selection.separator.separators.stretchy.subscriptshift.supscriptshift.symmetric.voffset.width.xmlns`.split(`.`)),ze=m([`xlink:href`,`xml:id`,`xlink:title`,`xml:space`,`xmlns:xlink`]),Be=h(/{{[\w\W]*|^[\w\W]*}}/g),Ve=h(/<%[\w\W]*|^[\w\W]*%>/g),He=h(/\${[\w\W]*/g),Ue=h(/{{|}}|\${|<%|%>/),We=h(/[^\t\n\f\r ]/),Ge=h(/\u0000/g),Ke=h(/^data-[\-\w.\u00B7-\uFFFF]+$/),qe=h(/^aria-[\-\w]+$/),Je=h(/^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i),Ye=h(/^(?:\w+script|data):/i),Xe=h(/[\u0000-\u0020\u00A0\u1680\u180E\u2000-\u2029\u205F\u3000]/g),Ze=h(/^html$/i),Qe=h(/^[a-z][.\w]*(-[.\w]+)+$/i),$e=h(/<[/\w!]/g),et=h(/<[/\w]/g),tt=h(/<[/\w]|^-?>|--!?>|<!-$/g),nt=h(/<\/no(script|embed|frames)/i),rt=h(/\/>/i),it=h(/((--!?|])>)|<\/(style|script|title|xmp|textarea|noscript|iframe|noembed|noframes)/i),at=h(/^[\r\n\t ]+/),A={element:1,text:3,processingInstruction:7,comment:8,document:9,documentFragment:11},ot=m(D({},[`style`,`script`,`xmp`,`iframe`,`noembed`,`noframes`,`plaintext`,`noscript`])),st=m(D({},[`textarea`,`title`])),ct=m(D({},[`area`,`base`,`basefont`,`bgsound`,`br`,`col`,`embed`,`frame`,`hr`,`img`,`input`,`keygen`,`link`,`meta`,`param`,`source`,`track`,`wbr`])),lt=function(){return typeof window>`u`?null:window},ut=function(e,t){if(typeof e!=`object`||typeof e.createPolicy!=`function`)return null;let n=null,r=`data-tt-policy-suffix`;t&&t.hasAttribute(r)&&(n=t.getAttribute(r));let i=`dompurify`+(n?`#`+n:``);try{return e.createPolicy(i,{createHTML(e){return e},createScriptURL(e){return e}})}catch(e){return console.warn(`TrustedTypes policy `+i+` could not be created.`),null}},dt=function(){return{afterSanitizeAttributes:[],afterSanitizeElements:[],afterSanitizeShadowDOM:[],beforeSanitizeAttributes:[],beforeSanitizeElements:[],beforeSanitizeShadowDOM:[],uponSanitizeAttribute:[],uponSanitizeElement:[],uponSanitizeShadowNode:[]}},j=function(e,t,n,r){return x(e,t)&&ce(e[t])?D(r.base?Te(r.base):{},e[t],r.transform):n},ft=function(e,t,n){let r=x(e,t)?e[t]:void 0;return r&&typeof r==`object`?we(r):n};function pt(){let e=arguments.length>0&&arguments[0]!==void 0?arguments[0]:lt(),t=e=>pt(e);if(t.version=`3.5.0`,t.removed=[],!e||!e.document||e.document.nodeType!==A.document||!e.Element)return t.isSupported=!1,t;let n=e.document,r=n,i=r.currentScript,a=e.HTMLTemplateElement,o=e.Node,s=e.Element,l=e.NodeFilter,u=e.DOMParser,d=e.trustedTypes,f=s.prototype,p=k(f,`cloneNode`),ee=k(f,`remove`),te=k(f,`removeChild`),ne=k(f,`removeAttributeNode`),xe=k(f,`nextSibling`),y=k(f,`childNodes`),b=k(f,`parentNode`),Se=k(f,`shadowRoot`),S=k(f,`attributes`),C=o&&o.prototype?k(o.prototype,`nodeType`):null,E=o&&o.prototype?k(o.prototype,`nodeName`):null,Ce=o&&o.prototype?k(o.prototype,`ownerDocument`):null,O=function(e){return C?C(e):e.nodeType},M=function(e){return E?E(e):e.nodeName},mt=De(f,`namespaceURI`),ht=function(e){return mt?mt(e):e.namespaceURI},gt=function(e){return O(e)===A.element?S(e):null};if(typeof a==`function`){let e=n.createElement(`template`);e.content&&e.content.ownerDocument&&(n=e.content.ownerDocument)}let N,P=``,_t,vt=!1,yt=0,bt=function(){if(yt>0)throw T(`A configured TRUSTED_TYPES_POLICY callback (createHTML or createScriptURL) must not call DOMPurify.sanitize, as that causes infinite recursion. Do not pass a policy whose callbacks wrap DOMPurify as TRUSTED_TYPES_POLICY; see the "DOMPurify and Trusted Types" section of the README.`)},xt=function(e){bt(),yt++;try{return N.createHTML(e)}finally{yt--}},St=function(e){return N&&$t?xt(e):e},Ct=function(e){bt(),yt++;try{return N.createScriptURL(e)}finally{yt--}},wt=function(){return vt||(_t=ut(d,i),vt=!0),_t},Tt=n,Et=Tt.implementation,Dt=Tt.createNodeIterator,Ot=Tt.createDocumentFragment,kt=Tt.getElementsByTagName,At=r.importNode,F=dt();t.isSupported=typeof c==`function`&&typeof b==`function`&&Et&&Et.createHTMLDocument!==void 0;let jt=Be,Mt=Ve,Nt=He,Pt=Ke,Ft=qe,It=Ye,Lt=Xe,Rt=Qe,zt=Je,I=null,Bt=D({},[...ke,...Ae,...je,...Ne,...Fe]),L=null,Vt=D({},[...Ie,...Le,...Re,...ze]),R=null,Ht=null,Ut=null,z=Object.seal(g(null,{tagCheck:{writable:!0,configurable:!1,enumerable:!0,value:null},attributeCheck:{writable:!0,configurable:!1,enumerable:!0,value:null}})),Wt=!0,Gt=!0,Kt=!1,qt=!0,B=!1,V=!0,H=!1,Jt=!1,Yt=null,Xt=null,Zt=!1,U=!1,Qt=!1,$t=!1,en=!0,tn=!1,nn=`user-content-`,rn=!0,an=!1,W=null,G=null,K=!1,q=null,on=D({},/* @__PURE__ */ `annotation-xml.audio.colgroup.desc.foreignobject.head.iframe.math.mi.mn.mo.ms.mtext.noembed.noframes.noscript.plaintext.script.selectedcontent.style.svg.template.thead.title.video.xmp`.split(`.`)),sn=null,cn=D({},[`audio`,`video`,`img`,`source`,`image`,`track`]),ln=null,un=D({},[`alt`,`class`,`for`,`id`,`label`,`name`,`pattern`,`placeholder`,`role`,`summary`,`title`,`value`,`style`,`xmlns`]),dn=`http://www.w3.org/1998/Math/MathML`,fn=`http://www.w3.org/2000/svg`,J=`http://www.w3.org/1999/xhtml`,Y=J,pn=!1,mn=null,hn=D({},[dn,fn,J],ge),gn=m(D({},[`mi`,`mo`,`mn`,`ms`,`mtext`])),_n=null,vn=m(D({},[`annotation-xml`])),yn=null,bn=m(g(null)),xn=D({},[`title`,`style`,`font`,`a`,`script`]),X=null,Sn=[`application/xhtml+xml`,`text/html`],Z=null,Cn=null,wn=null,Tn=n.createElement(`form`),En=function(e){return e instanceof RegExp||e instanceof Function},Dn=function(){let e=arguments.length>0&&arguments[0]!==void 0?arguments[0]:{};e&&typeof e==`object`||(e={}),e=we(e),X=Sn.indexOf(e.PARSER_MEDIA_TYPE)===-1?`text/html`:e.PARSER_MEDIA_TYPE,Z=X===`application/xhtml+xml`?ge:v,I=j(e,`ALLOWED_TAGS`,Bt,{transform:Z}),L=j(e,`ALLOWED_ATTR`,Vt,{transform:Z}),mn=j(e,`ALLOWED_NAMESPACES`,hn,{transform:ge}),ln=j(e,`ADD_URI_SAFE_ATTR`,un,{transform:Z,base:un}),sn=j(e,`ADD_DATA_URI_TAGS`,cn,{transform:Z,base:cn}),q=j(e,`FORBID_CONTENTS`,on,{transform:Z}),Ht=j(e,`FORBID_TAGS`,g(null),{transform:Z}),Ut=j(e,`FORBID_ATTR`,g(null),{transform:Z}),K=x(e,`USE_PROFILES`)?e.USE_PROFILES&&typeof e.USE_PROFILES==`object`?we(e.USE_PROFILES):e.USE_PROFILES:!1,Wt=e.ALLOW_ARIA_ATTR!==!1,Gt=e.ALLOW_DATA_ATTR!==!1,Kt=e.ALLOW_UNKNOWN_PROTOCOLS||!1,qt=e.ALLOW_SELF_CLOSE_IN_ATTR!==!1,B=e.SAFE_FOR_TEMPLATES||!1,V=e.SAFE_FOR_XML!==!1,H=e.WHOLE_DOCUMENT||!1,U=e.RETURN_DOM||!1,Qt=e.RETURN_DOM_FRAGMENT||!1,$t=e.RETURN_TRUSTED_TYPE||!1,Zt=e.FORCE_BODY||!1,en=e.SANITIZE_DOM!==!1,tn=e.SANITIZE_NAMED_PROPS||!1,rn=e.KEEP_CONTENT!==!1,an=e.IN_PLACE||!1,zt=Oe(e.ALLOWED_URI_REGEXP)?e.ALLOWED_URI_REGEXP:Je,Y=typeof e.NAMESPACE==`string`?e.NAMESPACE:J,_n=ft(e,`MATHML_TEXT_INTEGRATION_POINTS`,gn),yn=ft(e,`HTML_INTEGRATION_POINTS`,vn);let t=ft(e,`CUSTOM_ELEMENT_HANDLING`,bn);if(R=g(null),x(t,`tagNameCheck`)&&En(t.tagNameCheck)&&(R.tagNameCheck=t.tagNameCheck),x(t,`attributeNameCheck`)&&En(t.attributeNameCheck)&&(R.attributeNameCheck=t.attributeNameCheck),x(t,`allowCustomizedBuiltInElements`)&&typeof t.allowCustomizedBuiltInElements==`boolean`&&(R.allowCustomizedBuiltInElements=t.allowCustomizedBuiltInElements),h(R),B&&(Gt=!1),Qt&&(U=!0),K&&((x(e,`ALLOWED_TAGS`)||x(e,`ALLOWED_ATTR`))&&typeof console<`u`&&typeof console.warn==`function`&&console.warn(`DOMPurify: USE_PROFILES overrides ALLOWED_TAGS and ALLOWED_ATTR. Do not use these options together.`),I=D({},Fe),L=g(null),K.html===!0&&(D(I,ke),D(L,Ie)),K.svg===!0&&(D(I,Ae),D(L,Le),D(L,ze)),K.svgFilters===!0&&(D(I,je),D(L,Le),D(L,ze)),K.mathMl===!0&&(D(I,Ne),D(L,Re),D(L,ze))),z.tagCheck=null,z.attributeCheck=null,x(e,`ADD_TAGS`)&&(typeof e.ADD_TAGS==`function`?z.tagCheck=e.ADD_TAGS:ce(e.ADD_TAGS)&&(I===Bt&&(I=Te(I)),D(I,e.ADD_TAGS,Z))),x(e,`ADD_ATTR`)&&(typeof e.ADD_ATTR==`function`?z.attributeCheck=e.ADD_ATTR:ce(e.ADD_ATTR)&&(L===Vt&&(L=Te(L)),D(L,e.ADD_ATTR,Z))),x(e,`ADD_FORBID_CONTENTS`)&&ce(e.ADD_FORBID_CONTENTS)&&(q===on&&(q=Te(q)),D(q,e.ADD_FORBID_CONTENTS,Z)),rn&&(I[`#text`]=!0),H&&D(I,[`html`,`head`,`body`]),I.table&&(I.tbody=!0,delete Ht.tbody),e.TRUSTED_TYPES_POLICY){if(typeof e.TRUSTED_TYPES_POLICY.createHTML!=`function`)throw T(`TRUSTED_TYPES_POLICY configuration option must provide a "createHTML" hook.`);if(typeof e.TRUSTED_TYPES_POLICY.createScriptURL!=`function`)throw T(`TRUSTED_TYPES_POLICY configuration option must provide a "createScriptURL" hook.`);let t=N;N=e.TRUSTED_TYPES_POLICY;try{P=xt(``)}catch(e){throw N=t,e}}else e.TRUSTED_TYPES_POLICY===null?(N=void 0,P=``):(N===void 0&&(N=wt()),N&&typeof P==`string`&&(P=xt(``)));Cn=m(e)},On=D({},[...Ae,...je,...Me]),kn=D({},[...Ne,...Pe]),An=function(e,t,n){return t===J?e===`svg`:t===dn?e===`svg`&&(n===`annotation-xml`||_n[n]):!!On[e]},jn=function(e,t,n){return t===J?e===`math`:t===fn?e===`math`&&yn[n]:!!kn[e]},Mn=function(e,t,n){return t===fn&&!yn[n]||t===dn&&!_n[n]?!1:!kn[e]&&(xn[e]||!On[e])},Nn=function(e){let t=ht(e),n=v(M(e)),r=b(e),i=Y,a=`template`;return r&&O(r)===A.element&&(i=ht(r),a=v(M(r))),mn[t]?t===fn?An(n,i,a):t===dn?jn(n,i,a):t===J?Mn(n,i,a):X===`application/xhtml+xml`:!1},Q=function(e){ae(t.removed,{element:e}),qn(e);try{b(e).removeChild(e)}catch(t){if(ee(e),!b(e))throw T(`a node selected for removal could not be detached from its tree and cannot be safely returned; refusing to sanitize in place`)}},Pn=function(e,t,n){try{ne(e,t)}catch(t){try{e.removeAttribute(n)}catch(e){}}},Fn=function(e){zn(e);let t=y(e);t&&_(oe(t),t=>{try{te(e,t)}catch(e){}}),O(e)===A.element&&Ln(e,!1)},In=function(e,n,r){if(!r)try{r=n.getAttributeNode(e)}catch(e){r=null}if(ae(t.removed,{attribute:r||null,from:n}),r)Pn(n,r,e);else try{n.removeAttribute(e)}catch(e){}if(e===`is`){if(U||Qt)try{Q(n)}catch(e){}else try{n.setAttribute(e,``)}catch(e){}}},Ln=function(e,t){let n=S(e);if(n)for(let r=n.length-1;r>=0;--r){let i=n[r],a=i&&i.name;typeof a==`string`&&!(t&&L[Z(a)])&&Pn(e,i,a)}},Rn=function(e,t){let n=arguments.length>2&&arguments[2]!==void 0&&arguments[2],r=[e];for(;r.length>0;){let e=r.pop();if(t(e)===!1)continue;if(n&&O(e)===A.element){let t=Se(e);ar(t)&&r.push(t)}let i=y(e);if(i)for(let e=i.length-1;e>=0;--e)r.push(i[e])}},zn=function(e){Rn(e,e=>{O(e)===A.element&&Ln(e,!0)})},Bn=function(e){let t=[];return Rn(e,e=>{t.push(e)},!0),t},Vn=function(e,t){let n=le();_(Bn(e),e=>{O(e)===A.element&&ue(n,e)}),_(t,e=>{O(e)===A.element&&!de(n,e)&&Ln(e,!0)})},Hn=function(e,n){let r=!1;return _(t.removed,t=>{t.element&&(r=r||t.element===e,zn(t.element))}),Vn(e,n),r},Un=function(e,t){Fn(e),Hn(e,t)},Wn=function(e,t){let n=W,r=null,i=()=>(r||(r=le(),_(t,e=>{ue(r,e)})),r);for(let t=0;;t++){let r=Bn(e),a=[e],o=!1;if(_(r,e=>{O(e)===A.documentFragment?ae(a,e):!o&&!de(n,e)&&(o=de(i(),e))}),!o)return;if(t>=8)throw T(`the tree kept changing during in-place sanitization; refusing to return it`);_(a,(t,n)=>{Gn(t,n>0,e,i())})}},Gn=function(e,t,n,r){let i=Zn(e),a;for(;a=i.nextNode();)de(r,a)&&!de(W,a)&&(t&&$(F.uponSanitizeShadowNode,a,null),xr(a,n))},Kn=function(e){if(!W)return;ue(W,e);let t=me(G,e);if(t!==void 0){if(t>=8)throw T(`the tree kept changing during in-place sanitization; refusing to return it`);he(G,e,t+1)}},qn=function(e){W&&(fe(W,e),me(G,e)===void 0&&he(G,e,0))},Jn=function(e,t){return V?e===`patchsrc`||e===`for`&&t!==`label`&&t!==`output`:!1},Yn=function(e){V&&Rn(e,e=>{let t=O(e);if(t===A.processingInstruction||t===A.comment&&w(et,e.data)){try{ee(e)}catch(e){}return!1}if(t===A.element){let t=e,n=Z(M(e));try{t.hasAttribute&&t.hasAttribute(`patchsrc`)&&t.removeAttribute(`patchsrc`),t.hasAttribute&&t.hasAttribute(`for`)&&Jn(`for`,n)&&t.removeAttribute(`for`)}catch(e){}}return!0})},Xn=function(e){let t=null,r=null;if(Zt)e=`<remove></remove>`+e;else{let t=_e(e,at);r=t&&t[0]}X===`application/xhtml+xml`&&Y===J&&(e=`<html xmlns="http://www.w3.org/1999/xhtml"><head></head><body>`+e+`</body></html>`);let i=N?xt(e):e;if(Y===J)try{t=new u().parseFromString(i,X)}catch(e){}if(!t||!t.documentElement){t=Et.createDocument(Y,`template`,null);try{t.documentElement.innerHTML=pn?P:i}catch(e){}}let a=t.body||t.documentElement;return e&&r&&a.insertBefore(n.createTextNode(r),a.childNodes[0]||null),Y===J?kt.call(t,H?`html`:`body`)[0]:H?t.documentElement:a},Zn=function(e){let t=arguments.length>1&&arguments[1]!==void 0&&arguments[1],n=Ce?Ce(e):e.ownerDocument;return Dt.call(n||e,e,(t?0:l.SHOW_ELEMENT)|l.SHOW_COMMENT|l.SHOW_TEXT|l.SHOW_PROCESSING_INSTRUCTION|l.SHOW_CDATA_SECTION,null)},Qn=function(e){return e=ve(e,jt,` `),e=ve(e,Mt,` `),e=ve(e,Nt,` `),e},$n=function(e){var t;nr(e);let n=(t=e.querySelectorAll)==null?void 0:t.call(e,`template`);n&&_(n,e=>{ar(e.content)&&$n(e.content)})},er=D({},[`caption`,`colgroup`,`col`,`thead`,`tbody`,`tfoot`,`tr`,`td`,`th`,`style`,`script`,`template`]),tr=function(e){var t;if(X===`application/xhtml+xml`)return;let n=(t=e.querySelectorAll)==null?void 0:t.call(e,`table,tbody,thead,tfoot,tr,colgroup`);n&&n.length!==0&&_(n,t=>{_(oe(y(t)),n=>{let r=O(n);if(!(r===A.text?w(We,n.data):r===A.element&&!er[v(M(n))]))return;let i=t;for(;i&&v(M(i))!==`table`;)i=i===e?null:b(i);let a=i&&i!==e?b(i):null;if(a)try{a.insertBefore(n,i)}catch(e){}})})},nr=function(e){tr(e),e.normalize();let t=Zn(e,!0),n=null,r=t.nextNode();for(;r;){let e=r.data;if(w(Ge,e)&&(e=ve(e,Ge,``),r.data=e),w(Ue,e)&&(e=Qn(e),r.data=e),e&&O(r)===A.text){if(n){let t=n.data,r=t[t.length-1]+e[0];w(Ue,r)&&(n.data=Qn(t+e[0]))}n=r}r=t.nextNode()}},rr=function(e){let t=E?E(e):null;return typeof t!=`string`||Z(t)!==`form`?!1:typeof e.nodeName!=`string`||typeof e.textContent!=`string`||typeof e.removeChild!=`function`||e.attributes!==S(e)||typeof e.removeAttribute!=`function`||typeof e.removeAttributeNode!=`function`||typeof e.getAttributeNode!=`function`||typeof e.setAttribute!=`function`||typeof e.namespaceURI!=`string`||typeof e.insertBefore!=`function`||typeof e.hasChildNodes!=`function`||e.nodeType!==C(e)||e.childNodes!==y(e)},ir=function(e){if(!C||typeof e!=`object`||!e)return null;try{let t=C(e);return typeof t==`number`?t:null}catch(e){return null}},ar=function(e){return ir(e)===A.documentFragment},or=function(e){return ir(e)!==null};function $(e,n,r){e.length!==0&&_(e,e=>{e.call(t,n,r,Cn)})}let sr=function(e,t){let n=!!ct[t],r=!!ot[t];return!n&&!r&&!st[t]||ht(e)!==J?!1:n?e.hasChildNodes():or(e.firstElementChild)?!0:r&&typeof e.textContent==`string`&&w($e,e.textContent)},cr=function(e,t,n){return!!(V&&n===A.element&&e.hasChildNodes()&&!or(e.firstElementChild)&&w($e,e.textContent)&&w($e,e.innerHTML)||V&&n===A.element&&sr(e,t)||n===A.processingInstruction||V&&n===A.comment&&w(tt,e.data))},lr=function(e,t){return e instanceof RegExp?w(e,t):e instanceof Function&&!!e(t,...[...arguments].slice(2))},ur=function(e,t,n){if(!Ht[t]&&gr(t)&&lr(R.tagNameCheck,t))return!1;if(rn&&!q[t]&&!q[v(t)]){let t=b(e),r=y(e);if(r&&t){let i=r.length;for(let a=i-1;a>=0;--a){let i=e===n?p(r[a],!0):r[a];t.insertBefore(i,xe(e))}}}return Q(e),!0},dr=function(e,t,n,r){return e.length===0?t:t===n||t===r?Te(t):t},fr=function(e,t){return e===t||b(e)!==null?!1:(an&&zn(e),qn(e),!0)},pr=function(e,n){if(Kn(e),$(F.beforeSanitizeElements,e,null),fr(e,n))return!0;if(rr(e))return Q(e),!0;let r=Z(M(e)),i=O(e);if(I=dr(F.uponSanitizeElement,I,Bt,Yt),$(F.uponSanitizeElement,e,{tagName:r,allowedTags:I}),fr(e,n))return!0;if(cr(e,r,i))return Q(e),!0;if((Ht[r]||!(z.tagCheck instanceof Function&&z.tagCheck(r))&&!I[r])&&ur(e,r,n))return!0;if(i===A.element&&!Nn(e)||(r===`noscript`||r===`noembed`||r===`noframes`)&&w(nt,e.innerHTML))return Q(e),!0;if(B&&i===A.text){let n=e.textContent,r=Qn(n);n!==r&&(ae(t.removed,{element:e.cloneNode()}),e.textContent=r)}return $(F.afterSanitizeElements,e,null),fr(e,n)},mr=function(e,t,r){if(Ut[t]||Jn(t,e)||en&&(t===`id`||t===`name`)&&(r in n||r in Tn))return!1;let i=L[t]||z.attributeCheck instanceof Function&&z.attributeCheck(t,e);if(Gt&&w(Pt,t)||Wt&&w(Ft,t))return!0;if(!i)return gr(e)&&lr(R.tagNameCheck,e)&&lr(R.attributeNameCheck,t,e)||t===`is`&&R.allowCustomizedBuiltInElements&&lr(R.tagNameCheck,r);if(ln[t])return!0;let a=ve(r,Lt,``);return w(zt,a)||(t===`src`||t===`xlink:href`||t===`href`)&&e!==`script`&&ye(r,`data:`)===0&&sn[e]||Kt&&!w(It,a)?!0:!r},hr=D({},[`annotation-xml`,`color-profile`,`font-face`,`font-face-format`,`font-face-name`,`font-face-src`,`font-face-uri`,`missing-glyph`]),gr=function(e){return!hr[v(e)]&&w(Rt,e)},_r=function(e,t,n,r){if(N&&typeof d==`object`&&typeof d.getAttributeType==`function`&&!n)switch(d.getAttributeType(e,t)){case`TrustedHTML`:return xt(r);case`TrustedScriptURL`:return Ct(r)}return r},vr=function(e,t,n,r){try{return n?e.setAttributeNS(n,t,r):e.setAttribute(t,r),!rr(e)||(Q(e),!1)}catch(n){return In(t,e),!1}},yr=function(e,t){return V&&w(it,t)?!0:v(e)===`attributename`&&ye(t,`href`)!==-1},br=function(e,n){if($(F.beforeSanitizeAttributes,e,null),fr(e,n))return;let r=gt(e);if(!r||rr(e))return;L=dr(F.uponSanitizeAttribute,L,Vt,Xt);let i={attrName:``,attrValue:``,keepAttr:!0,allowedAttributes:L,forceKeepAttr:void 0},a=r.length,o=Z(M(e));for(;a--;){let n=r[a];if(!n)continue;let s=n.name,c=n.namespaceURI,l=n.value,u=Z(s),d=l,f=s===`value`?d:be(d),p=!1;i.attrName=u,i.attrValue=f,i.keepAttr=!0,i.forceKeepAttr=void 0,$(F.uponSanitizeAttribute,e,i),f=i.attrValue,tn&&(u===`id`||u===`name`)&&ye(f,nn)!==0&&(In(s,e,n),f=nn+f,p=!0),yr(s,f)?In(s,e,n):i.forceKeepAttr||(i.keepAttr?!qt&&w(rt,f)?In(s,e,n):(B&&(f=Qn(f)),mr(o,u,f)?(f=_r(o,u,c,f),f!==d&&vr(e,s,c,f)&&p&&ie(t.removed)):In(s,e,n)):In(s,e,n))}$(F.afterSanitizeAttributes,e,null),fr(e,n)},xr=function(e,t){pr(e,t),br(e,t),ar(e.content)&&Sr(e.content)},Sr=function(e){let t=null,n=Zn(e);for($(F.beforeSanitizeShadowDOM,e,null);t=n.nextNode();)if($(F.uponSanitizeShadowNode,t,null),xr(t,e),O(t)===A.element){let e=Se(t);ar(e)&&(Cr(e),Sr(e))}B&&nr(e),$(F.afterSanitizeShadowDOM,e,null)},Cr=function(e){let t=[{node:e,shadow:null}];for(;t.length>0;){let e=t.pop();if(e.shadow){Sr(e.shadow);continue}let n=e.node,r=O(n)===A.element,i=y(n);if(i)for(let e=i.length-1;e>=0;--e)t.push({node:i[e],shadow:null});if(r){let e=E?E(n):null;if(typeof e==`string`&&Z(e)===`template`){let e=n.content;ar(e)&&t.push({node:e,shadow:null})}}if(r){let e=Se(n);ar(e)&&t.push({node:null,shadow:e},{node:e,shadow:null})}}},wr=function(e){let n=arguments.length>1&&arguments[1]!==void 0?arguments[1]:{},i=null,a=null,o=null,s=null;if(pn=!e,pn&&(e=`<!-->`),typeof e!=`string`&&!or(e)&&(e=Ee(e),typeof e!=`string`))throw T(`dirty is not a string, aborting`);if(!t.isSupported)return e;Jt?(I=Yt,L=Xt):Dn(n),wn=Cn,t.removed=[];let c=an&&typeof e!=`string`&&or(e),l=[],u=W,d=G;if(c){Yn(e),l=Bn(e);let t=M(e);if(typeof t==`string`){let n=Z(t);if(!I[n]||Ht[n])throw Un(e,l),T(`root node is forbidden and cannot be sanitized in-place`)}if(rr(e))throw Un(e,l),T(`root node is clobbered and cannot be sanitized in-place`);W=le(),G=pe()}else if(or(e))i=Xn(`<!---->`),a=i.ownerDocument.importNode(e,!0),a.nodeType===A.element&&a.nodeName===`BODY`||a.nodeName===`HTML`?i=a:i.appendChild(a),Cr(i);else{if(!U&&!B&&!H&&e.indexOf(`<`)===-1)return St(e);if(i=Xn(e),!i)return U?null:$t?P:``}i&&Zt&&Q(i.firstChild);let f=c?e:i;try{c&&Cr(e);let t=Zn(f);for(;o=t.nextNode();)xr(o,f);c&&Wn(e,l)}catch(t){throw c&&Un(e,l),t}finally{W=u,G=d}if(c){if(Hn(e,l))throw T(`a node selected for removal could not be safely returned; refusing to sanitize in place`);return B&&$n(e),e}if(U){if(B&&$n(i),Qt)for(s=Ot.call(i.ownerDocument);i.firstChild;)s.appendChild(i.firstChild);else s=i;return(L.shadowroot||L.shadowrootmode)&&(s=At.call(r,s,!0)),s}B&&nr(i);let p=H?i.outerHTML:i.innerHTML;return H&&I[`!doctype`]&&i.ownerDocument&&i.ownerDocument.doctype&&i.ownerDocument.doctype.name&&w(Ze,i.ownerDocument.doctype.name)&&(p=`<!DOCTYPE `+i.ownerDocument.doctype.name+`>
 `+p),St(p)};return t.sanitize=function(e){let n=arguments.length>1&&arguments[1]!==void 0?arguments[1]:{},r=wn,i=I,a=L,o=t.removed;wn=null;try{return wr(e,n)}finally{wn=r,r&&(Jt||Dn(r),I=i,L=a,t.removed=o)}},t.setConfig=function(){let e=arguments.length>0&&arguments[0]!==void 0?arguments[0]:{};Dn(e),Jt=!0,Yt=I,Xt=L},t.clearConfig=function(){Cn=null,Jt=!1,Yt=null,Xt=null,N=_t,P=``},t.isValidAttribute=function(e,t,n){Cn||Dn({});let r=Z(e),i=Z(t);return typeof n==`string`&&(yr(t,n)||!qt&&w(rt,n))?!1:mr(r,i,n)},t.addHook=function(e,t){typeof t==`function`&&x(F,e)&&ae(F[e],t)},t.removeHook=function(e,t){if(x(F,e)){if(t!==void 0){let n=re(F[e],t);return n===-1?void 0:se(F[e],n,1)[0]}return ie(F[e])}},t.removeHooks=function(e){x(F,e)&&(F[e]=[])},t.removeAllHooks=function(){F=dt()},t}return pt()});
 </script>
-    <script>
+    <script>document.addEventListener("neodoc:normalizar-copia", ({detail:raiz}) => {raiz.querySelectorAll("[data-neodoc-temporal]").forEach(n=>n.remove());raiz.querySelectorAll("[data-neodoc-onda]").forEach(n=>n.removeAttribute("data-neodoc-onda"));  raiz.querySelectorAll(".neo-chat-conversacion[data-neodoc-temporal],button.onda-local[data-neodoc-temporal]").forEach(n=>n.remove());  raiz.querySelectorAll(":is(.ChatWassap,.ChatInsta,.ChatTwitter,.ChatHangouts) img").forEach(img=>{    img.setAttribute("decoding","async");    img.setAttribute("loading","lazy");  });  raiz.querySelectorAll(":is(.wa-audio-track,.ig-audio-track)[title]").forEach(pista=>pista.removeAttribute("title"));});
 /*
 -----------------------------------------
 Contenidos
@@ -6704,8 +7476,36 @@ function leerCodigoPersonalizadoNeoDoc() {
   try { const binario = atob(document.getElementById("NeoDocCustomScript")?.textContent.trim() || ""); return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(binario, (caracter) => caracter.charCodeAt(0))); }
   catch { return ""; }
 }
+// Los documentos conservan el script de chats con el que se crearon. El anterior consultaba
+// el icono en cada chat y obligaba a recalcular toda la página: aquí se lee una vez por pasada.
+function fondoIconoRapidoNeoDoc(icono) {
+  const memoria = fondoIconoRapidoNeoDoc;
+  if (!memoria.fondos) { memoria.fondos = new Map(); queueMicrotask(() => { memoria.fondos = null; }); }
+  if (!memoria.fondos.has(icono)) memoria.fondos.set(icono, getComputedStyle(icono).backgroundImage);
+  return memoria.fondos.get(icono);
+}
+// Los documentos antiguos llevan un reproductor que analizaba el audio nada más pulsar reproducir
+// y competía con él. Aquí se hace esperar esa descarga hasta que el audio suena con margen.
+async function descargarOndaNeoDoc(fuente, control) {
+  const justo = (audio) => {
+    if (audio.paused || audio.ended || audio.error) return false;
+    const tramos = audio.buffered, fin = tramos.length ? tramos.end(tramos.length - 1) : 0;
+    return audio.readyState < 4 || (fin - audio.currentTime < 8 && fin < audio.duration - .5 && audio.currentTime < 10);
+  };
+  while ([...document.querySelectorAll("#conten audio")].some(justo)) {
+    await new Promise((resolver) => setTimeout(resolver, 200));
+    if (control.signal.aborted) break;
+  }
+  return fetch(fuente, { signal: control.signal, credentials: "same-origin", priority: "low" });
+}
 function ejecutarCodigoPersonalizadoNeoDoc(codigo) {
   if (!codigo.trim()) return;
+  codigo = codigo.replace(/style\.backgroundImage=getComputedStyle\((\w+)\)\.backgroundImage/g, "style.backgroundImage=fondoIconoRapidoNeoDoc($1)")
+    // Tampoco se mide la foto de los chats que no se ven: obligaría a dibujarlos todos.
+    .replace(/const (\w+)=(\w+)\?\.getBoundingClientRect\(\);(\w+)\.hidden=!(\w+)\|\|!\1/g, "const $1=$4?$2?.getBoundingClientRect():null;$3.hidden=!$4||!$1")
+    .replace(/await fetch\((\w+), ?\{ ?signal: ?(\w+)\.signal, ?credentials: ?"same-origin" ?\}\)/g,"await descargarOndaNeoDoc($1,$2)")
+    .replace(/setTimeout\(\(\) ?=> ?(\w+)\.abort\(\), ?(?:15000|15e3)\)/g,"setTimeout(()=>$1.abort(),120000)")
+    .replace(/new (\w+)\(\{ ?sampleRate: ?(?:8000|8e3) ?\}\)/g,"Object.assign(new OfflineAudioContext(1,1,8000),{close:async()=>{}})");
   const url = URL.createObjectURL(new Blob([codigo], { type: "text/javascript" }));
   const script = document.createElement("script"); script.src = url;
   const limpiar = () => { URL.revokeObjectURL(url); script.remove(); };
@@ -7584,6 +8384,7 @@ function prepararDocumentoNeoDoc() {
   });
   aplicarEditabilidad(documento, false);
   document.dispatchEvent(new CustomEvent("neodoc:normalizar-copia", { detail: documento }));
+  document.dispatchEvent(new CustomEvent("neodoc:completar-guardado", { detail: documento }));
   documento.querySelector("#historial-conflicto").hidden = true;
   documento.querySelector("#guardado-automatico-estado").textContent = "Guarda los cambios en este archivo mientras editas.";
   return '<!DOCTYPE html>\n' + documento.outerHTML;
@@ -7732,7 +8533,7 @@ function notificarNeoDoc(mensaje, tipo = "error") {
   if (!contenedor) {
     contenedor = document.createElement("div");
     contenedor.id = "neodoc-notificaciones";
-    document.body.appendChild(contenedor);
+    document.getElementById("neodoc-avisos").appendChild(contenedor);
   }
 
   const aviso = document.createElement("div");
@@ -7930,7 +8731,7 @@ async function SaveHTML(automatico = false) {
 function aplicarEditabilidad(raiz, editar) {
   raiz.querySelectorAll("[contenteditable]").forEach((elemento) => {
     const estructural = elemento.matches(".dist, .indices");
-    const valor = String(editar && !estructural && !elemento.closest(".neodoc-formula"));
+    const valor = editar && elemento.matches("#menu-lateral .nombre p") ? "plaintext-only" : String(editar && !estructural && !elemento.closest(".neodoc-formula"));
     if (elemento.getAttribute("contenteditable") !== valor) {
       elemento.setAttribute("contenteditable", valor);
     }
@@ -7942,7 +8743,12 @@ function cambiarModoConAnclaje(editar) {
   const cuerpo = document.querySelector('.cuerpo');
   const limite = cuerpo?.getBoundingClientRect();
   const centro = limite ? limite.top + limite.height / 2 : 0;
-  const bloques = cuerpo ? [...cuerpo.querySelectorAll('#conten .content')] : [];
+  if (editar) asegurarHistorialDocumento();
+  // Solo se miden las secciones visibles: medir las demás obligaría a dibujarlas.
+  const bloques = cuerpo ? [...cuerpo.querySelectorAll('#conten > .seccion')].filter(seccion => {
+    const rect = seccion.getBoundingClientRect();
+    return rect.height && rect.bottom > limite.top && rect.top < limite.bottom;
+  }).flatMap(seccion => [...seccion.querySelectorAll('.content')]) : [];
   let ancla = null;
   let distancia = Infinity;
   for (const bloque of bloques) {
@@ -8279,31 +9085,11 @@ function iniciarArrastre(event) {
     event.preventDefault();
     return;
   }
-  if (elementosArrastradosNeoDoc.length === 1 && elementosArrastradosNeoDoc[0].matches(".seccion")) {
-    seccionArrastrada = elementosArrastradosNeoDoc[0];
-    elementoArrastrado = null;
-    event.dataTransfer.effectAllowed = "copyMove";
-    event.dataTransfer.setData("text/plain", "neodoc:section");
-    const html = crearContenidoArrastrable(seccionArrastrada, "section");
-    event.dataTransfer.setData(TIPO_ARRASTRE_NEODOC, "section");
-    event.dataTransfer.setData("text/html", html);
-    event.dataTransfer.setDragImage(seccionArrastrada, 40, 15);
-    return;
-  }
-  if (elementosArrastradosNeoDoc.length > 1) {
-    elementoArrastrado = null;
-    event.dataTransfer.effectAllowed = "move";
-    event.dataTransfer.setData("text/plain", "neodoc:group");
-    event.dataTransfer.setData(TIPO_ARRASTRE_NEODOC, "group");
-    event.dataTransfer.setDragImage(event.currentTarget.closest(".content"), 40, 15);
-    return;
-  }
-  event.dataTransfer.effectAllowed = "copyMove";
-  event.dataTransfer.setData("text/plain", "content");
-  const html = crearContenidoArrastrable(elementoArrastrado, "content");
-  event.dataTransfer.setData(TIPO_ARRASTRE_NEODOC, "content");
-  event.dataTransfer.setData("text/html", html);
-  event.dataTransfer.setDragImage(elementoArrastrado, 40, 15);
+  const origen = elementosArrastradosNeoDoc[0];
+  if (elementosArrastradosNeoDoc.length > 1 || origen.matches(".seccion")) elementoArrastrado = null;
+  if (elementosArrastradosNeoDoc.length === 1 && !elementoArrastrado) seccionArrastrada = origen;
+  enviarArrastreNeoDoc(event, elementosArrastradosNeoDoc);
+  event.dataTransfer.setDragImage(origen, 40, 15);
 }
 
 // Finalidad: Inicia arrastre seccion.
@@ -8321,19 +9107,12 @@ function iniciarArrastreSeccion(event) {
     })
     : [seccionArrastrada];
   destinoArrastre = null;
+  enviarArrastreNeoDoc(event, elementosArrastradosNeoDoc);
   if (elementosArrastradosNeoDoc.length > 1) {
     seccionArrastrada = null;
-    event.dataTransfer.effectAllowed = "move";
-    event.dataTransfer.setData("text/plain", "neodoc:group");
-    event.dataTransfer.setData(TIPO_ARRASTRE_NEODOC, "group");
     event.dataTransfer.setDragImage(event.currentTarget.parentElement, 40, 15);
     return;
   }
-  event.dataTransfer.effectAllowed = "copyMove";
-  event.dataTransfer.setData("text/plain", "neodoc:section");
-  const html = crearContenidoArrastrable(seccionArrastrada, "section");
-  event.dataTransfer.setData(TIPO_ARRASTRE_NEODOC, "section");
-  event.dataTransfer.setData("text/html", html);
   const control = event.currentTarget.getBoundingClientRect();
   const seccion = seccionArrastrada.getBoundingClientRect();
   const puntoAgarreX = control.left + control.width / 2 - seccion.left;
@@ -8388,12 +9167,18 @@ function actualizarDestinoArrastrePunteroNeoDoc() {
 
 // Finalidad: Inicia arrastre puntero neo doc.
 function iniciarArrastrePunteroNeoDoc(event) {
+  // El arrastre nativo no recibe la rueda en Chrome para Windows: con el ratón se usa este.
+  // Con Alt se conserva el nativo, necesario para llevar bloques a otra ventana.
+  const raton = event.pointerType === "mouse";
+  if (raton && event.altKey) return;
   if (!document.body.classList.contains("Edit") || event.button !== 0) return;
   const control = event.target.closest("#conten i.drag, #conten .section-drag");
   if (!control) return;
 
-  event.preventDefault();
-  event.stopPropagation();
+  if (!raton) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
 
   if (control.matches(".section-drag")) {
     seccionArrastrada = control.parentElement;
@@ -8418,9 +9203,10 @@ function iniciarArrastrePunteroNeoDoc(event) {
   }
 
   if (!hayArrastreNeoDocActivo()) return;
-  control.setPointerCapture?.(event.pointerId);
+  if (!raton) control.setPointerCapture?.(event.pointerId);
   arrastrePunteroNeoDoc = {
-    control,
+    raton,
+    capturador: control,
     pointerId: event.pointerId,
     inicioX: event.clientX,
     inicioY: event.clientY,
@@ -8480,12 +9266,20 @@ function convertirFantasmaNeoDocEnImagen(origen, fantasma, ancho, alto, estado) 
 function moverArrastrePunteroNeoDoc(event) {
   const estado = arrastrePunteroNeoDoc;
   if (!estado || event.pointerId !== estado.pointerId) return;
+  if (estado.raton && !(event.buttons & 1)) { limpiarArrastrePunteroNeoDoc(); return; }
   estado.x = event.clientX;
   estado.y = event.clientY;
 
   if (!estado.iniciado) {
     if (Math.hypot(estado.x - estado.inicioX, estado.y - estado.inicioY) < 5) return;
     estado.iniciado = true;
+    if (estado.raton) {
+      // El tirador puede rehacerse al alejarse de la pantalla; la página entera no.
+      estado.capturador = document.documentElement;
+      try { estado.capturador.setPointerCapture(event.pointerId); } catch {}
+      window.getSelection()?.removeAllRanges();
+    }
+    requestAnimationFrame(desplazarBordeArrastreNeoDoc);
     const origen = elementosArrastradosNeoDoc[0] || seccionArrastrada || elementoArrastrado;
     if (origen) {
       const origenVisual = origen.matches(".content")
@@ -8528,7 +9322,8 @@ function moverArrastrePunteroNeoDoc(event) {
         elemento.style.setProperty("animation", "none", "important");
       });
       estado.fantasma = fantasma;
-      convertirFantasmaNeoDocEnImagen(origenVisual, fantasma, rect.width, rect.height, estado);
+      // Copiar los estilos de un bloque muy grande tarda más que mover su copia tal cual.
+      if (origenVisual.getElementsByTagName("*").length <= 200) convertirFantasmaNeoDocEnImagen(origenVisual, fantasma, rect.width, rect.height, estado);
     }
   }
 
@@ -8551,14 +9346,32 @@ function terminarArrastrePunteroNeoDoc(event) {
       clientY: estado.y
     }));
   }
-  estado.control.releasePointerCapture?.(event.pointerId);
+  const fuera = estado.raton && estado.iniciado
+    && (estado.x < 0 || estado.y < 0 || estado.x > window.innerWidth || estado.y > window.innerHeight);
+  try { estado.capturador.releasePointerCapture?.(event.pointerId); } catch {}
   limpiarArrastrePunteroNeoDoc();
+  if (fuera) notificarNeoDoc("Para llevar bloques a otra ventana, mantén pulsada la tecla Alt al empezar a arrastrar.", "exito");
+}
+
+// Desplaza el documento cuando el arrastre se acerca al borde superior o inferior.
+function desplazarBordeArrastreNeoDoc() {
+  const estado = arrastrePunteroNeoDoc;
+  if (!estado?.iniciado) return;
+  const limites = contenedorPagina.getBoundingClientRect(), zona = 60;
+  const arriba = limites.top + zona - estado.y, abajo = estado.y - (limites.bottom - zona);
+  const fuerza = arriba > 0 ? -Math.min(1, arriba / zona) : abajo > 0 ? Math.min(1, abajo / zona) : 0;
+  if (fuerza) {
+    const anterior = contenedorPagina.scrollTop;
+    contenedorPagina.scrollTop = anterior + fuerza * 16;
+    if (contenedorPagina.scrollTop !== anterior) actualizarDestinoArrastrePunteroNeoDoc();
+  }
+  requestAnimationFrame(desplazarBordeArrastreNeoDoc);
 }
 
 document.addEventListener("pointerdown", iniciarArrastrePunteroNeoDoc, true);
 document.addEventListener("pointermove", moverArrastrePunteroNeoDoc, true);
 document.addEventListener("pointerup", terminarArrastrePunteroNeoDoc, true);
-document.addEventListener("pointercancel", limpiarArrastrePunteroNeoDoc, true);
+document.addEventListener("pointercancel", () => { if (arrastrePunteroNeoDoc) limpiarArrastrePunteroNeoDoc(); }, true);
 document.addEventListener("lostpointercapture", () => {
   if (arrastrePunteroNeoDoc && !arrastrePunteroNeoDoc.terminando) limpiarArrastrePunteroNeoDoc();
 }, true);
@@ -8572,8 +9385,12 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden && arrastrePunteroNeoDoc) limpiarArrastrePunteroNeoDoc();
 });
 document.addEventListener("dragstart", (event) => {
-  if (arrastrePunteroNeoDoc && event.target.closest?.("#conten i.drag, #conten .section-drag")) event.preventDefault();
+  if (arrastrePunteroNeoDoc && event.target.closest?.("#conten i.drag, #conten .section-drag")) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
 }, true);
+document.addEventListener("selectstart", (event) => { if (arrastrePunteroNeoDoc) event.preventDefault(); }, true);
 
 // Los navegadores no siempre entregan el desplazamiento de la rueda al
 // contenedor mientras mantienen activo un arrastre HTML. Lo capturamos antes
@@ -9086,13 +9903,15 @@ function clonarParaPortapapelesNeoDoc(elemento) {
 }
 
 // Finalidad: Copia selección neo doc.
-function copiarSeleccionNeoDoc(cortar = false) {
+function copiarSeleccionNeoDoc(cortar, evento) {
   const raices = obtenerRaicesPortapapelesNeoDoc();
   if (!raices.length) return false;
   portapapelesNeoDoc = raices.map((elemento) => ({
     tipo: elemento.matches(".seccion") ? "seccion" : "contenido",
     html: clonarParaPortapapelesNeoDoc(elemento).outerHTML
   }));
+  marcaPortapapelesNeoDoc = escribirBloquesNeoDoc(evento, portapapelesNeoDoc);
+  if (!marcaPortapapelesNeoDoc) return false;
   if (!cortar) return true;
 
   aplicarSeleccionNeoDoc([]);
@@ -9126,15 +9945,16 @@ function destinoPegadoNeoDoc(objetivo = null) {
 }
 
 // Finalidad: Inserta en el documento una copia de los bloques del portapapeles interno.
-function pegarPortapapelesNeoDoc(objetivo = null) {
-  if (!portapapelesNeoDoc.length) return false;
+function pegarPortapapelesNeoDoc(objetivo, bloques, punto) {
+  if (!bloques.length) return false;
   const contenedor = document.querySelector("#conten");
-  let referencia = destinoPegadoNeoDoc(objetivo);
+  let referencia = punto || destinoPegadoNeoDoc(objetivo);
   const insertados = [];
 
-  portapapelesNeoDoc.forEach(({ tipo, html }) => {
+  bloques.forEach(({ tipo, html, nodo }) => {
     const plantilla = document.createElement("template");
-    plantilla.innerHTML = html.trim();
+    if (nodo) plantilla.content.append(nodo);
+    else plantilla.innerHTML = html.trim();
     let seccion;
     if (tipo === "seccion") {
       seccion = plantilla.content.firstElementChild;
@@ -9221,11 +10041,7 @@ function copiarBloquesAlPortapapelesNeoDoc(event) {
   if (objetivo?.closest("input, textarea, select")) return;
   const seleccion = window.getSelection();
   if (objetivo?.closest("[contenteditable='true']") && seleccion && !seleccion.isCollapsed) return;
-  if (!copiarSeleccionNeoDoc(event.type === "cut")) return;
-  marcaPortapapelesNeoDoc = `NeoDoc-bloques-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  event.clipboardData.setData("text/plain", marcaPortapapelesNeoDoc);
-  event.preventDefault();
-  event.stopImmediatePropagation();
+  copiarSeleccionNeoDoc(event.type === "cut", event);
 }
 
 // Las capturas pegadas fuera de un bloque de texto se insertan como imágenes independientes.
@@ -9296,13 +10112,10 @@ function pegarBloquesDesdePortapapelesNeoDoc(event) {
   const objetivo = event.target instanceof Element ? event.target : event.target?.parentElement;
   // Nunca se inserta la marca interna como texto, tampoco en controles ajenos.
   event.preventDefault(); event.stopImmediatePropagation();
-  if (!portapapelesNeoDoc.length || marca !== marcaPortapapelesNeoDoc) {
-    notificarNeoDoc("La copia de bloques ya no está disponible. Vuelve a copiar las secciones.");
-    return;
-  }
-  if (objetivo?.closest("input, textarea, select, pre, code, .math, .neodoc-formula, .pestana-nombre")) return;
+  if (objetivo?.closest("input, textarea, select, pre, code, .math, .neodoc-formula, .pestana-nombre, #menu-lateral .nombre p")) return;
   if (objetivo?.closest("[contenteditable='true']") && !objetivo.closest("#conten .content")) return;
-  pegarPortapapelesNeoDoc(objetivo);
+  const bloques = marca === marcaPortapapelesNeoDoc ? portapapelesNeoDoc : leerBloquesNeoDoc(event, marca, fragmentoPersonalizadoNeoDoc);
+  pegarPortapapelesNeoDoc(objetivo, bloques);
 }
 
 // Adapta el texto pegado al estilo de NeoDoc y separa las imágenes en bloques.
@@ -9611,9 +10424,10 @@ function bordeImagenNeoDoc(event) {
   const objetivo = event.target instanceof Element ? event.target : null;
   const imagen = objetivo?.closest("#conten .content.imagen > .contenido img, #conten .content.texto > .contenido img");
   if (!imagen || !imagen.isConnected) return null;
-  const caja = imagen.getBoundingClientRect();
+  const caja = cajaVisibleImagenNeoDoc(imagen);
   if (!caja.width || !caja.height) return null;
   const umbral = event.pointerType === "touch" ? 16 : 8;
+  if (event.clientX < caja.left - umbral || event.clientX > caja.right + umbral || event.clientY < caja.top - umbral || event.clientY > caja.bottom + umbral) return null;
   const izquierda = Math.abs(event.clientX - caja.left), derecha = Math.abs(event.clientX - caja.right);
   const arriba = Math.abs(event.clientY - caja.top), abajo = Math.abs(event.clientY - caja.bottom);
   const horizontal = Math.min(izquierda, derecha) <= umbral ? (izquierda < derecha ? -1 : 1) : 0;
@@ -10689,7 +11503,8 @@ contenedorPagina.addEventListener('dragover', (e) => {
       (fuentes.length || esArrastreNeoDoc(e.dataTransfer) || esArrastreImagenExterna(e.dataTransfer) || esArrastreVideoExterno(e.dataTransfer) || esArrastreAudioExterno(e.dataTransfer))) {
     e.preventDefault(); limpiarIndicadoresArrastre(); zonaVacia.classList.add("moveUP");
     destinoArrastre = { target: zonaVacia, before: false, zonaVacia: true };
-    e.dataTransfer.dropEffect = fuentes.length ? "move" : "copy";
+    // El arrastre propio (ratón y táctil) no lleva dataTransfer.
+    if (e.dataTransfer) e.dataTransfer.dropEffect = fuentes.length ? "move" : "copy";
     return;
   }
   if (!elementoArrastrado && !seccionArrastrada && elementosArrastradosNeoDoc.length <= 1) {
@@ -12090,6 +12905,7 @@ function openTap(element, tipo, forzarPestana = false) {
     menuTap.classList.toggle("edicion-con-pestanas", tienePestanas && ["Editar", "Contenido", "Diseno"].includes(tipo));
     menuTap.classList.toggle("edicion-tabla", infoMarcador.tipo === "tabla");
     menuTap.classList.add(tipo, "active");
+    if (tipo === "Historial") renderizarHistorialDocumento();
     marcador = nuevoMarcador; // Declarar elemento
     if (element !== marcador) controlAntesDeAbrirPanel = element;
 
@@ -14259,10 +15075,82 @@ function aplicarFormato(formato) {
   actualizarBotonesFormato();
 }
 // Finalidad: Cambia color.
-function cambiarColor(formato, color) {
-  document.execCommand(formato, false, color);
-  actualizarBotonesFormato();
+let vistaColorNeoDoc = null;
+function cerrarVistaColorNeoDoc() {
+  const vista = vistaColorNeoDoc;
+  if (!vista) return;
+  vistaColorNeoDoc = null;
+  cancelAnimationFrame(vista.frame);
+  vista.estilo?.remove();
+  vista.muestra.style.background = vista.anterior;
 }
+
+function abrirVistaColorNeoDoc(campo) {
+  cerrarVistaColorNeoDoc();
+  const seleccion = window.getSelection();
+  if (!seleccion?.rangeCount || !document.body.classList.contains("Edit")) return;
+  const rango = seleccion.getRangeAt(0).cloneRange();
+  const nodo = rango.startContainer;
+  const editable = (nodo.nodeType === 1 ? nodo : nodo.parentElement)?.closest("#conten [contenteditable='true']");
+  if (!editable || !editable.contains(rango.endContainer)) return;
+  const muestra = campo.parentElement.querySelector("span");
+  vistaColorNeoDoc = {campo, editable, rango, muestra, anterior:muestra.style.background, frame:0};
+}
+
+// Mientras se elige el color solo se pinta la selección. No se modifica el documento.
+function cambiarColor(formato, color) {
+  const campo = document.getElementById(formato === "foreColor" ? "colorTexto" : "colorResaltar");
+  if (vistaColorNeoDoc?.campo !== campo) abrirVistaColorNeoDoc(campo);
+  const vista = vistaColorNeoDoc;
+  if (!vista) return;
+  vista.color = color;
+  if (vista.frame) return;
+  vista.frame = requestAnimationFrame(() => {
+    vista.frame = 0;
+    vista.muestra.style.background = vista.color;
+    if (vista.rango.collapsed) return;
+    if (!vista.estilo) {
+      vista.estilo = document.createElement("style");
+      document.head.append(vista.estilo);
+      vista.estilo.sheet.insertRule("#conten [contenteditable=true]::selection, #conten [contenteditable=true] *::selection { color: currentColor; background-color: transparent; }");
+    }
+    const regla = vista.estilo.sheet.cssRules[0].style;
+    if (formato === "foreColor") regla.color = vista.color;
+    else regla.backgroundColor = vista.color;
+  });
+}
+
+for (const [id, formato] of [["colorTexto","foreColor"],["colorResaltar","backColor"]]) {
+  const campo = document.getElementById(id);
+  const etiqueta = campo.closest("label");
+  etiqueta.addEventListener("mousedown", e => e.preventDefault());
+  etiqueta.addEventListener("pointerdown", () => abrirVistaColorNeoDoc(campo));
+  campo.addEventListener("change", () => {
+    if (vistaColorNeoDoc?.campo !== campo) abrirVistaColorNeoDoc(campo);
+    const vista = vistaColorNeoDoc;
+    cerrarVistaColorNeoDoc();
+    if (!vista || !vista.editable.isConnected || !vista.editable.isContentEditable ||
+        !vista.editable.contains(vista.rango.commonAncestorContainer)) return;
+    vista.editable.focus({preventScroll:true});
+    const seleccion = window.getSelection();
+    seleccion.removeAllRanges();
+    seleccion.addRange(vista.rango);
+    document.execCommand(formato, false, campo.value);
+    actualizarBotonesFormato();
+  });
+}
+document.addEventListener("pointerdown", cerrarVistaColorNeoDoc, true);
+document.addEventListener("keydown", cerrarVistaColorNeoDoc, true);
+document.addEventListener("selectionchange", () => {
+  const vista = vistaColorNeoDoc;
+  if (!vista) return;
+  const sel = window.getSelection();
+  if (!sel?.rangeCount) return;
+  const r = sel.getRangeAt(0);
+  if (r.startContainer !== vista.rango.startContainer || r.startOffset !== vista.rango.startOffset ||
+      r.endContainer !== vista.rango.endContainer || r.endOffset !== vista.rango.endOffset) cerrarVistaColorNeoDoc();
+});
+
 
 
 /*
@@ -15119,12 +16007,17 @@ function esContenidoOptimizable(element) {
 
 // Crear Intersection Observer para monitorear visibilidad
 const observerOptions = {
-  root: null,
-  rootMargin: '100px', // Cargar 100px antes de que sean visibles
+  root: document.querySelector(".cuerpo"),
+  rootMargin: "800px 0px",
   threshold: [0, 0.1]
 };
 
 const elementObserver = typeof IntersectionObserver === "function" ? new IntersectionObserver((entries) => {
+  // Se miden todos antes de modificar ninguno para no recalcular la página por bloque.
+  const alturas = new Map(entries
+    .filter(({ target, isIntersecting }) => !isIntersecting && target.isConnected && !target.classList.contains("unloaded") && !esChatNeoDoc(target))
+    .map(({ target }) => [target, target.querySelector(".contenido")?.getBoundingClientRect().height]));
+  const pendientes = [];
   entries.forEach(entry => {
     const content = entry.target;
     if (!content.isConnected) {
@@ -15138,9 +16031,13 @@ const elementObserver = typeof IntersectionObserver === "function" ? new Interse
       restoreContent(content);
     } else {
       // El elemento sale del viewport: liberar temporalmente sus recursos.
-      unloadContent(content);
+      unloadContent(content, alturas.get(content), pendientes);
     }
   });
+  if (pendientes.length) {
+    document.body.getBoundingClientRect();
+    pendientes.forEach(restaurar => restaurar());
+  }
 }, observerOptions) : { observe() {}, unobserve() {}, disconnect() {} };
 
 // Mide el espacio real del contenido ya cargado. La medida se conserva en
@@ -15228,7 +16125,7 @@ window.addEventListener("resize", () => {
 
 // Guardar el contenido HTML de un elemento
 // Finalidad: Guarda una representación ligera del contenido para poder descargarlo temporalmente.
-function saveContentCache(element, capturarHTML = false) {
+function saveContentCache(element, capturarHTML = false, alturaMedida) {
   if (!element.id || (elementCache.has(element.id) && elementCache.get(element.id).elemento !== element)) {
     let id;
     do { id = "elem-" + Math.random().toString(36).slice(2, 11); }
@@ -15240,7 +16137,7 @@ function saveContentCache(element, capturarHTML = false) {
   elementCache.set(element.id, {
     elemento: element,
     html: capturarHTML ? element.innerHTML : (element.classList.contains("unloaded") ? cacheAnterior?.html : null),
-    contentHeight: areaContenido?.getBoundingClientRect().height || cacheAnterior?.contentHeight || 0,
+    contentHeight: (alturaMedida ?? areaContenido?.getBoundingClientRect().height) || cacheAnterior?.contentHeight || 0,
     originalContentMinHeight: areaContenido && areasConAlturaReservadaTemporal.has(areaContenido)
       ? cacheAnterior?.originalContentMinHeight || ""
       : areaContenido?.style.minHeight || "",
@@ -15250,10 +16147,15 @@ function saveContentCache(element, capturarHTML = false) {
 
 // Liberar recursos de un elemento fuera de pantalla y conservarlos en caché.
 // Finalidad: Retira recursos pesados fuera de pantalla conservando su espacio y estado.
-function unloadContent(element) {
-  if (element.classList.contains('unloaded')) return;
+function esChatNeoDoc(element) {
+  return element.matches(".custom") && !!element.querySelector(":is(.ChatWassap,.ChatInsta,.ChatTwitter,.ChatHangouts)");
+}
+// En lote recibe la altura ya medida y aplaza el recálculo de la página al final.
+function unloadContent(element, alturaMedida, pendientes) {
+  // Mantener las imágenes del chat evita saltos y conserva la posición de lectura.
+  if (esChatNeoDoc(element) || element.classList.contains('unloaded')) return;
 
-  saveContentCache(element, true);
+  saveContentCache(element, true, alturaMedida);
   liberarMediosEn(element);
   if (element.matches(".custom")) {
     const cached = elementCache.get(element.id);
@@ -15281,8 +16183,9 @@ function unloadContent(element) {
   if (areaContenido && cached?.contentHeight > 0) {
     areaContenido.style.transition = "none";
     areaContenido.style.minHeight = `${cached.contentHeight}px`;
-    areaContenido.getBoundingClientRect();
-    areaContenido.style.transition = cached.originalContentTransition;
+    const restaurar = () => { areaContenido.style.transition = cached.originalContentTransition; };
+    if (pendientes) pendientes.push(restaurar);
+    else { areaContenido.getBoundingClientRect(); restaurar(); }
   }
   // La descarga por visibilidad no cambia el documento guardable; evita
   // serializar la página entera cada vez que un medio sale de pantalla.
@@ -15383,6 +16286,7 @@ function normalizarPrecargaTemporal(raiz) {
 }
 function observarPrecargaMedios(raiz) {
   if (!observadorPrecargaMedios || !(raiz instanceof Element)) return;
+  prepararRecursosChatNeoDoc(raiz);
   const medios = [...(raiz.matches("audio, video") ? [raiz] : []), ...raiz.querySelectorAll("audio, video")];
   medios.forEach(medio => { if (medio.preload === "none") observadorPrecargaMedios.observe(medio); });
 }
@@ -15402,7 +16306,8 @@ function initMemoryOptimization() {
   contentElements.forEach(element => {
     if (esContenidoOptimizable(element)) {
       elementObserver.observe(element);
-      saveContentCache(element);
+      // La altura se mide al descargar el bloque; medirlos todos aquí retrasa la apertura.
+      saveContentCache(element, false, 0);
       observarVideosDelContenido(element);
       observarDimensionesMedios(element);
     }
@@ -15689,7 +16594,7 @@ function recortarHistorialPersistido() {
   };
 
   // Finalidad: Cuenta caracteres.
-  const contarCaracteres = () => JSON.stringify(datosHistorialActuales()).length;
+  const contarCaracteres = contadorNeoDoc(datosHistorialActuales, LIMITE_CARACTERES_HISTORIAL);
 
   let nivelAplicado = NIVELES_RETENCION_HISTORIAL[0];
   const requiereCompresion = estructuraOriginal.length > LIMITE_REVISIONES_HISTORIAL
@@ -15734,7 +16639,9 @@ function recortarHistorialPersistido() {
   }
   // Si el historial aún supera el límite, retira primero el extremo más alejado
   // del punto actual sin dejar saltos entre las acciones conservadas.
-  while (historialDocumento.acciones.length && contarCaracteres() > LIMITE_CARACTERES_HISTORIAL) {
+  const actuales = new Set(Object.values(historialDocumento.estadoActual?.referencias || {}));
+  const minimo = historialDocumento.contenidos.reduce((suma, v) => suma + (actuales.has(v.id) ? v.html.length : 0), 0);
+  while (minimo <= LIMITE_CARACTERES_HISTORIAL && historialDocumento.acciones.length && contarCaracteres() > LIMITE_CARACTERES_HISTORIAL) {
     const antes = historialDocumento.posicionAcciones;
     const despues = historialDocumento.acciones.length - antes;
     if (antes >= despues && antes > 0) {
@@ -15924,6 +16831,10 @@ function contenidoHTMLExportable() {
   copia.querySelectorAll(".neodoc-selected, .openConfig, .section-drag-hover, .moveUP, .moveDOWN").forEach((elemento) => {
     elemento.classList.remove("neodoc-selected", "openConfig", "section-drag-hover", "moveUP", "moveDOWN");
   });
+  // Igual que al guardar: retira controles y avisos temporales.
+  copia.querySelectorAll("[data-neodoc-temporal]").forEach((elemento) => elemento.remove());
+  document.dispatchEvent(new CustomEvent("neodoc:normalizar-copia", { detail: copia }));
+  document.dispatchEvent(new CustomEvent("neodoc:completar-guardado", { detail: copia }));
   return copia.innerHTML;
 }
 
@@ -16000,7 +16911,20 @@ function validarConfiguracionImportadaNeoDoc(config) {
   }
   return config;
 }
+// Al importar un documento antiguo se sustituye su reproductor de audio por el de este archivo.
+// Solo si coincide exactamente con uno publicado: el código que haya añadido el usuario no se toca.
+const REPRODUCTORES_ANTERIORES = ["18630:2813896708", "16883:892319951", "18588:4223511376", "10326:2169503901", "12109:3107288558", "22532:1936472441", "10084:2653584373", "18231:1895604197", "16581:4233123229"];
+function actualizarReproductorNeoDoc(codigo) {
+  const corte = (texto) => texto.search(/\(\(\) ?=> ?\{\s*if ?\(window\.__neoChatEditor\)/);
+  const propio = leerCodigoPersonalizadoNeoDoc(), finPropio = corte(propio), fin = corte(codigo);
+  if (fin < 0 || finPropio < 0 || !propio.includes("data-neodoc-onda")) return codigo;
+  const cabeza = codigo.slice(0, fin).replace(/\r\n/g, "\n");
+  let huella = 2166136261;
+  for (let i = 0; i < cabeza.length; i++) huella = Math.imul(huella ^ cabeza.charCodeAt(i), 16777619);
+  return REPRODUCTORES_ANTERIORES.includes(`${cabeza.length}:${huella >>> 0}`) ? propio.slice(0, finPropio) + codigo.slice(fin) : codigo;
+}
 function aplicarConfiguracionImportadaNeoDoc(config) {
+  config = { ...config, javascript: actualizarReproductorNeoDoc(config.javascript) };
   document.getElementById("CustomStyle").textContent = config.apariencia;
   obtenerEstiloManualCustom().textContent = config.css;
   const bytes = new TextEncoder().encode(config.javascript);
@@ -16024,7 +16948,7 @@ function ExportarJSON() {
       titulo: tituloSinIndicadorNeoDoc(),
       iconoPestana: enlaceIconoNeoDoc?.getAttribute("type") === "image/png" ? enlaceIconoNeoDoc.getAttribute("href") : null,
       plantillasPersonalizadas: plantillasPersonalizadas,
-      documento: { html: contenidoHTMLExportable(), configuracion: configuracionExportableNeoDoc(), indiceDesplegable: document.getElementById("conten").hasAttribute("data-indice-desplegable") }
+      documento: { html: contenidoHTMLExportable(), configuracion: configuracionExportableNeoDoc(), indiceDesplegable: document.getElementById("conten").hasAttribute("data-indice-desplegable"), indiceNumerado: document.getElementById("conten").hasAttribute("data-indice-numerado"), indiceUnaLinea: document.getElementById("conten").hasAttribute("data-indice-una-linea") }
     };
     const blob = new Blob([JSON.stringify(paquete, null, 2)], { type: "application/json;charset=utf-8" });
     const nombre = (tituloSinIndicadorNeoDoc() || "documento").replace(/[<>:"/\\|?*\x00-\x1F]/g, "_").trim() || "documento";
@@ -16054,6 +16978,15 @@ function reiniciarDatosHistorial() {
   historialDocumento.indiceVersionesContenido.clear();
   historialDocumento.versionesPorId.clear();
   historialDocumento.restaurando = false;
+}
+// La exportación guarda las tres opciones del índice; los JSON anteriores solo traen el desplegable.
+function aplicarOpcionesIndiceNeoDoc(raiz, opciones) {
+  [["indiceNumerado", "data-indice-numerado", "indice-numeracion"], ["indiceUnaLinea", "data-indice-una-linea", "indice-una-linea"]].forEach(([campo, atributo, id]) => {
+    if (typeof opciones?.[campo] !== "boolean") return;
+    raiz.toggleAttribute(atributo, opciones[campo]);
+    const control = document.getElementById(id);
+    if (control) control.checked = opciones[campo];
+  });
 }
 
 let lectorImportacionActivo = null;
@@ -16117,7 +17050,9 @@ function ImportarJSON(input, anexar = false) {
         cacheContenido: Array.from(elementCache.entries()),
         plantillasPersonalizadas: JSON.parse(JSON.stringify(plantillasPersonalizadas)),
         configuracion: configuracionExportableNeoDoc(),
-        indiceDesplegable: raiz.hasAttribute("data-indice-desplegable")
+        indiceDesplegable: raiz.hasAttribute("data-indice-desplegable"),
+        indiceNumerado: raiz.hasAttribute("data-indice-numerado"),
+        indiceUnaLinea: raiz.hasAttribute("data-indice-una-linea")
       };
 
       documentoImportacionIniciado = true;
@@ -16127,6 +17062,7 @@ function ImportarJSON(input, anexar = false) {
       elementosSeleccionadosNeoDoc.clear();
       reiniciarDatosHistorial();
       raiz.replaceChildren(plantilla.content);
+      aplicarOpcionesIndiceNeoDoc(raiz, paquete.documento);
       if (typeof paquete.documento.indiceDesplegable === "boolean") raiz.toggleAttribute("data-indice-desplegable", paquete.documento.indiceDesplegable);
       const controlIndiceDesplegable = document.getElementById("indice-desplegable");
       if (controlIndiceDesplegable) controlIndiceDesplegable.checked = raiz.hasAttribute("data-indice-desplegable");
@@ -16163,7 +17099,7 @@ function ImportarJSON(input, anexar = false) {
           if (raizActual) liberarRecursosContenidos(raizActual);
           elementObserver.disconnect();
           const raiz = document.querySelector("#conten");
-          if (raiz) { raiz.replaceChildren(...Array.from(respaldoImportacion.contenido.childNodes)); raiz.toggleAttribute("data-indice-desplegable", respaldoImportacion.indiceDesplegable); }
+          if (raiz) { raiz.replaceChildren(...Array.from(respaldoImportacion.contenido.childNodes)); raiz.toggleAttribute("data-indice-desplegable", respaldoImportacion.indiceDesplegable); aplicarOpcionesIndiceNeoDoc(raiz, respaldoImportacion); }
           const controlIndiceDesplegable = document.getElementById("indice-desplegable");
           if (controlIndiceDesplegable) controlIndiceDesplegable.checked = respaldoImportacion.indiceDesplegable;
           document.title = respaldoImportacion.titulo;
@@ -16265,7 +17201,19 @@ function htmlContenidoHistorial(contenido) {
       const nombre = esMedio && recursos.has(name.toLowerCase()) ? prefijo + name.toLowerCase() : name;
       if (namespaceURI) clon.setAttributeNS(namespaceURI, nombre, value); else clon.setAttribute(nombre, value);
     });
-    if (profundo) nodo.childNodes.forEach(hijo => clon.appendChild(copiarSinCargar(hijo)));
+    if (!profundo) return clon;
+    // Un bloque interior descargado de memoria se copia desde su caché: vacío parecería un cambio del usuario.
+    const cacheInterior = nodo.classList?.contains("content") ? elementCache.get(nodo.id) : null;
+    if (cacheInterior && nodo.classList.contains("unloaded") && typeof cacheInterior.html === "string") {
+      const interior = documentoInerteHistorial.createElement("template");
+      interior.innerHTML = cacheInterior.html;
+      interior.content.childNodes.forEach(hijo => clon.appendChild(copiarSinCargar(hijo)));
+      clon.classList.remove("unloaded");
+      normalizarReservaEnCopia(clon, cacheInterior, true);
+    } else {
+      nodo.childNodes.forEach(hijo => clon.appendChild(copiarSinCargar(hijo)));
+      if (cacheInterior) normalizarReservaEnCopia(clon, cacheInterior);
+    }
     return clon;
   }
   const copia = copiarSinCargar(contenido, !descargado);
@@ -16322,6 +17270,15 @@ function htmlContenidoHistorial(contenido) {
 }
 
 // Finalidad: Crea estado historial.
+// Mientras el bloque no cambie se reutiliza la respuesta en lugar de recorrerlo otra vez.
+const seccionesAnidadasNeoDoc = new WeakMap();
+function contieneSeccionesAnidadasNeoDoc(contenido, html) {
+  const anterior = seccionesAnidadasNeoDoc.get(contenido);
+  if (anterior?.html === html) return anterior.contiene;
+  const contiene = !!contenido.querySelector(".agrupados, .desplegado, .desplegado-titulo, .panel-pestana");
+  seccionesAnidadasNeoDoc.set(contenido, { html, contiene });
+  return contiene;
+}
 function crearEstadoHistorial() {
   const raiz = document.querySelector("#conten");
   if (!raiz) return null;
@@ -16344,13 +17301,13 @@ function crearEstadoHistorial() {
 
   copiasContenido.forEach((contenido, indice) => {
     const id = idContenidoHistorial(contenido);
-    const html = htmlContenidoHistorial(contenido);
+    const html = instantaneaNeoDoc(contenido, htmlContenidoHistorial);
     let versionesContenido = historialDocumento.indiceVersionesContenido.get(id);
     if (!versionesContenido) {
       versionesContenido = new Map();
       historialDocumento.indiceVersionesContenido.set(id, versionesContenido);
     }
-    const seccionesAnidadas = contenido.querySelector(".agrupados, .desplegado, .desplegado-titulo, .panel-pestana")
+    const seccionesAnidadas = contieneSeccionesAnidadasNeoDoc(contenido, html)
       ? seccionesDelHistorial(contenido).map(idSeccionHistorial) : null;
     let versionesHTML = versionesContenido.get(html);
     if (!versionesHTML) { versionesHTML = new Map(); versionesContenido.set(html, versionesHTML); }
@@ -16499,7 +17456,7 @@ function etiquetaTipoContenidoHistorial(estado, contenidoId) {
     multimedia: "multimedia",
     audio: "audio",
     video: "vídeo",
-    code: "código"
+    custom: "contenido personalizado", code: "código"
   };
   return etiquetas[tipo] || tipo;
 }
@@ -17185,6 +18142,8 @@ function fechaHistorial(fecha) {
 function renderizarHistorialDocumento() {
   const lista = document.querySelector(".historial-revisiones");
   if (!lista) return;
+  // La lista solo se dibuja con el panel abierto; openTap la actualiza al mostrarla.
+  if (!document.getElementById("menuTap")?.classList.contains("Historial")) { actualizarPuntoSegunHistorial(); return; }
   lista.replaceChildren();
   if (!historialDocumento.estructura.length) {
     const vacio = document.createElement("p");
@@ -17612,10 +18571,41 @@ function cambiarEstadoHistorial(activar) {
   actualizarVisibilidadHistorial();
 }
 
+// El historial necesita leer todo el documento. En los grandes se prepara por partes en los
+// ratos libres para no bloquear la lectura, y se completa al instante si se va a editar.
+let historialPendienteNeoDoc = true;
+function asegurarHistorialDocumento() {
+  if (!historialPendienteNeoDoc) return;
+  historialPendienteNeoDoc = false;
+  iniciarHistorialDocumento();
+}
+function prepararHistorialDocumento() {
+  const raiz = document.getElementById("conten");
+  if (!raiz || !window.requestIdleCallback || raiz.getElementsByTagName("*").length < 8000) {
+    asegurarHistorialDocumento();
+    return;
+  }
+  const bloques = [...raiz.querySelectorAll(".content")].filter(bloque => !bloque.parentElement.closest(".content"));
+  const tanda = plazo => {
+    if (!historialPendienteNeoDoc) return;
+    do {
+      const bloque = bloques.shift();
+      if (bloque?.isConnected) instantaneaNeoDoc(bloque, htmlContenidoHistorial);
+    } while (bloques.length && plazo.timeRemaining() > 5);
+    if (bloques.length) requestIdleCallback(tanda, { timeout: 500 });
+    else requestIdleCallback(asegurarHistorialDocumento, { timeout: 500 });
+  };
+  const empezar = () => setTimeout(() => requestIdleCallback(tanda, { timeout: 1500 }), 300);
+  if (document.readyState === "complete") empezar();
+  else window.addEventListener("load", empezar, { once: true });
+}
+for (const tipo of ["pointerdown", "keydown"]) document.addEventListener(tipo, evento => {
+  if (historialPendienteNeoDoc && evento.target.closest?.("#menu-lateral .botonera, #menu-lateral [onclick], #menuTap")) asegurarHistorialDocumento();
+}, true);
 if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", () => setTimeout(iniciarHistorialDocumento, 0), { once: true });
+  document.addEventListener("DOMContentLoaded", () => setTimeout(prepararHistorialDocumento, 0), { once: true });
 } else {
-  setTimeout(iniciarHistorialDocumento, 0);
+  setTimeout(prepararHistorialDocumento, 0);
 }
 
 
@@ -17672,8 +18662,21 @@ document.addEventListener("selectionchange", () => {
   const editable = elemento?.closest("#conten [contenteditable='true']");
   if (!editable || !seleccion.rangeCount || !editable.contains(seleccion.focusNode)) return;
   if (editable.closest(".math, .neodoc-formula, pre, code")) return;
-  actualizarBotonesFormato();
+  programarBotonesFormatoNeoDoc();
 });
+// Un clic actualiza la barra al momento; escribiendo deprisa, como mucho cada 150 ms.
+let temporizadorBotonesFormato = 0, ultimosBotonesFormato = 0;
+function programarBotonesFormatoNeoDoc() {
+  if (temporizadorBotonesFormato) return;
+  const espera = 150 - (performance.now() - ultimosBotonesFormato);
+  const actualizar = () => {
+    temporizadorBotonesFormato = 0;
+    ultimosBotonesFormato = performance.now();
+    if (document.body.classList.contains("Edit")) actualizarBotonesFormato();
+  };
+  if (espera <= 0) actualizar();
+  else temporizadorBotonesFormato = setTimeout(actualizar, espera);
+}
 
 
 // Permite soltar archivos sobre los controles que ya aceptan selección de archivos.
@@ -17757,21 +18760,35 @@ aplicarFormato = function(formato) {
   const panel = document.querySelector('.cuerpo');
   const indice = document.getElementById('indice');
   if (!panel || !indice) return;
-  let programado = false;
+  let programado = false, elegido = null;
+  const anclaDe = titulo => titulo.parentElement.querySelector('div') || titulo;
   function actualizar() {
     programado = false;
-    const limite = panel.getBoundingClientRect().top + 90;
-    const titulos = [...document.querySelectorAll('#conten .content.titulo .contenido > :is(h1,h2,h3,h4,h5,h6)')];
-    let actual = titulos.find(titulo => titulo.getClientRects().length) || null;
-    for (const titulo of titulos) { if (!titulo.getClientRects().length) continue; if (titulo.getBoundingClientRect().top <= limite) actual = titulo; else break; }
-    const posicion = actual ? titulos.indexOf(actual) : -1;
-    const enlaces = indice.querySelectorAll('a');
+    // Misma referencia que usa el índice al navegar: justo debajo de la barra superior.
+    const barra = document.querySelector('.menu-superior')?.getBoundingClientRect().height || 0;
+    const limite = panel.getBoundingClientRect().top + barra + 22;
+    const titulos = [...document.querySelectorAll('#conten .content.titulo .contenido > :is(h1,h2,h3,h4,h5,h6)')].filter(titulo => !titulo.closest('.neodoc-drag-ghost'));
+    const visibles = titulos.filter(titulo => titulo.getClientRects().length);
+    let actual = visibles[0] || null;
+    const final = panel.scrollHeight - panel.clientHeight;
+    if (elegido && visibles.some(titulo => anclaDe(titulo) === elegido)) actual = visibles.find(titulo => anclaDe(titulo) === elegido);
+    else if (final > 1 && panel.scrollTop >= final - 1) actual = visibles[visibles.length - 1] || null;
+    else for (const titulo of visibles) { if (anclaDe(titulo).getBoundingClientRect().top <= limite) actual = titulo; else break; }
+    const enlaces = [...indice.querySelectorAll('a')];
+    let posicion = actual ? titulos.indexOf(actual) : -1;
+    // En una rama plegada se señala el título visible que la contiene.
+    while (posicion > 0 && enlaces[posicion]?.closest('.indice-fila')?.hidden) posicion--;
     enlaces.forEach((enlace, i) => {
       if (i === posicion) enlace.setAttribute('aria-current', 'location');
       else enlace.removeAttribute('aria-current');
     });
   }
   function programar() { if (!programado) { programado = true; requestAnimationFrame(actualizar); } }
+  // El título elegido en el índice sigue señalado hasta que el usuario se desplace.
+  indice.addEventListener('neodoc:destino-indice', evento => { elegido = evento.detail; programar(); });
+  const soltar = () => { if (elegido) { elegido = null; programar(); } };
+  ['wheel', 'touchstart', 'pointerdown'].forEach(tipo => panel.addEventListener(tipo, soltar, { passive: true }));
+  document.addEventListener('keydown', soltar, true);
   panel.addEventListener('scroll', programar, { passive: true });
   window.addEventListener('resize', programar);
   new MutationObserver(programar).observe(indice, { childList: true, subtree: true });
@@ -17868,6 +18885,15 @@ document.getElementById('conten').addEventListener('input', evento => {
       document.execCommand('insertParagraph', false, null);
       if (document.queryCommandState('underline') !== subrayado) document.execCommand('underline', false, null);
     } catch {}
+    // La primera línea queda suelta al dividirla; en su propio bloque recibe el mismo espaciado.
+    if (anterior.area.matches('.content.texto > .contenido')) {
+      const bloque = [...anterior.area.children].find(hijo => hijo.matches('div, p'));
+      const sueltos = [];
+      for (let nodo = bloque?.previousSibling; nodo; nodo = nodo.previousSibling) sueltos.unshift(nodo);
+      if (sueltos.length && sueltos.every(nodo => nodo.nodeType === 3 || (nodo.nodeType === 1 && getComputedStyle(nodo).display.startsWith('inline'))) && sueltos.some(nodo => nodo.textContent.trim() || nodo.nodeType === 1)) {
+        const linea = document.createElement('div'); bloque.before(linea); linea.append(...sueltos);
+      }
+    }
   }
   function bloqueNuevo(contenido) {
     if (!contenido?.isConnected) return false;
@@ -18980,8 +20006,9 @@ var neoBorradorSeleccionado = null;
       aviso.hidden = false; console.warn('No se pudo guardar la copia de recuperación:', error);
     });
   };
-  function retirarRespaldoConfirmado(datos, intento = 0) {
+  function retirarRespaldoConfirmado(datos, intento = 0, generacion = generacionGuardado) {
     setTimeout(async () => {
+      if (generacion !== generacionGuardado) return;
       let confirmado = false;
       try {
         if (typeof ultimoHistorialArchivo !== 'undefined') {
@@ -18989,7 +20016,7 @@ var neoBorradorSeleccionado = null;
             && ultimoHistorialArchivo.revision === (SaveHTML.revision ?? revisionInicial);
         } else confirmado = localStorage.getItem(CLAVE_HISTORIAL_DOCUMENTO) === datos;
         if (!confirmado) {
-          if (intento < 20 && historialActivo && datos === await neoSerializarHistorial(datosHistorialActuales())) retirarRespaldoConfirmado(datos, intento + 1);
+          if (intento < 20 && historialActivo && generacion === generacionGuardado) retirarRespaldoConfirmado(datos, intento + 1, generacion);
           return;
         }
         await encolarCopia(async () => {
@@ -19196,7 +20223,11 @@ var neoBorradorSeleccionado = null;
     if (!chat || !id) return;
     const origen = [...chat.querySelectorAll('.Content > .User1, .Content > .User2')].find(item => item.dataset.neodocMensajeId === id);
     if (!origen) { notificarNeoDoc('No se encuentra el mensaje citado en este chat.'); return; }
-    origen.scrollIntoView({behavior: 'smooth', block: 'center', inline: 'nearest'});
+    // Primero se acerca el chat y después se recorre por dentro: dos desplazamientos suaves a la vez se anulan.
+    const lista = origen.closest('.Content');
+    lista.scrollIntoView({behavior: 'instant', block: 'nearest', inline: 'nearest'});
+    const margen = Math.max(0, (lista.clientHeight - origen.offsetHeight) / 2);
+    lista.scrollTo({top: lista.scrollTop + origen.getBoundingClientRect().top - lista.getBoundingClientRect().top - margen, behavior: 'smooth'});
     origen.animate?.([{outline:'3px solid #45a5d6', outlineOffset:'2px'}, {outline:'3px solid transparent', outlineOffset:'2px'}], {duration:1600});
   }
   document.addEventListener('click', evento => {
@@ -19252,6 +20283,47 @@ var neoBorradorSeleccionado = null;
   const cancelar = () => { if (animacion) cancelAnimationFrame(animacion); animacion = 0; };
   cuerpo.addEventListener('wheel', cancelar, {passive:true});
   cuerpo.addEventListener('touchstart', cancelar, {passive:true});
+  cuerpo.addEventListener('pointerdown', cancelar, {passive:true});
+  document.addEventListener('keydown', cancelar, true);
+  // El contenido cercano se dibuja sobre la marcha y puede cambiar de altura: la posición
+  // final se vuelve a calcular en cada paso y se corrige hasta que deja de moverse.
+  function irA(destino, animar) {
+    indice.dispatchEvent(new CustomEvent('neodoc:destino-indice', { detail: destino }));
+    const altura = document.querySelector('.menu-superior')?.getBoundingClientRect().height || 0;
+    const calcularFin = () => Math.min(Math.max(0, cuerpo.scrollHeight - cuerpo.clientHeight),
+      Math.max(0, cuerpo.scrollTop + destino.getBoundingClientRect().top - cuerpo.getBoundingClientRect().top - altura - 10));
+    let fin = calcularFin(), inicio = cuerpo.scrollTop;
+    // En saltos largos se evita recorrer, y cargar, todo lo que hay en medio.
+    const tramo = cuerpo.clientHeight * 1.5;
+    if (Math.abs(fin - inicio) > tramo * 2) {
+      cuerpo.scrollTop = fin - Math.sign(fin - inicio) * tramo;
+      inicio = cuerpo.scrollTop;
+      fin = calcularFin();
+    }
+    const duracion = animar ? Math.min(1100, Math.max(450, Math.abs(fin - inicio) * .55)) : 0;
+    let comienzo, avance = 0, estables = 0;
+    function paso(tiempo) {
+      if (!destino.isConnected) { animacion = 0; return; }
+      if (comienzo === undefined) comienzo = tiempo;
+      const p = duracion ? Math.min(1, (tiempo - comienzo) / duracion) : 1;
+      const suavizado = p < .5 ? 2*p*p : 1 - Math.pow(-2*p+2, 2)/2;
+      const actual = cuerpo.scrollTop, resto = calcularFin() - actual;
+      if (p < 1) {
+        cuerpo.scrollTop = actual + resto * Math.min(1, (suavizado - avance) / Math.max(.0001, 1 - avance));
+        avance = suavizado;
+      } else {
+        estables = Math.abs(resto) < 1 ? estables + 1 : 0;
+        if (Math.abs(resto) >= 1) cuerpo.scrollTop = actual + resto;
+      }
+      animacion = p < 1 || (estables < 20 && tiempo - comienzo < duracion + 2500) ? requestAnimationFrame(paso) : 0;
+    }
+    animacion = requestAnimationFrame(paso);
+  }
+  window.addEventListener('load', () => {
+    let destino = null;
+    try { destino = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1))); } catch {}
+    if (destino && cuerpo.contains(destino)) irA(destino, false);
+  });
   indice.addEventListener('click', evento => {
     if (evento.defaultPrevented || evento.button !== 0 || evento.ctrlKey || evento.metaKey || evento.shiftKey || evento.altKey) return;
     const enlace = evento.target.closest?.('a[href^="#"]');
@@ -19261,23 +20333,8 @@ var neoBorradorSeleccionado = null;
     if (!destino || !cuerpo.contains(destino)) return;
     evento.preventDefault();
     cancelar();
-    const barra = document.querySelector('.menu-superior');
-    const altura = barra?.getBoundingClientRect().height || 0;
-    const inicio = cuerpo.scrollTop;
-    const maximo = Math.max(0, cuerpo.scrollHeight - cuerpo.clientHeight);
-    const fin = Math.min(maximo, Math.max(0, inicio + destino.getBoundingClientRect().top - cuerpo.getBoundingClientRect().top - altura - 10));
     try { if (location.hash !== hash) history.pushState(null, '', hash); } catch {}
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { cuerpo.scrollTop = fin; return; }
-    const duracion = Math.min(1100, Math.max(450, Math.abs(fin - inicio) * .55));
-    let comienzo;
-    function paso(tiempo) {
-      if (comienzo === undefined) comienzo = tiempo;
-      const p = Math.min(1, (tiempo - comienzo) / duracion);
-      const suavizado = p < .5 ? 2*p*p : 1 - Math.pow(-2*p+2, 2)/2;
-      cuerpo.scrollTop = inicio + (fin - inicio) * suavizado;
-      animacion = p < 1 ? requestAnimationFrame(paso) : 0;
-    }
-    animacion = requestAnimationFrame(paso);
+    irA(destino, !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   });
 })();
 // Los controles del editor del chat no deben abrir el editor del bloque personalizado.
@@ -19433,7 +20490,7 @@ var neoBorradorSeleccionado = null;
       }
       if (m.tipo==='audio') {
         const caja = reproductor.cloneNode(true), audio=caja.querySelector('audio');
-        audio.replaceChildren(); audio.src=m.archivo;
+        audio.replaceChildren(); audio.preload="none"; audio.src=m.archivo;
         const hora=caja.querySelector('.wa-audio-message-time');
         if (hora) { ponerHora(hora); hora.setAttribute('aria-label','Hora: '+m.hora); }
         nodo.append(caja);
@@ -19734,6 +20791,381 @@ function recibirDocumentoNeoDoc(evento) {
 }
 contenedorPagina.addEventListener("dragover", recibirDocumentoNeoDoc, true);
 contenedorPagina.addEventListener("drop", recibirDocumentoNeoDoc, true);
+
+;
+function cajaVisibleImagenNeoDoc(imagen) {
+  const caja = imagen.getBoundingClientRect();
+  if (!imagen.naturalWidth || !imagen.naturalHeight || getComputedStyle(imagen).objectFit !== "contain") return caja;
+  const escala = Math.min(caja.width / imagen.naturalWidth, caja.height / imagen.naturalHeight);
+  const ancho = imagen.naturalWidth * escala;
+  const alto = imagen.naturalHeight * escala;
+  return new DOMRect(caja.left + (caja.width - ancho) / 2, caja.top + (caja.height - alto) / 2, ancho, alto);
+}
+
+(() => {
+  const nombre = document.querySelector("#menu-lateral .nombre p");
+  if (!nombre) return;
+  if (nombre.children.length) nombre.textContent = nombre.textContent;
+  nombre.addEventListener("beforeinput", evento => {
+    if (/^(format|insertParagraph|insertLineBreak|insertOrderedList|insertUnorderedList)/.test(evento.inputType)) evento.preventDefault();
+  });
+  nombre.addEventListener("keydown", evento => {
+    if (evento.isComposing) return;
+    if (evento.key === "Enter") {
+      evento.preventDefault();
+      nombre.blur();
+    } else if ((evento.ctrlKey || evento.metaKey) && /^[biu]$/i.test(evento.key)) {
+      evento.preventDefault();
+      evento.stopPropagation();
+    }
+  });
+  nombre.addEventListener("paste", evento => {
+    evento.preventDefault();
+    evento.stopPropagation();
+    const texto = evento.clipboardData?.getData("text/plain")?.replace(/[\r\n]+/g, " ");
+    if (texto) document.execCommand("insertText", false, texto);
+  });
+})();
+;
+function contadorNeoDoc(datos, limite) {
+  // Durante una poda solo cambian las listas, no el contenido de sus registros.
+  const tamanos = new WeakMap();
+  return () => {
+    const { contenidos, estructura, acciones, ...resto } = datos();
+    let total = 0;
+    for (const lista of [contenidos, estructura, acciones]) {
+      total += Math.max(0, lista.length - 1);
+      for (const registro of lista) {
+        if (registro.html?.length > limite || registro.estructura?.length > limite) return limite + 1;
+        if (!tamanos.has(registro)) tamanos.set(registro, JSON.stringify(registro).length);
+        total += tamanos.get(registro);
+        if (total > limite) return limite + 1;
+      }
+    }
+    return total + JSON.stringify({...resto, contenidos: [], estructura: [], acciones: []}).length;
+  };
+}
+
+function instantaneaNeoDoc(bloque, serializar) {
+  if (bloque.classList.contains("unloaded")) return serializar(bloque);
+  const cache = instantaneaNeoDoc.cache ||= new WeakMap();
+  const anterior = cache.get(bloque);
+  if (anterior && !anterior.observador.takeRecords().length) return anterior.html;
+  anterior?.observador.disconnect();
+  cache.delete(bloque);
+  const html = serializar(bloque);
+  if (!bloque.querySelector(".unloaded")) {
+    const observador = new MutationObserver(() => {
+      observador.disconnect();
+      cache.delete(bloque);
+    });
+    observador.observe(bloque, {attributes:true, characterData:true, childList:true, subtree:true});
+    cache.set(bloque, {observador, html});
+  }
+  return html;
+}
+
+function prepararRecursosChatNeoDoc(raiz) {
+  const selector = ".ChatWassap,.ChatInsta,.ChatTwitter,.ChatHangouts";
+  const preparar = medio => {
+    if (!medio.closest(selector)) return;
+    if (medio.tagName === "IMG") {
+      if (medio.loading !== "lazy") medio.loading = "lazy";
+      if (medio.decoding !== "async") medio.decoding = "async";
+    } else if (!medio.hasAttribute("data-neodoc-precarga-temporal") && medio.preload !== "none" && medio.paused) {
+      medio.preload = "none";
+    }
+  };
+  if (raiz.matches("img,audio,video")) preparar(raiz);
+  raiz.querySelectorAll("img,audio,video").forEach(preparar);
+}
+
+function escribirBloquesNeoDoc(evento, bloques) {
+  const marca = `NeoDoc-bloques-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  evento.preventDefault();
+  evento.stopImmediatePropagation();
+  try {
+    const datos = JSON.stringify({marca, bloques});
+    evento.clipboardData.setData("application/x-neodoc-bloques", datos);
+    evento.clipboardData.setData("text/plain", marca);
+    return marca;
+  } catch {
+    notificarNeoDoc("No se pudo copiar la selección. Prueba con menos bloques.");
+    return "";
+  }
+}
+
+function leerBloquesNeoDoc(evento, marca, limpiar) {
+  try {
+    const datos = JSON.parse(evento.clipboardData.getData("application/x-neodoc-bloques"));
+    if (datos?.marca !== marca || !Array.isArray(datos.bloques) || !datos.bloques.length) throw Error();
+    return datos.bloques.map(({tipo,html}) => {
+      const selector = tipo === "seccion" ? "div.seccion" : tipo === "contenido" ? "div.content" : null;
+      if (!selector || typeof html !== "string") throw Error();
+      const fragmento = limpiar(html, true);
+      const nodo = fragmento.firstElementChild;
+      if (fragmento.childElementCount !== 1 || !nodo?.matches(selector)) throw Error();
+      if (tipo === "seccion" && !nodo.querySelector(":scope > .columna > .content")) throw Error();
+      return {tipo, nodo};
+    });
+  } catch {
+    notificarNeoDoc("No se pudo leer la selección. Vuelve a copiar los bloques desde NeoDoc.");
+    return [];
+  }
+}
+;function conectarArrastreNeoDoc(pagina, clonar, limpiar, pegar, seleccionar, liberar, revisar, vacia, activo) {
+  const tipo = "application/x-neodoc-bloques";
+  let propio = false, indicador;
+  const quitar = () => {
+    indicador?.classList.remove("moveUP","moveDOWN");
+    indicador = null;
+  };
+  function canal(id) {
+    try { return new BroadcastChannel("neodoc-arrastre-" + id); } catch { return null; }
+  }
+  pagina.addEventListener("dragend", () => { propio = false; });
+  pagina.addEventListener("dragleave", e => {
+    if (indicador && !indicador.contains(e.relatedTarget)) quitar();
+  });
+  function recibir(e) {
+    const dt = e.dataTransfer;
+    if (propio || activo() || !dt?.types.includes(tipo) || !document.body.classList.contains("Edit")) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    quitar();
+    const raiz = document.getElementById("conten");
+    if (!raiz.contains(e.target) && e.target !== pagina) { dt.dropEffect = "none"; return; }
+    const hueco = vacia(e.target);
+    const ref = e.target.closest(".seccion");
+    const antes = ref && e.clientY < ref.getBoundingClientRect().top + ref.getBoundingClientRect().height/2;
+    dt.dropEffect = e.shiftKey ? "move" : "copy";
+    if (e.type === "dragover") {
+      indicador = hueco || ref || raiz;
+      indicador.classList.add(hueco || antes ? "moveUP" : "moveDOWN");
+      return;
+    }
+    const marca = dt.getData("application/x-neodoc-id");
+    if (!marca) return;
+    const bloques = leerBloquesNeoDoc({clipboardData:dt},marca,limpiar);
+    if (!bloques.length) return;
+    const punto = document.createComment("NeoDoc");
+    if (hueco) hueco.append(punto);
+    else if (ref && raiz.contains(ref)) antes ? ref.before(punto) : ref.after(punto);
+    else raiz.append(punto);
+    try {
+      if (!pegar(null,bloques,punto)) return;
+    } finally { punto.remove(); }
+    if (e.shiftKey) {
+      const aviso = canal(marca);
+      aviso?.postMessage("recibido");
+      aviso?.close();
+    }
+  }
+  pagina.addEventListener("dragover",recibir,true);
+  pagina.addEventListener("drop",recibir,true);
+  return (e, elementos) => {
+    const marca = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+    const bloques = elementos.map(el => ({tipo:el.matches(".seccion")?"seccion":"contenido",html:clonar(el).outerHTML}));
+    const dt = e.dataTransfer;
+    dt.effectAllowed = "copyMove";
+    dt.setData(tipo, JSON.stringify({marca,bloques}));
+    dt.setData("application/x-neodoc-id",marca);
+    propio = true;
+    const aviso = canal(marca);
+    if (!aviso) return;
+    aviso.onmessage = ({data}) => {
+      if (data !== "recibido") return;
+      aviso.close();
+      if (!document.body.classList.contains("Edit") || elementos.some(el=>!el.isConnected)) return;
+      seleccionar([]);
+      elementos.forEach(el=>{ liberar(el); el.remove(); });
+      revisar();
+      UpdateTitulos();
+    };
+    pagina.addEventListener("dragend",()=>setTimeout(()=>aviso.close(),5000),{once:true});
+  };
+}
+
+;const enviarArrastreNeoDoc=conectarArrastreNeoDoc(contenedorPagina,clonarParaPortapapelesNeoDoc,fragmentoPersonalizadoNeoDoc,pegarPortapapelesNeoDoc,aplicarSeleccionNeoDoc,liberarRecursosContenidos,testContenedor,zonaDesplegableVacia,hayArrastreNeoDocActivo);(() => {
+  const contenedor = document.getElementById("conten");
+  const pendientes = new Map(), avisadas = new Set();
+  const selector = ':is(img,audio,video,source)[src]:not([src^="data:" i]):not([src^="blob:" i])';
+  let temporizador;
+  function rutaLocal(el) {
+    if (!el.matches(selector)) return;
+    const ruta = el.getAttribute("src").trim();
+    if (!ruta) return;
+    try {
+      const url = new URL(ruta, document.baseURI);
+      if (url.protocol !== "file:" && (!/^https?:$/.test(url.protocol) || url.origin !== location.origin)) return;
+      return ruta.split(/[?#]/)[0].replace(/^(https?:\/\/)[^/]*@/i,"$1");
+    } catch { return; }
+  }
+  function comprobar(el) {
+    if (!(el instanceof Element)) return;
+    const medio = el.closest("audio,video");
+    if (medio && !medio.hasAttribute("src") && medio === el) el = medio.querySelector("source[src]") || medio;
+    if (!medio && (!(el instanceof HTMLImageElement) || !el.complete || el.naturalWidth)) return;
+    const ruta = rutaLocal(el);
+    if (!ruta || avisadas.has(ruta)) return;
+    pendientes.set(el,ruta);
+    temporizador ||= setTimeout(() => {
+      temporizador = null;
+      const fallos = new Set();
+      for (const [nodo, archivo] of pendientes) {
+        const reproductor = nodo.closest("audio,video");
+        if (reproductor ? !reproductor.error && reproductor.networkState !== 3 : !nodo.complete || nodo.naturalWidth) continue;
+        if (contenedor.contains(nodo) && rutaLocal(nodo) === archivo && !avisadas.has(archivo)) {
+          fallos.add(archivo);
+          avisadas.add(archivo);
+        }
+      }
+      pendientes.clear();
+      if (!fallos.size) return;
+      const rutas = [...fallos].slice(0,3).join(", ");
+      const otras = fallos.size > 3 ? " y " + (fallos.size - 3) + " más" : "";
+      notificarNeoDoc((fallos.size === 1 ? "No se pudo cargar el archivo " : "No se pudieron cargar " + fallos.size + " archivos. ") + rutas + otras + ". Comprueba la ruta y los permisos del archivo.");
+    },250);
+  }
+  contenedor.addEventListener("error", e => comprobar(e.target), true);
+  function cargado(e) {
+    if (!avisadas.size) return;
+    const el = e.target;
+    avisadas.delete(rutaLocal(el));
+    if (el instanceof HTMLMediaElement) el.querySelectorAll("source").forEach(s=>avisadas.delete(rutaLocal(s)));
+  }
+  contenedor.addEventListener("load",cargado,true);
+  contenedor.addEventListener("loadedmetadata",cargado,true);
+  contenedor.querySelectorAll(selector).forEach(el=>{
+    const medio=el.closest("audio,video");
+    if (!medio || medio.error || medio.networkState===3) comprobar(el);
+  });
+
+  for (const panel of document.querySelectorAll("#neodoc-avisos > aside")) {
+    const cerrar = document.createElement("button");
+    cerrar.type="button";
+    cerrar.className="cerrar-aviso";
+    cerrar.dataset.neodocTemporal="";
+    cerrar.setAttribute("aria-label",panel.id==="historial-conflicto"?"Cerrar aviso del historial":"Cerrar copias recuperables");
+    cerrar.textContent="×";
+    cerrar.addEventListener("click",()=>{panel.hidden=true;});
+    panel.append(cerrar);
+  }
+})();
+;(() => {
+  const opciones=document.querySelector('#menuTap .AddTap');
+  const ejemplo=opciones?.querySelector('[onclick*="desplegable"]');
+  if(!ejemplo)return;
+  ejemplo.parentElement.querySelectorAll(".nd-lista-icono").forEach(icono=>icono.parentElement.remove());
+  const boton=document.createElement('p');boton.setAttribute('role','button');boton.tabIndex=0;boton.innerHTML='<i class="nd-lista-icono" aria-hidden="true">☷</i>Lista';
+  ejemplo.after(boton);
+  function crear(){
+    const antes=new Set(document.querySelectorAll('#conten .content.desplegable'));
+    addContent('desplegable');
+    const item=[...document.querySelectorAll('#conten .content.desplegable')].find(x=>!antes.has(x));
+    if(!item)return;
+    item.dataset.neodocLista='vineta';
+    const titulo=item.querySelector(':scope > .contenido > .titulo');
+    const flecha=titulo?.querySelector('.arrow');
+    const zona=item.querySelector(':scope > .desplegado');
+    titulo?.classList.add('active');
+    if(flecha){flecha.removeAttribute('onclick');flecha.title='Cambiar entre viñeta y numeración';flecha.setAttribute('role','button');flecha.setAttribute('tabindex','0');}
+    if(zona){zona.style.maxHeight='max-content';zona.style.overflow='visible';}
+  }
+  boton.addEventListener('click',crear);boton.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();crear()}});
+  document.addEventListener('click',e=>{
+    const marca=e.target.closest('#conten .content.desplegable[data-neodoc-lista] > .contenido > .titulo > .arrow');
+    if(!marca||!document.body.classList.contains('Edit'))return;
+    e.preventDefault();e.stopPropagation();
+    const item=marca.closest('.content');item.dataset.neodocLista=item.dataset.neodocLista==='numero'?'vineta':'numero';
+  },true);
+  document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches?.('#conten .content.desplegable[data-neodoc-lista] > .contenido > .titulo > .arrow')){e.preventDefault();e.target.click()}},true);
+})();
+
+
+// Modo del desplegable: normal, viñeta o numerada, con número propio opcional.
+(() => {
+  const campo = document.querySelector("#menuTap .campo-modo-desplegable");
+  if (!campo) return;
+  const cajaNumero = campo.querySelector(".campo-numero-lista"), numero = campo.querySelector("#numero-lista");
+  const botones = [...campo.querySelectorAll("[data-modo-lista]")];
+  let bloque = null, modo = "normal";
+  const mostrar = (nuevo) => {
+    modo = nuevo;
+    botones.forEach(boton => boton.setAttribute("aria-pressed", String(boton.dataset.modoLista === modo)));
+    cajaNumero.hidden = modo !== "numero";
+  };
+  botones.forEach(boton => boton.addEventListener("click", () => mostrar(boton.dataset.modoLista)));
+
+  function quitarNumero(item) {
+    item.removeAttribute("data-neodoc-numero");
+    item.style.removeProperty("--neo-numero");
+    if (!item.getAttribute("style")) item.removeAttribute("style");
+  }
+  function aplicarModo(item, nuevo, valor) {
+    const titulo = item.querySelector(":scope > .contenido > .titulo");
+    const flecha = titulo?.querySelector(":scope > .arrow"), zona = item.querySelector(":scope > .desplegado");
+    if (!titulo || !flecha) return;
+    if (nuevo === "normal") {
+      if (item.hasAttribute("data-neodoc-lista")) {
+        item.removeAttribute("data-neodoc-lista");
+        ["title", "role", "tabindex"].forEach(nombre => flecha.removeAttribute(nombre));
+        flecha.setAttribute("onclick", "desplegar(this)");
+      }
+      quitarNumero(item);
+      return;
+    }
+    if (!item.hasAttribute("data-neodoc-lista")) {
+      if (zona) { cancelarTemporizadorDesplegable(zona); zona.style.maxHeight = "max-content"; zona.style.overflow = "visible"; }
+      titulo.classList.add("active");
+      flecha.removeAttribute("onclick");
+      flecha.title = "Cambiar entre viñeta y numeración";
+      flecha.setAttribute("role", "button");
+      flecha.setAttribute("tabindex", "0");
+    }
+    item.dataset.neodocLista = nuevo;
+    if (nuevo === "numero" && valor !== "") {
+      item.dataset.neodocNumero = valor;
+      item.style.setProperty("--neo-numero", valor);
+    } else quitarNumero(item);
+  }
+
+  const abrirAnterior = openTap;
+  openTap = function(elemento, tipo) {
+    const resultado = abrirAnterior.apply(this, arguments);
+    const nuevo = elemento?.closest?.("#conten .content");
+    if (nuevo) bloque = nuevo;
+    if (document.getElementById("menuTap").classList.contains("Editar")) {
+      campo.hidden = !bloque?.matches(".desplegable");
+      if (!campo.hidden) {
+        numero.value = bloque.dataset.neodocNumero || "";
+        mostrar(bloque.dataset.neodocLista || "normal");
+      }
+    }
+    return resultado;
+  };
+  const aplicarAnterior = AccionEditarTap;
+  AccionEditarTap = function() {
+    const item = bloque, activo = !campo.hidden && item?.isConnected && item.matches(".desplegable");
+    const elegido = modo, valor = numero.value.trim();
+    if (activo && elegido === "numero" && (numero.validity.badInput || (valor !== "" && !/^-?\d{1,7}$/.test(valor)))) {
+      notificarNeoDoc("Escribe un número entero para la lista.");
+      return;
+    }
+    const resultado = aplicarAnterior.apply(this, arguments);
+    if (activo && !document.getElementById("menuTap").classList.contains("Editar")) aplicarModo(item, elegido, valor === "" ? "" : String(Number(valor)));
+    return resultado;
+  };
+  // Al duplicar un número puesto a mano, la copia continúa la numeración.
+  const duplicarAnterior = duplicarContenido;
+  duplicarContenido = function() {
+    const previos = new Set(document.querySelectorAll("#conten .content[data-neodoc-numero]"));
+    const resultado = duplicarAnterior.apply(this, arguments);
+    const copia = [...document.querySelectorAll("#conten .content[data-neodoc-numero]")].find(item => !previos.has(item));
+    if (copia) quitarNumero(copia);
+    return resultado;
+  };
+})();
 </script>
     <script>
 /*
