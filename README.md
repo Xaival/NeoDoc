@@ -2,11 +2,11 @@
 
 **Editor de documentos interactivos por bloques · Beta 2026.12.25**
 
-Crea una guía, unos apuntes o un manual con índice navegable, tablas, fórmulas, imágenes y contenido desplegable. Con la edición HTML, el documento y el editor viajan juntos en un archivo. En Windows también puedes llevarlo todo en un programa, con las imágenes y los vídeos dentro. Con las ediciones para servidor, en PHP o en Go, publicas el documento y lo editas desde el navegador.
+Crea una guía, unos apuntes o un manual con índice navegable, tablas, fórmulas, imágenes y contenido desplegable. Con la edición HTML, el documento y el editor viajan juntos en un archivo. En Windows y Linux también puedes llevarlo todo en un programa, con las imágenes y los vídeos dentro. Con las ediciones para servidor, en PHP o en Go, publicas el documento y lo editas desde el navegador.
 
-[Probar NeoDoc en el navegador](https://xaival.github.io/NeoDoc/Proyecto/html/NeoDoc.html) · [Descargar el proyecto en ZIP](https://github.com/Xaival/NeoDoc/archive/refs/heads/main.zip) · [Ver el repositorio](https://github.com/Xaival/NeoDoc)
+[Probar NeoDoc en el navegador](https://xaival.github.io/NeoDoc/html/NeoDoc.html) · [Descargar el proyecto en ZIP](https://github.com/Xaival/NeoDoc/archive/refs/heads/main.zip) · [Ver el repositorio](https://github.com/Xaival/NeoDoc)
 
-[Primeros pasos](#empieza-con-html) · [Mover secciones](#copiar-y-mover-secciones-entre-documentos) · [Conversaciones](#plantillas-de-chat) · [Transcripción con IA](#transcribir-con-ayuda-de-una-ia) · [Programa para Windows](#usar-el-programa-para-windows) · [Instalación PHP](#ejecutar-la-edición-php) · [Servidor Go](#ejecutar-el-servidor-go)
+[Primeros pasos](#empieza-con-html) · [Mover secciones](#copiar-y-mover-secciones-entre-documentos) · [Conversaciones](#plantillas-de-chat) · [Transcripción con IA](#transcribir-con-ayuda-de-una-ia) · [Programa para Windows](#usar-el-programa-para-windows) · [Programa para Linux](#en-linux) · [Instalación PHP](#ejecutar-la-edición-php) · [Servidor Go](#ejecutar-el-servidor-go)
 
 ## Elige una edición
 
@@ -21,7 +21,7 @@ Todas usan el mismo editor, y lo que exportas en una se abre en las demás. Las 
 
 ## Empieza con HTML
 
-1. Descarga el ZIP, extráelo y abre `Proyecto/html/NeoDoc.html` en tu navegador. También puedes empezar con la [demo](https://xaival.github.io/NeoDoc/Proyecto/html/NeoDoc.html).
+1. [Descarga el ZIP](https://github.com/Xaival/NeoDoc/archive/refs/heads/main.zip), extráelo y abre `html/NeoDoc.html` en tu navegador. También puedes empezar con la [demo](https://xaival.github.io/NeoDoc/html/NeoDoc.html).
 2. Pulsa **Editar** en el menú lateral. El documento de ejemplo muestra cada tipo de bloque y sus variantes: listas con secciones, títulos con color propio en el índice, tablas con distintos diseños o conversaciones con citas.
 3. En un bloque de texto vacío, escribe `/` para abrir el menú de creación. Filtra escribiendo el nombre o prueba `/h2` para crear un subtítulo.
 4. Pulsa **Vista** para comprobar cómo se verá el documento y **Guardar** para elegir el archivo de destino. Si el navegador no ofrece un selector, descargará una copia.
@@ -58,7 +58,7 @@ Con **Índice desplegable** puedes plegar los títulos secundarios. Al activarlo
 **Índice en una línea** viene activado y acorta los títulos largos con puntos suspensivos. Puedes desactivarlo en **Configuración > General**. La elección se guarda con el documento.
 
 > [!NOTE]
-> El **espaciado entre párrafos** y la **sangría de títulos** se guardan en el navegador, no en el documento, salvo en el programa para Windows. Otra persona, u otro navegador, verá los valores de serie: 10 px y sangría activada.
+> El **espaciado entre párrafos** y la **sangría de títulos** se guardan en el navegador, no en el documento, salvo en los programas para Windows y Linux. Otra persona, u otro navegador, verá los valores de serie: 10 px y sangría activada.
 
 ### Listas con secciones
 
@@ -146,7 +146,7 @@ El `.neodoc` no incluye el historial de revisiones, las páginas de los bloques 
 
 ### Pasar un documento a una versión nueva
 
-Cada archivo guardado, también los `.exe`, lleva dentro la versión del editor con la que se creó. Descargar un NeoDoc nuevo no actualiza los documentos que ya tenías. Consulta la versión en **Configuración > Ayuda**.
+Cada archivo guardado, también los programas, lleva dentro la versión del editor con la que se creó. Descargar un NeoDoc nuevo no actualiza los documentos que ya tenías. Consulta la versión en **Configuración > Ayuda**.
 
 1. Abre el documento antiguo y pulsa **Exportar**.
 2. Abre el NeoDoc nuevo y pulsa **Importar**.
@@ -181,15 +181,15 @@ Puedes pedir a un asistente de IA que pase entrevistas, apuntes o conversaciones
 | --- | --- |
 | HTML | En el navegador. Caduca tras 24 horas de inactividad; guarda el archivo para conservar una copia duradera. |
 | PHP y servidor Go | En el servidor, después de iniciar sesión. |
-| Programa para Windows | Dentro del propio `.exe`, mientras editas. Nada queda en el navegador. |
+| Programas para Windows y Linux | Dentro del propio programa, mientras editas. Nada queda en el navegador. |
 
 **Borrar historial** elimina los pasos intermedios y las copias recuperables, y conserva el estado inicial y el actual cuando son distintos.
 
-### En el programa para Windows
+### En los programas para Windows y Linux
 
 El historial incluye también los cambios que aún no has guardado. Si cierras sin guardar o se va la luz, al abrirlo verás un aviso: pulsa **Editar** y abre **Historial** para recuperarlos.
 
-Quien reciba el archivo verá el historial. Para enviar solo la versión actual, expórtala e impórtala en una copia nueva de `NeoDoc.exe`.
+Quien reciba el archivo verá el historial. Para enviar solo la versión actual, expórtala e impórtala en una copia nueva del programa.
 
 ### En las demás ediciones
 
@@ -226,6 +226,9 @@ chmod +x Apuntes
 ```
 
 Se abre en una ventana de Chrome, Chromium, Edge o Brave si tienes alguno; si no, en tu navegador predeterminado. El documento va dentro del archivo, así que un `.exe` no se abre en Linux ni al revés: para pasar un documento de uno a otro, usa **Exportar** e **Importar**.
+
+> [!NOTE]
+> La versión para Linux todavía no se ha probado en un equipo real.
 
 ### Crear el programa desde el código
 
@@ -278,7 +281,7 @@ Abre [NeoDoc.php en local](http://127.0.0.1:8000/NeoDoc.php) o [NeoDoc-min.php](
 - Los archivos que subiste y ya no usas se borran solos de `multimedia/` a los 30 días. NeoDoc lo revisa después de guardar y conserva los que aparezcan en el documento, en el historial, en las plantillas o en las copias recuperables del navegador con el que guardas. En PHP mira también los demás documentos de la misma carpeta, pero no los de otras carpetas. Los archivos que copies tú a mano no se tocan, salvo que tengan un nombre como los que pone NeoDoc.
 - En los programas para Windows y Linux, los archivos sin uso se descartan al abrir el documento, sin esperar 30 días, y dejan de ocupar espacio cuando se guarda algún cambio.
 
-| Límite de NeoDoc | PHP y servidor Go | Programa para Windows |
+| Límite de NeoDoc | PHP y servidor Go | Programas para Windows y Linux |
 | --- | ---: | ---: |
 | Documento guardado | 64 MiB | 64 MiB |
 | Historial | 8 MiB | 8 MiB |
@@ -302,7 +305,7 @@ El segundo comando crea tu usuario y te pide la contraseña. Hasta entonces se e
 ## Cómo está organizado el proyecto
 
 ```
-Proyecto/
+NeoDoc/
 ├── html/
 │   ├── NeoDoc.html        # Edición HTML
 │   └── NeoDoc-min.html    # La misma, más ligera
@@ -318,7 +321,9 @@ Proyecto/
 │   ├── servidor/          # El programa del servidor y su configuración
 │   └── pagina/            # El documento y sus archivos
 ├── README.md              # Esta guía
-└── AGENTS.md              # Instrucciones para asistentes de IA
+├── AGENTS.md              # Instrucciones para asistentes de IA
+├── LICENCIA.txt           # Licencia de NeoDoc y de sus componentes
+└── Pendientes NeoDoc.md   # Mejoras propuestas y sin hacer
 ```
 
 ### Qué comparten las ediciones
@@ -350,4 +355,4 @@ Si cambias el código, sigue ese orden: un cambio en `NeoDoc.php` no llega al se
 
 ## Licencia
 
-Consulta los términos de uso y distribución en [LICENCIA.txt](https://github.com/Xaival/NeoDoc/blob/main/LICENCIA.txt). Ese archivo reúne también las licencias de los componentes integrados: Electrolize, DOMPurify, Highlight.js, Babel/regenerator-runtime y las librerías de Go. Si compartes NeoDoc, adjúntalo.
+Consulta los términos de uso y distribución en [LICENCIA.txt](./LICENCIA.txt). Ese archivo reúne también las licencias de los componentes integrados: Electrolize, DOMPurify, Highlight.js, Babel/regenerator-runtime y las librerías de Go. Si compartes NeoDoc, adjúntalo.
