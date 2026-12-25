@@ -1,0 +1,19 @@
+name: neodoc                               # Nombre del proyecto
+
+services:
+  neodoc:
+    container_name: neodoc                 # Nombre del contenedor
+    build: .                               # Imagen creada con el Dockerfile de esta carpeta
+    restart: always                        # Reinicio automático
+    user: "1001:1001"                      # ID usuario : ID grupo, dueño de pagina y claves
+
+    ports:                                 # Puertos
+      - "8080:8080"                        # Mapea el puerto 8080 del contenedor al puerto 8080 del host
+
+    environment:                           # Variables de entorno
+      - TZ=Europe/Madrid                   # Zona horaria
+      # - NEODOC_PROXY=172.18.0.0/16       # Red del proxy inverso, si hay uno delante
+
+    volumes:                               # Volúmenes
+      - ../pagina:/neodoc/pagina           # Documento, historial y multimedia
+      - ./claves:/neodoc/claves            # Usuario, sesiones y bloqueos (privado)
