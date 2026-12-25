@@ -51,7 +51,7 @@ En documentos grandes, NeoDoc aplaza la carga de medios y el cálculo de las ond
 | Código | Elegir el lenguaje, resaltar la sintaxis y copiar el fragmento. |
 | Personalizado | Crear bloques con HTML y CSS, guardarlos como plantillas y reutilizar las plantillas de conversación. |
 
-Desde **Configuración** puedes cambiar el icono del documento, el comportamiento del índice, la sangría de los títulos, la tipografía, el espacio entre párrafos y los colores de ambos temas. En **Ayuda** encontrarás la versión instalada y el enlace al proyecto.
+Desde **Configuración** puedes cambiar el icono del documento, el comportamiento del índice, la sangría de los títulos, la tipografía, el espacio entre párrafos y los colores de ambos temas. En **Importar y exportar** están las opciones para llevar el documento a otro sitio o abrir otro, con una explicación de cada una. En **Ayuda** encontrarás la versión instalada y el enlace al proyecto.
 
 Con **Índice desplegable** puedes plegar los títulos secundarios. Al activarlo aparece **Desplegar**, un número que decide cómo se ve el índice cada vez que abres o recargas el documento: 0 lo muestra todo desplegado; 1, todo plegado; 2, con el primer nivel desplegado; y así hasta 5. Lo que abras o cierres a mano dura hasta la siguiente recarga. El número se guarda con el documento.
 
@@ -102,18 +102,19 @@ Abre los dos documentos en **Editar**. Para arrastrar con el ratón, coloca las 
 
 | Acción | Cómo hacerlo |
 | --- | --- |
-| Copiar con el ratón | Mantén pulsada **Alt** al empezar a arrastrar el tirador, llévalo al otro documento y suéltalo en la línea azul. |
-| Mover con el ratón | Empieza a arrastrar con **Alt** y mantén pulsada **Mayús** al soltar en el otro documento. El origen retira la selección cuando recibe la confirmación del destino. |
+| Copiar con el ratón | Arrastra el tirador hasta la otra ventana y suéltalo en la línea azul. |
+| Mover con el ratón | Haz lo mismo y mantén pulsada **Mayús** al soltar. El origen retira la selección cuando recibe la confirmación del destino. |
+| Llevar bloques a otra edición o a otro navegador | Mantén pulsada **Alt** al empezar a arrastrar. Hace falta, por ejemplo, entre dos programas o entre un HTML y un servidor. |
 | Copiar con el teclado | Selecciona los bloques por el tirador y pulsa `Ctrl+C`. Selecciona un bloque en el destino y pulsa `Ctrl+V` para insertarlos debajo. |
 | Cortar con el teclado | Usa `Ctrl+X` y después `Ctrl+V`. Si falla el pegado, vuelve al origen y pulsa `Ctrl+Z` con el historial activo. |
 
-Para confirmar un traslado con **Mayús**, ambas páginas deben compartir origen web (protocolo, servidor y puerto). Si el navegador impide la comunicación, comprueba si el original sigue en su sitio. Al trabajar con archivos locales, lo más seguro es copiar, comprobar el destino y después eliminar el original.
+Sin **Alt**, las dos ventanas deben ser del mismo navegador y estar abiertas de la misma forma: las dos desde el disco o las dos en el mismo servidor. Con **Alt**, si las ventanas no pueden comunicarse, el original se queda en su sitio aunque pulses **Mayús**.
 
-Guarda el destino y, si has movido contenido, también el origen. Los medios incrustados viajan con los bloques. Las rutas relativas se resuelven desde la nueva ubicación. Copia también los archivos externos necesarios.
+Guarda el destino y, si has movido contenido, también el origen. Los medios incrustados viajan con los bloques. Si los documentos están en carpetas distintas, al arrastrar sin **Alt** NeoDoc copia los archivos al servidor o, en un HTML abierto desde el disco, ajusta la ruta para que siga llevando al original. Con **Alt** o con el teclado, las rutas no cambian.
 
 ## Guardar, importar y combinar documentos
 
-**Guardar** conserva el documento en su edición actual. **Exportar** crea un archivo `.neodoc` que puedes abrir en otra edición de NeoDoc, incluidas las variantes minificadas. Es un ZIP con esta estructura, estén donde estén los archivos del documento:
+**Guardar** conserva el documento en su edición actual. **Exportar .neodoc**, en **Configuración > Importar y exportar**, crea un archivo que puedes abrir en otra edición de NeoDoc, incluidas las variantes minificadas. Es un ZIP con esta estructura, estén donde estén los archivos del documento:
 
 ```
 Mi documento.neodoc
@@ -123,7 +124,7 @@ Mi documento.neodoc
 
 | Dónde está la imagen, el audio o el vídeo | Qué hace NeoDoc al exportar |
 | --- | --- |
-| En una carpeta junto al documento o en otra del equipo | Lo copia. Si no puede leerlo, te pide su carpeta. |
+| En una carpeta junto al documento o en otra del equipo | Lo copia. Desde un servidor o con los programas, si está junto al documento. En un HTML abierto desde el disco, solo si has dado permiso para leer su carpeta. |
 | Incrustado en Base64 | Lo saca a un archivo. |
 | Enlazado a otra web | Lo descarga. Si esa web no lo permite, conserva el enlace y te avisa. |
 
@@ -137,9 +138,20 @@ Para combinar dos documentos, exporta el primero, abre el segundo y arrastra el 
 
 Al importar, las ediciones PHP y Go guardan los archivos en `./multimedia/` y la edición HTML los incrusta en el documento, con un máximo de 90 MiB. Los que superan el límite de subida del servidor o no son de un tipo admitido también se incrustan.
 
-Si abres el HTML desde el disco, el navegador no deja leer otros archivos sin permiso. Al exportar, NeoDoc te pide la carpeta donde está el documento y, si aún falta alguno, la carpeta donde esté. Nada sale de tu equipo.
+**Exportar .neodoc** descarga el archivo con un clic, sin preguntar nada. Si abres el HTML desde el disco, el navegador no deja leer los archivos enlazados por su ruta: el `.neodoc` conserva la ruta y un aviso te dice cuáles faltan. Para incluirlos, pulsa **Exportar con todo** en ese aviso, elige la carpeta del documento y pulsa **Permitir**. En Edge y Chrome, desde ese momento **Exportar .neodoc** los incluye solo, hasta que cierres el navegador. Después, **Exportar con todo** únicamente te pedirá que pulses **Permitir**. Mientras el permiso esté activo, también vale para otros HTML que abras desde el disco en ese navegador. Los navegadores sin esa función, como Brave o Firefox, la recuerdan solo hasta que recargues o cierres la página, y al elegirla pueden preguntar si quieres «subir» los archivos: es su texto habitual. Nada sale de tu equipo.
 
-El `.neodoc` no incluye el historial de revisiones, las páginas de los bloques Iframe ni los archivos a los que apunta un enlace. Si falta algún archivo, NeoDoc avisa al terminar. Los JSON exportados con versiones anteriores se pueden seguir importando.
+El navegador puede rechazar algunas carpetas, como las del sistema. Si te ocurre, vuelve a pulsar **Elegir carpeta** para usar otro selector.
+
+El `.neodoc` no incluye el historial de revisiones, las páginas de los bloques Iframe ni los archivos a los que apunta un enlace. Si falta algún archivo, NeoDoc avisa al terminar.
+
+En esa pestaña eliges entre dos formatos:
+
+| Opción | Qué descarga | Cuándo usarla |
+| --- | --- | --- |
+| **Exportar .neodoc** | El documento con sus imágenes, audios y vídeos. | Para llevarlo a otra edición, a otra carpeta o a otra persona. |
+| **Exportar JSON** | Un archivo de texto con el contenido y los ajustes. Lo incrustado en Base64 va dentro; de lo enlazado por su ruta solo se guarda la ruta. | Para una copia ligera que se abrirá en la misma carpeta, o para leer o procesar el contenido. |
+
+**Importar** también admite JSON: los exportados desde ahí, los de versiones anteriores y el `documento.json` que hay dentro de un `.neodoc`. Para traer sus imágenes, audios y vídeos, selecciónalos junto con el JSON en la misma ventana. NeoDoc los reconoce por su nombre. Si no lo haces, las rutas se conservan como estén.
 
 > [!IMPORTANT]
 > Una importación completa puede incluir CSS y JavaScript personalizados. Revisa el origen del archivo antes de importarlo. El JavaScript personalizado se activa al guardar y volver a abrir el documento.
@@ -148,8 +160,8 @@ El `.neodoc` no incluye el historial de revisiones, las páginas de los bloques 
 
 Cada archivo guardado, también los programas, lleva dentro la versión del editor con la que se creó. Descargar un NeoDoc nuevo no actualiza los documentos que ya tenías. Consulta la versión en **Configuración > Ayuda**.
 
-1. Abre el documento antiguo y pulsa **Exportar**.
-2. Abre el NeoDoc nuevo y pulsa **Importar**.
+1. Abre el documento antiguo y expórtalo como `.neodoc`. Si no tiene la pestaña **Importar y exportar**, usa el botón **Exportar** de la barra lateral.
+2. Abre el NeoDoc nuevo y pulsa **Importar** en **Configuración > Importar y exportar**.
 3. Revisa el resultado y guárdalo con otro nombre. Conserva el original hasta comprobarlo.
 
 Las exportaciones hechas con versiones anteriores a la 2026.12.22 no incluyen **Numerar el índice** ni **Índice en una línea**. Revisa esos dos ajustes después de importar. El historial no se traslada. El reproductor de audio de los chats se actualiza solo, salvo que hayas modificado su código.
@@ -169,7 +181,7 @@ En **Personalizado** puedes crear conversaciones con la apariencia de WhatsApp, 
 
 Las barras del reproductor representan la amplitud del sonido a lo largo del mensaje. Cuando un audio aparece en pantalla, NeoDoc lo carga y dibuja su onda, de modo que al pulsar reproducir suena al momento. Los audios se cargan de uno en uno y los que no llegas a ver no se descargan. Si tu navegador está en modo de ahorro de datos, solo se cargan sus datos básicos. Al guardar, las ondas ya calculadas viajan con el documento y quien lo abra las verá sin esperar. NeoDoc analiza audios de hasta **60 minutos y 48 MiB** cuando el navegador permite leerlos. Estos límites se aplican al dibujo de la onda. Las subidas al servidor tienen un límite distinto.
 
-Si abres el HTML desde el disco, el navegador no deja leer los audios sin tu permiso. Al reproducir uno sin onda aparece **Cargar ondas**: púlsalo y elige la carpeta donde están los audios. Se calculan todas las ondas de una vez y nada sale de tu equipo. Guarda después el documento para conservarlas.
+Si abres el HTML desde el disco, el navegador no deja leer los audios sin tu permiso. Al reproducir uno sin onda aparece **Cargar ondas**: púlsalo y elige la carpeta donde están los audios. Si ya la permitiste al exportar, no hace falta. Se calculan todas las ondas de una vez y nada sale de tu equipo. Guarda después el documento para conservarlas.
 
 ## Transcribir con ayuda de una IA
 
@@ -195,7 +207,13 @@ Quien reciba el archivo verá el historial. Para enviar solo la versión actual,
 
 Si dos pestañas modifican el mismo documento y aparece un aviso de conflicto, **exporta el borrador antes de recargar**. Después puedes recuperar los bloques que necesites a partir de esa copia.
 
-Si la última sesión con cambios dejó una copia recuperable, al abrir el documento aparece en la esquina inferior derecha. Pulsa el botón con su fecha y hora para recuperarla; después podrás volver al estado anterior desde el mismo aviso. Mientras editas, las copias se guardan sin avisar; solo verás un aviso si otra pestaña cambió el documento o si no se pudo guardar el historial. Los avisos se cierran solos al cabo de un minuto, o antes con **×**, sin borrar las copias. Si aún necesitas el borrador, expórtalo antes de borrar el historial.
+Si la última sesión con cambios dejó una copia recuperable, al abrir el documento aparece en la esquina inferior derecha. Pulsa el botón con su fecha y hora para recuperarla; después podrás volver al estado anterior desde el mismo aviso. Mientras editas, las copias se guardan sin avisar; solo verás un aviso si otra pestaña cambió el documento o si no se pudo guardar el historial. Este aviso y los de conflicto se cierran solos a los 30 segundos, o antes con **×**, sin borrar las copias. Si aún necesitas el borrador, expórtalo antes de borrar el historial.
+
+### Notificaciones
+
+Los avisos aparecen en la esquina inferior derecha y se cierran solos: los mensajes breves a los 8 segundos, y los que tienen un botón, los de conflicto y los de copias recuperables a los 30. Si pones el ratón sobre uno, se detiene la cuenta de todos; al salir, empieza de nuevo.
+
+En modo edición, la campana que hay junto a **Historial** abre la lista de avisos de la sesión, con su hora y sus botones. Conserva los 200 más recientes. La lista solo existe mientras la página está abierta: al cerrarla o recargarla se pierde, y no se guarda en el navegador ni en el documento.
 
 ## Usar el programa para Windows
 
