@@ -15,7 +15,7 @@ go-server/
     ├── documento.go           # Leer, comprobar y guardar el documento
     ├── multimedia.go          # Subir y mostrar archivos
     ├── limpieza.go            # Borrar los archivos que ya no se usan
-    ├── descargas.go           # Archivos de otras webs, al exportar
+    ├── descargas.go           # Archivos de otras webs, al exportar un chat
     ├── huellas.go             # Botones del editor permitidos
     ├── go.mod y go.sum        # Librerías que usa
     ├── Dockerfile             # Cómo se crea la imagen
@@ -29,7 +29,7 @@ Cómo se relacionan:
 - El navegador recibe `pagina/documento.html`, que contiene el editor. `main.go` atiende las peticiones de ese editor y se las pasa a los demás archivos.
 - Al pulsar **Editar**, `acceso.go` comprueba el usuario guardado en `servidor/claves/`.
 - Al pulsar **Guardar**, `documento.go` revisa el contenido, usa `huellas.go` para rechazar botones desconocidos y escribe en `pagina/`.
-- Al subir un archivo, `multimedia.go` lo guarda en `pagina/multimedia/`. Si subes dos veces el mismo, solo ocupa uno. Después de guardar, `limpieza.go` borra los que lleven 30 días sin usarse. Al exportar, `descargas.go` trae los que están en otras webs.
+- Al subir un archivo, `multimedia.go` lo guarda en `pagina/multimedia/`. Si subes dos veces el mismo, solo ocupa uno. Después de guardar, `limpieza.go` borra los que lleven 30 días sin usarse. Al exportar un chat, `descargas.go` trae los que están en otras webs.
 - `Dockerfile` crea el programa y `docker-compose.yml` lo pone en marcha con las carpetas `pagina` y `claves`. Tu documento y tu contraseña están ahí: haz copia de las dos.
 
 Para cambiar de sitio las carpetas sin Docker, usa las variables `NEODOC_PAGINA` y `NEODOC_CLAVES`.
@@ -70,7 +70,7 @@ El proxy tiene que enviar la cabecera `X-Real-IP`, como hace Nginx Proxy Manager
 
 ## Límites
 
-Documento de 64 MiB, historial de 8 MiB y 20 MiB por cada archivo multimedia. Al exportar, el servidor descarga las imágenes enlazadas a otras webs, así que necesita salida a internet. Nunca descarga de direcciones de tu red.
+Documento de 64 MiB, historial de 8 MiB y 20 MiB por cada archivo multimedia. Al exportar un chat, el servidor descarga las imágenes enlazadas a otras webs, así que necesita salida a internet. Nunca descarga de direcciones de tu red.
 
 ## Si te quedas bloqueado
 

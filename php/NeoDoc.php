@@ -7,7 +7,7 @@ const NEODOC_MAX_BYTES = 64 * 1024 * 1024;
 const NEODOC_DIAS_SIN_USO = 30; // Días que se conserva en multimedia un archivo que ya no usa nadie
 const NEODOC_HTML_START = '~\A<!doctype html>\s*<html\b[^>]*>\s*<head>~i';
 const NEODOC_META_REVISION = 'neodoc-revision';
-const NEODOC_HASHES_SCRIPTS = ['MoW/mrwPHj9rtgsgqr1YbObGuws1J7BvAqaw/25rSJ0=','+zTXHo4XWtFPTs2aCWSm78qTj269uRTbLnxlXS34RAE=','PRHNy8aT1qavIsn/pFJfuP3awaAzKnpCw5yz925MDXA='];
+const NEODOC_HASHES_SCRIPTS = ['MoW/mrwPHj9rtgsgqr1YbObGuws1J7BvAqaw/25rSJ0=','0bNG3SKOHyM7t2iLTfKcTKppU7mgvLaPpiCUGT2W/4w=','PRHNy8aT1qavIsn/pFJfuP3awaAzKnpCw5yz925MDXA='];
 const NEODOC_HASHES_EVENTOS = [
     '+4LW3IHlfFfCw4u0EYp/K5YMIuHUJTsr+yIy8igl2YE=',
     'PoNgzA/RLWCV57HfHLFQffclt2BEkBvMGnDRpeKlGBU=',
@@ -3704,6 +3704,10 @@ body.dark #menuTap .info .form_tabla .numero label {background: var(--button-opa
 .neodoc-menu-distribucion button { justify-content: center; width: 52px; height: 52px; padding: 0; border: 1px solid var(--elemento-fondo-hover); border-radius: 9px; background: var(--elemento-fondo); }
 .neodoc-menu-distribucion button i { flex: 0 0 30px; width: 30px; height: 30px; }
 .neodoc-menu-distribucion button[aria-checked="true"] { border-color: #03a9f4; }
+.neodoc-menu-barra.neodoc-menu-archivo { width: max-content; }
+.neodoc-menu-archivo button:is(:hover, :focus-visible) { background: var(--elemento-fondo-hover); outline: none; }
+.neodoc-menu-archivo button span { flex: none; width: 14px; height: 16px; background: currentColor; mask: var(--export) center/contain no-repeat; }
+.neodoc-menu-archivo button .icono-importar { mask-image: var(--import); }
 @media (max-width: 520px) { .neodoc-menu-barra.neodoc-menu-distribucion { width: 250px; } }
 .neodoc-menu-barra button:hover, .neodoc-menu-barra button.activo { background: var(--elemento-fondo-hover); color: var(--text-resaltado); }
 
@@ -5243,7 +5247,7 @@ body.View #menu-lateral .configuracion a[title="Notificaciones"] { display: none
         <div role="button" tabindex="0" onclick="delContent(this)"><i class="del"></i> Borrar</div>
       </div>
     </div>
-    <div class="contenido" contenteditable="false"><p>Ejemplos de todos los bloques disponibles. Utiliza el modo Edición para probar sus opciones. En <b>Configuración &gt; Importar y exportar</b> puedes llevarte el documento o abrir otro. La campana de la barra lateral reúne los avisos de esta sesión. Pulsa Intro dos veces para dividir un texto por el cursor, Retroceso al principio para unirlo con el texto de arriba o Suprimir al final para unirlo con el de abajo.</p><p><strong>Negrita</strong>, <em>cursiva</em>, <u>subrayado</u>, <s>tachado</s> y <a href="https://example.com">enlace</a>.</p><p>Fórmula integrada en el texto: <span class="neodoc-formula" contenteditable="false" title="Editar fórmula"><span class="math"><span class="math-text" contenteditable="false">E</span><span class="dist dist-simbolo" contenteditable="false">=</span><span class="math-text" contenteditable="false">m</span><span class="dist dist-indices" contenteditable="false"><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false">c</span></span><span class="indices" contenteditable="false"><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false">2</span></span><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false"></span></span></span></span><span class="math-text" contenteditable="false"></span></span></span>.</p><ul><li>Primera tarea</li><li>Segunda tarea</li></ul><ol><li>Crear contenido</li><li>Editar y guardar</li></ol></div>
+    <div class="contenido" contenteditable="false"><p>Ejemplos de todos los bloques disponibles. Utiliza el modo Edición para probar sus opciones. En <b>Configuración &gt; Importar y exportar</b> puedes llevarte el documento o abrir otro. También desde el icono de guardar: deja el ratón encima un segundo o pulsa el botón derecho. La campana de la barra lateral reúne los avisos de esta sesión, también el de los archivos que falten. Pulsa Intro dos veces para dividir un texto por el cursor, Retroceso al principio para unirlo con el texto de arriba o Suprimir al final para unirlo con el de abajo.</p><p><strong>Negrita</strong>, <em>cursiva</em>, <u>subrayado</u>, <s>tachado</s> y <a href="https://example.com">enlace</a>.</p><p>Fórmula integrada en el texto: <span class="neodoc-formula" contenteditable="false" title="Editar fórmula"><span class="math"><span class="math-text" contenteditable="false">E</span><span class="dist dist-simbolo" contenteditable="false">=</span><span class="math-text" contenteditable="false">m</span><span class="dist dist-indices" contenteditable="false"><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false">c</span></span><span class="indices" contenteditable="false"><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false">2</span></span><span class="dist-field" contenteditable="false"><span class="math-text" contenteditable="false"></span></span></span></span><span class="math-text" contenteditable="false"></span></span></span>.</p><ul><li>Primera tarea</li><li>Segunda tarea</li></ul><ol><li>Crear contenido</li><li>Editar y guardar</li></ol></div>
   </div>
 </div></div>
 <div class="seccion"><div class="columna">
@@ -7084,11 +7088,7 @@ body.View #menu-lateral .configuracion a[title="Notificaciones"] { display: none
               <button type="button" data-archivo="importar"><span class="icono-importar" aria-hidden="true"></span>Importar</button>
             </div>
             <div class="archivo-opcion">
-              <div class="config-icono-info"><strong>Exportar .neodoc</strong><small>Descarga el documento completo con sus imágenes, audios y vídeos. Es la opción recomendada para llevarlo a otro sitio.</small></div>
-              <button type="button" data-archivo="neodoc"><span class="icono-exportar" aria-hidden="true"></span>Exportar .neodoc</button>
-            </div>
-            <div class="archivo-opcion">
-              <div class="config-icono-info"><strong>Exportar JSON</strong><small>Descarga solo un archivo de texto con el contenido y los ajustes. Pesa menos, pero no incluye los archivos enlazados por su ruta.</small></div>
+              <div class="config-icono-info"><strong>Exportar JSON</strong><small>Descarga el documento con sus ajustes. Los archivos enlazados por su ruta no van dentro: conserva también su carpeta.</small></div>
               <button type="button" data-archivo="json"><span class="icono-exportar" aria-hidden="true"></span>Exportar JSON</button>
             </div>
           </div>
@@ -8906,7 +8906,8 @@ document.addEventListener("DOMContentLoaded", () => {
     dibujarAvisosNeoDoc();
   });
 });
-function notificarNeoDoc(mensaje, tipo = "error", accion) {
+// detalle, si se indica, es el texto completo que se guarda en la campana.
+function notificarNeoDoc(mensaje, tipo = "error", accion, detalle = mensaje) {
   let contenedor = document.getElementById("neodoc-notificaciones");
   if (!contenedor) {
     contenedor = document.createElement("div");
@@ -8940,7 +8941,7 @@ function notificarNeoDoc(mensaje, tipo = "error", accion) {
     if (!contenedor.childElementCount) contenedor.remove();
   };
   cerrar.addEventListener("click", retirar);
-  registrarAvisoNeoDoc(mensaje, tipo, accion);
+  registrarAvisoNeoDoc(detalle, tipo, accion);
   cerrarSolaNeoDoc(aviso, accion ? 30000 : 8000, retirar);
 }
 
@@ -17488,7 +17489,7 @@ function actualizarPuntoSegunHistorial() {
   document.body.classList.toggle("documento-pendiente", !sonEstadosIguales(historialDocumento.estadoActual, estadoGuardadoNeoDoc) || firmaCodigoNeoDoc() !== codigoGuardadoNeoDoc);
 }
 
-// Finalidad: Exporta el título, contenido, plantillas y archivos del documento en formato .neodoc.
+// Finalidad: Exporta el título, contenido y plantillas del documento en un JSON.
 // Los datos personalizados pertenecen al documento; el motor de NeoDoc pertenece al archivo de destino.
 function configuracionExportableNeoDoc() {
   return {
@@ -17934,7 +17935,7 @@ async function extensionNeoDoc(blob, nombre) {
     .find(([patron]) => patron.test(inicio))?.[1] ?? null;
 }
 
-// Reúne en multimedia/ los archivos del documento, estén donde estén, y descarga el .neodoc sin preguntar nada.
+// Solo para conversaciones: reúne en multimedia/ sus archivos, estén donde estén, y descarga un .neodoc sin preguntar nada.
 // Los que el navegador no deja leer se avisan con un botón que llama a repetir() para pedir su carpeta.
 async function empaquetarNeoDoc(paquete, nombre, repetir, elegir = false) {
   if (paqueteEnCursoNeoDoc) return notificarNeoDoc("Espera a que termine la operación anterior.");
@@ -18142,19 +18143,75 @@ async function abrirPaqueteNeoDoc(archivo, input, anexar, elegidos) {
 // Descarga el documento como texto. Las rutas se quedan como están: los archivos enlazados no van dentro.
 function descargarJSONNeoDoc(paquete, nombre) {
   const blob = new Blob([JSON.stringify(paquete, null, 2)], { type: "application/json" });
-  if (blob.size > 128 * 1024 * 1024) return notificarNeoDoc("El documento es demasiado grande para un JSON. Usa Exportar .neodoc.");
+  if (blob.size > 128 * 1024 * 1024) return notificarNeoDoc("El documento supera los 128 MiB que admite un JSON.");
   const enlazados = new Set();
   recorrerFuentesNeoDoc(paquete, (fuente) => { if (!/^(?:data:|(?:https?:)?\/\/)/i.test(fuente)) enlazados.add(fuente); });
   descargarBlobNeoDoc(blob, `${nombre}.json`);
-  notificarNeoDoc(enlazados.size ? `JSON exportado. No incluye ${enlazados.size === 1 ? "1 archivo enlazado por su ruta" : `${enlazados.size} archivos enlazados por su ruta`}.` : "JSON exportado.", "exito");
+  notificarNeoDoc(enlazados.size ? `JSON exportado. Conserva también la carpeta con ${enlazados.size === 1 ? "su archivo: no va" : `sus ${enlazados.size} archivos: no van`} dentro.` : "JSON exportado.", "exito");
 }
+// Importar y exportar desde el icono Guardar de la barra lateral: con el ratón encima un segundo o con el clic derecho.
+document.addEventListener("DOMContentLoaded", () => {
+  const guardar = document.querySelector('#menu-lateral .configuracion a[title="Guardar"]');
+  if (!guardar) return;
+  let lista = null, espera = 0, salida = 0;
+  const cerrar = () => { clearTimeout(espera); clearTimeout(salida); lista?.remove(); lista = null; };
+  const dentro = (nodo) => nodo instanceof Node && (guardar.contains(nodo) || Boolean(lista?.contains(nodo)));
+  const entrar = () => clearTimeout(salida);
+  // Un margen al salir permite cruzar el hueco entre el icono y la lista.
+  const salir = (evento) => {
+    clearTimeout(espera); clearTimeout(salida);
+    if (lista && !dentro(evento.relatedTarget)) salida = setTimeout(cerrar, 400);
+  };
+  const abrir = (enfocar) => {
+    cerrar();
+    if (!document.body.classList.contains("Edit")) return;
+    lista = document.createElement("div");
+    lista.className = "neodoc-menu-barra neodoc-menu-archivo";
+    lista.dataset.neodocTemporal = "";
+    lista.setAttribute("role", "menu"); lista.setAttribute("aria-label", "Importar y exportar");
+    for (const [texto, icono, accion] of [["Importar", "icono-importar", () => ImportarJSON()], ["Exportar JSON", "icono-exportar", () => ExportarJSON()]]) {
+      const opcion = document.createElement("button"), dibujo = document.createElement("span");
+      opcion.type = "button"; opcion.setAttribute("role", "menuitem");
+      dibujo.className = icono; dibujo.setAttribute("aria-hidden", "true");
+      opcion.append(dibujo, texto);
+      // El foco no cambia, para no perder el texto seleccionado.
+      opcion.addEventListener("mousedown", (evento) => evento.preventDefault());
+      opcion.addEventListener("click", () => { cerrar(); accion(); });
+      lista.append(opcion);
+    }
+    lista.addEventListener("pointerenter", entrar); lista.addEventListener("pointerleave", salir);
+    lista.addEventListener("contextmenu", (evento) => evento.preventDefault());
+    document.body.append(lista);
+    const caja = guardar.getBoundingClientRect(), ancho = lista.offsetWidth, alto = lista.offsetHeight;
+    lista.style.left = `${Math.max(4, Math.min(caja.left + caja.width / 2 - ancho / 2, innerWidth - ancho - 4))}px`;
+    lista.style.top = `${caja.top - 6 - alto >= 4 ? caja.top - 6 - alto : caja.bottom + 6}px`;
+    if (enfocar) lista.firstChild.focus();
+  };
+  guardar.addEventListener("pointerenter", (evento) => {
+    entrar();
+    if (evento.pointerType === "mouse" && !lista) { clearTimeout(espera); espera = setTimeout(abrir, 1000); }
+  });
+  guardar.addEventListener("pointerleave", salir);
+  guardar.addEventListener("click", cerrar);
+  guardar.addEventListener("contextmenu", (evento) => { evento.preventDefault(); abrir(evento.button !== 2); });
+  window.addEventListener("pointerdown", (evento) => { if (lista && !dentro(evento.target)) cerrar(); }, true);
+  window.addEventListener("resize", cerrar);
+  window.addEventListener("keydown", (evento) => {
+    if (!lista) return;
+    const opciones = [...lista.children], actual = opciones.indexOf(document.activeElement);
+    if (evento.key === "Escape") { cerrar(); if (actual >= 0) guardar.focus(); }
+    else if (actual >= 0 && ["ArrowDown", "ArrowUp"].includes(evento.key)) opciones[(actual + (evento.key === "ArrowDown" ? 1 : -1) + opciones.length) % opciones.length].focus();
+    else { if (evento.key === "Tab" || actual < 0) cerrar(); return; }
+    evento.preventDefault(); evento.stopImmediatePropagation();
+  }, true);
+});
 // Botones de la pestaña Importar y exportar.
 document.addEventListener("DOMContentLoaded", () => {
   const panel = document.getElementById("config-panel-archivos");
   panel?.addEventListener("click", (evento) => {
     const accion = evento.target.closest("button[data-archivo]")?.dataset.archivo;
     if (accion === "importar") ImportarJSON();
-    else if (accion) ExportarJSON(false, accion === "json");
+    else if (accion) ExportarJSON();
   });
   // Al elegir el archivo se cierra la ventana, para ver el documento importado.
   document.getElementById("archivo-importar-json")?.addEventListener("change", () => {
@@ -18162,8 +18219,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 });
 
-// Descarga un .neodoc o, con soloJson, un JSON.
-function ExportarJSON(elegir = false, soloJson = false) {
+function ExportarJSON() {
   try {
     const paquete = {
       formato: "NeoDoc",
@@ -18175,8 +18231,7 @@ function ExportarJSON(elegir = false, soloJson = false) {
       documento: { html: contenidoHTMLExportable(), configuracion: configuracionExportableNeoDoc(), indiceDesplegable: document.getElementById("conten").hasAttribute("data-indice-desplegable"), indiceNivel: nivelIndiceNeoDoc(document.getElementById("conten")), indiceNumerado: document.getElementById("conten").hasAttribute("data-indice-numerado"), indiceUnaLinea: document.getElementById("conten").hasAttribute("data-indice-una-linea") }
     };
     const nombre = (tituloSinIndicadorNeoDoc() || "documento").replace(/[<>:"/\\|?*\x00-\x1F]/g, "_").trim() || "documento";
-    if (soloJson) descargarJSONNeoDoc(paquete, nombre);
-    else empaquetarNeoDoc(paquete, nombre, () => ExportarJSON(true), elegir);
+    descargarJSONNeoDoc(paquete, nombre);
   } catch (error) {
     console.error("No se pudo exportar el documento.", error);
     notificarNeoDoc(error.message || "No se pudo exportar el documento.");
@@ -22905,6 +22960,72 @@ function conectarArrastreNeoDoc(pagina, clonar, limpiar, pegar, seleccionar, lib
     if (!medio || medio.error || medio.networkState===3) comprobar(el);
   });
 
+  // Poco después de abrir, busca los archivos que faltan sin esperar a que se vean, y avisa una sola vez.
+  // En un servidor solo lo hace al editar, para que cada lector no pida todos los archivos.
+  const esperarNeoDoc = (ms) => new Promise((resolver) => setTimeout(resolver, ms));
+  const existeArchivoNeoDoc = async (ruta, tipo) => {
+    if (location.protocol !== "file:") {
+      const corte = new AbortController();
+      try {
+        const respuesta = await fetch(ruta, { headers: { Range: "bytes=0-0" }, credentials: "same-origin", priority: "low", signal: corte.signal });
+        // Si el servidor envía el archivo entero, se corta. Si no, la conexión sirve para el siguiente.
+        if (respuesta.status === 200) corte.abort();
+        return respuesta.status !== 404 && respuesta.status !== 410;
+      } catch { return true; }
+    }
+    return new Promise((resolver) => {
+      const medio = document.createElement(tipo), fin = (existe) => { clearTimeout(limite); medio.onload = medio.onloadedmetadata = medio.onerror = null; medio.removeAttribute("src"); resolver(existe); };
+      const limite = setTimeout(fin, 15000, true);
+      medio.preload = "metadata";
+      medio.onload = medio.onloadedmetadata = () => fin(true);
+      medio.onerror = () => fin(false);
+      medio.src = ruta;
+    });
+  };
+  const revisarArchivosNeoDoc = async () => {
+    if (location.protocol !== "file:" && !/^(?:localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+      if (navigator.connection?.saveData) return;
+      if (!document.body.classList.contains("Edit")) await new Promise((resolver) => {
+        const vigia = new MutationObserver(() => { if (document.body.classList.contains("Edit")) { vigia.disconnect(); resolver(); } });
+        vigia.observe(document.body, { attributeFilter: ["class"] });
+      });
+    }
+    await esperarNeoDoc(3000);
+    const archivos = new Map(), faltan = [];
+    let revisados = 0;
+    const reunir = (raiz) => {
+      raiz.querySelectorAll(selector).forEach((medio) => {
+        const ruta = rutaLocal(medio);
+        if (ruta) archivos.set(ruta, medio.closest("audio,video")?.localName || "img");
+      });
+      raiz.querySelectorAll(".content.unloaded").forEach((bloque) => {
+        const html = elementCache.get(bloque.id)?.html;
+        if (typeof html !== "string") return;
+        const plantilla = document.createElement("template");
+        plantilla.innerHTML = html;
+        reunir(plantilla.content);
+      });
+    };
+    reunir(contenedor);
+    const cola = [...archivos], turno = async () => { for (let siguiente; (siguiente = cola.shift());) {
+      const [ruta, tipo] = siguiente;
+      if (avisadas.has(ruta)) continue;
+      // Una pausa breve cada 8 archivos. Con la página ocupada el rato libre puede no llegar nunca, de ahí el límite.
+      if (++revisados % 8 === 0) await new Promise((resolver) => window.requestIdleCallback ? requestIdleCallback(resolver, { timeout: 50 }) : setTimeout(resolver, 20));
+      if (await existeArchivoNeoDoc(ruta, tipo)) continue;
+      // Un fallo suelto de lectura no significa que falte: se prueba otra vez.
+      await esperarNeoDoc(500);
+      if (await existeArchivoNeoDoc(ruta, tipo) || avisadas.has(ruta)) continue;
+      avisadas.add(ruta);
+      faltan.push(ruta);
+    } };
+    await Promise.all(Array.from({ length: location.protocol === "file:" ? 1 : 4 }, turno));
+    if (!faltan.length) return;
+    const inicio = faltan.length === 1 ? "Falta 1 archivo del documento o no se puede abrir: " : `Faltan ${faltan.length} archivos del documento o no se pueden abrir: `;
+    const lista = (maximo) => faltan.slice(0, maximo).map((ruta) => maximo > 3 ? rutaEnDiscoNeoDoc(ruta) : nombreFuenteNeoDoc(ruta)).join(", ") + (faltan.length > maximo ? ` y ${faltan.length - maximo} más` : "") + ".";
+    notificarNeoDoc(inicio + lista(3) + (faltan.length > 3 ? " Al editar, la campana muestra la lista." : ""), "error", undefined, inicio + lista(200));
+  };
+  revisarArchivosNeoDoc().catch((error) => console.warn("No se pudieron revisar los archivos del documento.", error));
   for (const panel of document.querySelectorAll("#neodoc-avisos > aside")) {
     const cerrar = document.createElement("button");
     cerrar.type="button";

@@ -107,42 +107,42 @@ Hay dos formas de añadirlos:
 - **Dentro del documento (Base64):** viajan siempre con él, pero lo hacen más pesado.
 - **En una carpeta al lado:** el documento pesa menos, pero tienes que enviar también la carpeta. Por ejemplo, escribe `./multimedia/foto.jpg` en **Ruta relativa del archivo**.
 
-Si un archivo no se encuentra, verás un aviso con su ruta. Comprueba que el nombre coincida, también en las mayúsculas.
+Poco después de abrir el documento, NeoDoc revisa sus archivos y te avisa una vez si falta alguno. En una web publicada lo hace al pulsar **Editar**. La campana muestra la lista. Comprueba que el nombre coincida, también en las mayúsculas.
 
 **Ondas de los audios de los chats:** se dibujan solas. Si abres el HTML desde el disco, al reproducir uno aparece **Cargar ondas**: púlsalo, elige la carpeta de los audios y guarda el documento para conservarlas.
 
 ## Exportar e importar
 
-Está todo en **Configuración > Importar y exportar**.
+En modo **Editar**, deja el ratón un segundo sobre el icono de guardar, en la barra lateral, o púlsalo con el botón derecho. También está en **Configuración > Importar y exportar**, con la explicación de cada opción.
 
 | Botón | Qué hace |
 | --- | --- |
-| **Exportar .neodoc** | Descarga el documento con sus imágenes, audios y vídeos. Úsalo para llevarlo a otro sitio. |
-| **Exportar JSON** | Descarga una copia ligera. De los archivos que están en carpetas guarda solo la ruta. |
-| **Importar** | Abre un `.neodoc` o un JSON y **reemplaza** el documento actual. |
+| **Exportar JSON** | Descarga el documento con sus ajustes. De los archivos que están en carpetas guarda solo la ruta. |
+| **Importar** | Abre un JSON, o un `.neodoc` de versiones anteriores, y **reemplaza** el documento actual. |
 
-Para **añadir** otro documento sin borrar el tuyo, arrastra su `.neodoc` sobre el editor.
+Para **añadir** otro documento sin borrar el tuyo, arrastra su JSON sobre el editor.
 
 > [!IMPORTANT]
 > Importa solo archivos de confianza: pueden incluir código que se ejecuta al guardar y volver a abrir el documento.
 
-### Si faltan imágenes al exportar
+### Llevar también las imágenes, los audios y los vídeos
 
-Cuando abres el HTML desde el disco, el navegador no deja leer las imágenes de tus carpetas sin permiso. Un aviso te dirá cuáles faltan:
+Los archivos incrustados van dentro del JSON. Los que están en una carpeta, no. Puedes conservarlos de dos formas:
 
-1. Pulsa **Exportar con todo**.
-2. Elige la carpeta del documento.
-3. Pulsa **Permitir**.
+- **Copia la carpeta:** guarda el documento nuevo junto a la misma carpeta `multimedia` y se verán.
+- **Elígelos al importar:** en la ventana de **Importar**, selecciona a la vez el JSON y sus archivos.
 
-Edge y Chrome lo recuerdan hasta que los cierres. Brave y Firefox, solo hasta que recargues la página, y pueden preguntar si quieres «subir» los archivos. Nada sale de tu equipo.
+En los programas para Windows y Linux, los archivos están dentro del propio programa. Para sacarlos, ábrelo con [7-Zip](https://www.7-zip.org/) y copia su carpeta `multimedia`.
+
+Las conversaciones de los chats se exportan aparte, como `.neodoc` y con sus archivos. Si abres el HTML desde el disco, el navegador necesita tu permiso para incluirlos: pulsa **Exportar con todo** en el aviso y elige la carpeta del documento.
 
 ### Actualizar un documento a un NeoDoc nuevo
 
 Cada documento lleva dentro su propio editor, así que descargar una versión nueva no cambia los que ya tenías. Para actualizar uno:
 
-1. Ábrelo y expórtalo como `.neodoc`. En versiones antiguas, el botón **Exportar** está en el menú lateral.
+1. Ábrelo y expórtalo. En versiones antiguas, el botón **Exportar** está en el menú lateral.
 2. Abre el NeoDoc nuevo e impórtalo.
-3. Guárdalo con otro nombre y conserva el original hasta comprobar que todo está bien.
+3. Guárdalo con otro nombre en la misma carpeta, para que encuentre sus imágenes, y conserva el original hasta comprobar que todo está bien.
 
 El historial no se traslada. La versión de cada documento está en **Configuración > Ayuda**.
 
@@ -174,7 +174,7 @@ Cada copia es un documento. Conserva `NeoDoc.exe` sin usar para crear los siguie
 - **Si Windows muestra un aviso al abrirlo:** es porque el programa no está firmado. Pulsa **Más información > Ejecutar de todas formas**.
 - **Si el correo lo bloquea:** compártelo con un enlace de Drive, OneDrive o similar.
 - **Requisitos:** Windows de 64 bits y una carpeta donde se pueda escribir, como Documentos.
-- **Para enviarlo sin el historial:** exporta el documento e impórtalo en una copia nueva del programa.
+- **Para enviarlo sin el historial:** exporta el documento e impórtalo en una copia nueva del programa, [con sus archivos](#llevar-también-las-imágenes-los-audios-y-los-vídeos).
 
 ### Linux
 
@@ -186,7 +186,7 @@ chmod +x Apuntes
 ./Apuntes
 ```
 
-Un `.exe` no se abre en Linux ni al revés. Para pasar un documento de uno a otro, exporta e importa.
+Un `.exe` no se abre en Linux ni al revés. Para pasar un documento de uno a otro, exporta e importa [con sus archivos](#llevar-también-las-imágenes-los-audios-y-los-vídeos).
 
 > [!NOTE]
 > La versión para Linux todavía no se ha probado en un equipo real.
@@ -259,12 +259,12 @@ NeoDoc no mira los documentos de otras carpetas: si alguno usa imágenes de este
 | Documento | 64 MiB | 64 MiB |
 | Historial | 8 MiB | 8 MiB |
 | Cada archivo que subes | 20 MiB | 500 MiB |
-| Cada archivo de otra web al exportar | 20 MiB | 200 MiB |
+| Cada archivo de otra web al exportar un chat | 20 MiB | 200 MiB |
 | Documento que importas, sin sus archivos | 128 MiB | 128 MiB |
 
-En `NeoDoc.html`, los archivos de un `.neodoc` importado pueden sumar hasta 90 MiB.
+En `NeoDoc.html`, los archivos que importes pueden sumar hasta 90 MiB.
 
-En PHP, tu alojamiento puede tener límites más bajos: revisa `upload_max_filesize` y `post_max_size`. Para incluir imágenes de otras webs al exportar, activa `allow_url_fopen` y la extensión OpenSSL.
+En PHP, tu alojamiento puede tener límites más bajos: revisa `upload_max_filesize` y `post_max_size`. Para incluir imágenes de otras webs al exportar un chat, activa `allow_url_fopen` y la extensión OpenSSL.
 
 </details>
 
